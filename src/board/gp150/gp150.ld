@@ -1,20 +1,34 @@
 /*
  * Minimal GP-150 firmware: code and constants in the ITCM, stack in the DTCM, audio DMA buffers in the first
- * 16 KB of the OCRAM (non-cacheable, qme200/system.c). The windows of the effect modules (fx.c) stay free. The SDRAM image is a marker only, so the application
- * header keeps the shape of the original's (two images).
+ * 16 KB of the OCRAM (non-cacheable, qme200/system.c). The windows of the effect modules (fx.c) stay free.
+ * LVGL and the screen (code, fonts, icons) run from the SDRAM: the bootloader copies the second image there, as it
+ * does with the original's 5 MB one. That code is reachable only after system_memory_init.
  */
 MEMORY
 {
   ITCM      (rwx) : ORIGIN = 0x00000000, LENGTH = 0x0003e000     /* effect code windows from 0x3e200 */
   OCRAM_DMA (rw)  : ORIGIN = 0x20200000, LENGTH = 0x00004000
   OCRAM     (rw)  : ORIGIN = 0x20258000, LENGTH = 0x00020000     /* after the effect windows */
-  SDRAM     (rwx) : ORIGIN = 0x80000000, LENGTH = 0x00001000
+  SDRAM     (rwx) : ORIGIN = 0x80000000, LENGTH = 0x00200000
+  SDRAM_BSS (rw)  : ORIGIN = 0x80400000, LENGTH = 0x00100000     /* the effect windows start at 0x81600000 */
 }
 
 ENTRY(reset_handler)
 
 SECTIONS
 {
+  /* first, so these files' sections are not taken by .itcm below */
+  .sdram :
+  {
+    LONG(0x30353147); LONG(0x4E494D2D);     /* "G150-MIN" */
+    __sdram_code = .;
+    *liblvgl_gp150.a:(.text .text.* .rodata .rodata.*)
+    *ui/gp150/*(.text .text.* .rodata .rodata.*)
+    *ui/images/icons.c*(.text .text.* .rodata .rodata.*)
+    *(.sdram_const .sdram_const.*)
+    . = ALIGN(32);
+  } > SDRAM
+
   .itcm :
   {
     KEEP(*(.vectors))
@@ -24,11 +38,7 @@ SECTIONS
     . = ALIGN(4);
   } > ITCM
 
-  .sdram :
-  {
-    LONG(0x30353147); LONG(0x4E494D2D);     /* "G150-MIN" */
-    . = ALIGN(32);
-  } > SDRAM
+  .sdram_bss (NOLOAD) : { *(.sdram_bss) } > SDRAM_BSS
 
   .dma_buffers (NOLOAD) : { *(.dma_buffers) } > OCRAM_DMA
 

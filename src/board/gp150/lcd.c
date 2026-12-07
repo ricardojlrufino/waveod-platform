@@ -3,7 +3,8 @@
  *   reset GPIO2[7], data/command GPIO2[1]; chip select, clock and data are the LPSPI4 pins (pins_init);
  *   backlight: FlexPWM2 submodule 0, output A (GPIO_B0_06).
  * Command sequence and timing as the V1.1.1 app (board_v111.h; its 0x2fb88 / 0x2fbf0). As there, the column
- * address of the panel is the y of the screen and the row address is x, so pixels are sent column by column.
+ * address of the panel is the y of the screen and the row address is x, so pixels are sent column by column
+ * (display.c turns what LVGL draws).
  * Pixels go as 16-bit frames, most significant byte first: RAMCTRL is left at the big-endian order for that
  * (the original sets little-endian and swaps in its driver).
  */
@@ -22,6 +23,10 @@
 #define SPI_FSR     (LPSPI4 + 0x5c)
 #define SPI_TCR     (LPSPI4 + 0x60)
 #define SPI_TDR     (LPSPI4 + 0x64)
+#define SPI_DER     (LPSPI4 + 0x1c)
+#define LCD_CH      7                       /* eDMA channel, below the audio's 10 and 26 in priority */
+#define LCD_REQUEST 80u                     /* DMAMUX source: LPSPI4 transmit */
+#define DMA0_CDNE   0x400e801cu
 #define CR_MEN      (1u << 0)
 #define CR_RST      (1u << 1)
 #define SR_TDF      (1u << 0)
@@ -97,52 +102,47 @@ static void window(int x, int y, int w, int h)
     spi_frame(16);
 }
 
-void lcd_fill(int x, int y, int w, int h, uint16_t color)
+static volatile int sending;
+
+/* pixels in the panel's order (columns), by eDMA channel 7 as the original; returns at once */
+void lcd_send(int x, int y, int w, int h, const uint16_t *pixels)
 {
+    uint32_t t = DMA_TCD(LCD_CH), n = (uint32_t)(w * h);
+    lcd_wait();
     window(x, y, w, h);
-    for (int i = w * h; i > 0; i--)
-        spi_put(color);
-    spi_idle();
+    R8(DMA0_CDNE) = LCD_CH;
+    R16(t + 0x1c) = 0;
+    R32(t + 0x00) = (uint32_t)(uintptr_t)pixels;
+    R16(t + 0x04) = 2;                          /* source offset */
+    R16(t + 0x06) = 0x0101;                     /* 16-bit source and destination */
+    R32(t + 0x08) = 2;                          /* one pixel per request */
+    R32(t + 0x0c) = 0;
+    R32(t + 0x10) = SPI_TDR;
+    R16(t + 0x14) = 0;
+    R16(t + 0x16) = (uint16_t)n;                /* 15360 at most */
+    R32(t + 0x18) = 0;
+    R16(t + 0x1e) = (uint16_t)n;
+    R16(t + 0x1c) = 1u << 3;                    /* the request off after the last one */
+    sending = 1;
+    R8(DMA0_SERQ) = LCD_CH;
+    R32(SPI_DER) = 1;                           /* transmit requests */
 }
 
-/* 5 x 7 glyphs, one byte per row, bit 4 on the left */
-static const char chars[] = " -.:/%+0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-static const uint8_t glyphs[][7] = {
-    {0, 0, 0, 0, 0, 0, 0}, {0, 0, 0, 14, 0, 0, 0}, {0, 0, 0, 0, 0, 12, 12}, {0, 12, 12, 0, 12, 12, 0},
-    {1, 1, 2, 4, 8, 16, 16}, {24, 25, 2, 4, 8, 19, 3}, {0, 4, 4, 31, 4, 4, 0},
-    {14, 17, 19, 21, 25, 17, 14}, {4, 12, 4, 4, 4, 4, 14}, {14, 17, 1, 2, 4, 8, 31}, {31, 2, 4, 2, 1, 17, 14},
-    {2, 6, 10, 18, 31, 2, 2}, {31, 16, 30, 1, 1, 17, 14}, {6, 8, 16, 30, 17, 17, 14}, {31, 1, 2, 4, 8, 8, 8},
-    {14, 17, 17, 14, 17, 17, 14}, {14, 17, 17, 15, 1, 2, 12},
-    {14, 17, 17, 31, 17, 17, 17}, {30, 17, 17, 30, 17, 17, 30}, {14, 17, 16, 16, 16, 17, 14},
-    {28, 18, 17, 17, 17, 18, 28}, {31, 16, 16, 30, 16, 16, 31}, {31, 16, 16, 30, 16, 16, 16},
-    {14, 17, 16, 23, 17, 17, 15}, {17, 17, 17, 31, 17, 17, 17}, {14, 4, 4, 4, 4, 4, 14}, {7, 2, 2, 2, 2, 18, 12},
-    {17, 18, 20, 24, 20, 18, 17}, {16, 16, 16, 16, 16, 16, 31}, {17, 27, 21, 21, 17, 17, 17},
-    {17, 17, 25, 21, 19, 17, 17}, {14, 17, 17, 17, 17, 17, 14}, {30, 17, 17, 30, 16, 16, 16},
-    {14, 17, 17, 17, 21, 18, 13}, {30, 17, 17, 30, 20, 18, 17}, {15, 16, 16, 14, 1, 1, 30},
-    {31, 4, 4, 4, 4, 4, 4}, {17, 17, 17, 17, 17, 17, 14}, {17, 17, 17, 17, 17, 10, 4},
-    {17, 17, 17, 21, 21, 21, 10}, {17, 17, 10, 4, 10, 17, 17}, {17, 17, 17, 10, 4, 4, 4}, {31, 1, 2, 4, 8, 16, 31},
-};
-
-void lcd_text(int x, int y, const char *s, int scale, uint16_t fg, uint16_t bg)
+void lcd_wait(void)
 {
-    for (; *s; s++, x += 6 * scale) {
-        unsigned g = 0;
-        char c = *s >= 'a' && *s <= 'z' ? (char)(*s - 32) : *s;        /* upper case only */
-        while (chars[g] && chars[g] != c)
-            g++;
-        if (!chars[g])
-            g = 0;
-        window(x, y, 6 * scale, 7 * scale);
-        for (int cx = 0; cx < 6 * scale; cx++)
-            for (int cy = 0; cy < 7 * scale; cy++)
-                spi_put(cx / scale < 5 && (glyphs[g][cy / scale] >> (4 - cx / scale) & 1) ? fg : bg);
-        spi_idle();
-    }
+    if (!sending)
+        return;
+    while (!(R16(DMA_TCD(LCD_CH) + 0x1c) & 0x80u)) {}       /* DONE; the watchdog ends a stuck transfer */
+    R32(SPI_DER) = 0;
+    spi_idle();
+    sending = 0;
 }
 
 void lcd_init(void)
 {
     spi_init();
+    R32(DMAMUX(LCD_CH)) = 0;
+    R32(DMAMUX(LCD_CH)) = 0x80000000u | LCD_REQUEST;
     gpio_write(GPIO2, PIN_RESET, 1);
     time_delay_ms(1);
     gpio_write(GPIO2, PIN_RESET, 0);

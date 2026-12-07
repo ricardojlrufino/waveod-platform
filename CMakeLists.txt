@@ -20,6 +20,10 @@ if(NOT LVGL_SOURCES)
     message(FATAL_ERROR "third_party/lvgl is missing: git submodule update --init")
 endif()
 
+# the GP-150's screen: the same sources on the pedal and in its simulator
+file(GLOB GP150_UI_SOURCES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/ui/gp150/fonts/*.c")
+list(APPEND GP150_UI_SOURCES src/ui/gp150/gp_ui.c src/ui/gp150/gp_app.c src/ui/images/icons.c)
+
 set(WAVEOD_FW OFF)
 if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     set(WAVEOD_FW ON)
@@ -88,17 +92,24 @@ if(WAVEOD_FW)
     # ---- minimal GP-150 firmware (one factory effect at a time): the RT1062 parts of qme200 are shared
     #   cmake --build --preset fw --target gp150-min
     set(GP150_LD "${CMAKE_SOURCE_DIR}/src/board/gp150/gp150.ld")
+    # its own LVGL (16 bits, config/gp150); the linker script puts it and the screen code in the SDRAM by file name
+    add_library(lvgl_gp150 STATIC ${LVGL_SOURCES})
+    set_target_properties(lvgl_gp150 PROPERTIES EXCLUDE_FROM_ALL ON)
+    target_include_directories(lvgl_gp150 PRIVATE config/gp150 third_party/lvgl src/ui config/freestanding)
+    target_compile_options(lvgl_gp150 PRIVATE ${FW_OPT} ${LVGL_FLAGS} -ffunction-sections -fdata-sections
+                           -fno-sanitize=all)
     add_executable(gp150-min EXCLUDE_FROM_ALL
         src/board/gp150/startup.c src/board/gp150/pins.c src/board/gp150/audio.c src/board/gp150/keys.c
-        src/board/gp150/lcd.c src/board/gp150/screen.c src/board/gp150/fx.c src/board/gp150/controls.c
+        src/board/gp150/lcd.c src/board/gp150/display.c src/board/gp150/fx.c src/board/gp150/controls.c
+        ${GP150_UI_SOURCES}
         src/board/gp150/main.c src/board/qme200/system.c src/board/qme200/clock.c src/board/qme200/time.c
         src/board/qme200/safety.c src/board/qme200/i2c_soft.c src/board/qme200/libc.c)
     set_target_properties(gp150-min PROPERTIES OUTPUT_NAME gp150-min.elf LINK_DEPENDS "${GP150_LD}")
-    target_include_directories(gp150-min PRIVATE ${APP_INCLUDES} config/freestanding)
+    target_include_directories(gp150-min PRIVATE config/gp150 ${APP_INCLUDES} config/freestanding)
     target_compile_options(gp150-min PRIVATE ${FW_OPT} ${COMMON_FLAGS} ${FW_FLAGS})
     target_link_options(gp150-min PRIVATE -T "${GP150_LD}" -Wl,--gc-sections -Wl,--entry=reset_handler
                         -Wl,-Map=${CMAKE_BINARY_DIR}/gp150-min.map)
-    target_link_libraries(gp150-min PRIVATE "${BUILTINS}")
+    target_link_libraries(gp150-min PRIVATE lvgl_gp150 "${BUILTINS}")
 else()
     # ---- PC builds
     # this PC's CPU (fmaf is the FMA instruction, as on the pedal)
@@ -119,6 +130,17 @@ else()
     target_include_directories(waveod-sim PRIVATE ${APP_INCLUDES})
     target_compile_options(waveod-sim PRIVATE ${HOST_OPT} ${HOST_UB} ${COMMON_FLAGS} ${HOST_FLAGS})
     target_link_libraries(waveod-sim PRIVATE lvgl_host)
+
+    # the GP-150's screen on the PC: cmake --build --preset host --target gp150-sim (ui/gp150/sim_main.c)
+    add_library(lvgl_gp150_host STATIC ${LVGL_SOURCES})
+    set_target_properties(lvgl_gp150_host PROPERTIES EXCLUDE_FROM_ALL ON)
+    target_include_directories(lvgl_gp150_host PRIVATE config/gp150 third_party/lvgl src/ui)
+    target_compile_options(lvgl_gp150_host PRIVATE ${HOST_OPT} ${LVGL_FLAGS} ${HOST_FLAGS})
+
+    add_executable(gp150-sim EXCLUDE_FROM_ALL ${GP150_UI_SOURCES} src/ui/gp150/sim_main.c src/host/png.c)
+    target_include_directories(gp150-sim PRIVATE config/gp150 ${APP_INCLUDES})
+    target_compile_options(gp150-sim PRIVATE ${HOST_OPT} ${HOST_UB} ${COMMON_FLAGS} ${HOST_FLAGS})
+    target_link_libraries(gp150-sim PRIVATE lvgl_gp150_host)
 
     add_executable(waveod-tests ${WAVEOD_TESTED_SOURCES} ${WAVEOD_TEST_SOURCES})
     target_include_directories(waveod-tests PRIVATE ${APP_INCLUDES} tests)

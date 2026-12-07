@@ -50,6 +50,14 @@ static const struct i2c_bus codec_bus = { .scl_gpio = GPIO3, .scl = 4, .sda_gpio
 static volatile uint32_t blocks;
 static volatile int running, muted;
 static volatile float volume;                       /* wanted output gain */
+static volatile float peak_in, peak_out;            /* in effect units, for the screen's meters */
+
+void audio_peaks(float *in, float *out)
+{
+    *in = peak_in / (2147483648.0f / SCALE);
+    *out = peak_out / (2147483648.0f / SCALE);
+    peak_in = peak_out = 0.0f;
+}
 
 void audio_set_volume(uint32_t v) { volume = v >= 2 ? (float)v / 255.0f : 0.0f; }     /* under 0.005: off */
 
@@ -134,6 +142,9 @@ void audio_irq(void)
         k = k < 0.0f ? 0.0f : k > 1.0f ? 1.0f : k;
         float x = (x3 / GAIN_RATIO * (1.0f - k) + x0 * k) / SCALE;
         io[2 * i] = io[2 * i + 1] = aux[2 * i] = aux[2 * i + 1] = x;
+        float a = x < 0.0f ? -x : x;
+        if (a > peak_in)
+            peak_in = a;
     }
     if (running) {
         fx_process(io, aux);
@@ -146,7 +157,10 @@ void audio_irq(void)
                     v = 0.0f;
                 fade += ((muted ? 0.0f : 1.0f) - fade) * RAMP;
                 v = v > CLIP ? CLIP : v < -CLIP ? -CLIP : v;
-                out[OUT_W * i + c] = (int32_t)(v * fade * gain * SCALE);
+                v *= fade * gain;
+                if (v > peak_out || -v > peak_out)
+                    peak_out = v < 0.0f ? -v : v;
+                out[OUT_W * i + c] = (int32_t)(v * SCALE);
             }
         }
     }
