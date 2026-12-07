@@ -1,13 +1,13 @@
 /*
  * Minimal GP-150 firmware: code and constants in the ITCM, stack in the DTCM, audio DMA buffers in the first
- * 16 KB of the OCRAM (non-cacheable, qme200/system.c). The SDRAM image is a marker only, so the application
+ * 16 KB of the OCRAM (non-cacheable, qme200/system.c). The windows of the effect modules (fx.c) stay free. The SDRAM image is a marker only, so the application
  * header keeps the shape of the original's (two images).
  */
 MEMORY
 {
-  ITCM      (rwx) : ORIGIN = 0x00000000, LENGTH = 0x00040000
+  ITCM      (rwx) : ORIGIN = 0x00000000, LENGTH = 0x0003e000     /* effect code windows from 0x3e200 */
   OCRAM_DMA (rw)  : ORIGIN = 0x20200000, LENGTH = 0x00004000
-  OCRAM     (rw)  : ORIGIN = 0x20242000, LENGTH = 0x00036000
+  OCRAM     (rw)  : ORIGIN = 0x20258000, LENGTH = 0x00020000     /* after the effect windows */
   SDRAM     (rwx) : ORIGIN = 0x80000000, LENGTH = 0x00001000
 }
 

@@ -106,9 +106,10 @@ void lcd_fill(int x, int y, int w, int h, uint16_t color)
 }
 
 /* 5 x 7 glyphs, one byte per row, bit 4 on the left */
-static const char chars[] = " -.:0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+static const char chars[] = " -.:/%+0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 static const uint8_t glyphs[][7] = {
     {0, 0, 0, 0, 0, 0, 0}, {0, 0, 0, 14, 0, 0, 0}, {0, 0, 0, 0, 0, 12, 12}, {0, 12, 12, 0, 12, 12, 0},
+    {1, 1, 2, 4, 8, 16, 16}, {24, 25, 2, 4, 8, 19, 3}, {0, 4, 4, 31, 4, 4, 0},
     {14, 17, 19, 21, 25, 17, 14}, {4, 12, 4, 4, 4, 4, 14}, {14, 17, 1, 2, 4, 8, 31}, {31, 2, 4, 2, 1, 17, 14},
     {2, 6, 10, 18, 31, 2, 2}, {31, 16, 30, 1, 1, 17, 14}, {6, 8, 16, 30, 17, 17, 14}, {31, 1, 2, 4, 8, 8, 8},
     {14, 17, 17, 14, 17, 17, 14}, {14, 17, 17, 15, 1, 2, 12},
@@ -126,7 +127,8 @@ void lcd_text(int x, int y, const char *s, int scale, uint16_t fg, uint16_t bg)
 {
     for (; *s; s++, x += 6 * scale) {
         unsigned g = 0;
-        while (chars[g] && chars[g] != *s)
+        char c = *s >= 'a' && *s <= 'z' ? (char)(*s - 32) : *s;        /* upper case only */
+        while (chars[g] && chars[g] != c)
             g++;
         if (!chars[g])
             g = 0;

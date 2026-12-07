@@ -1,10 +1,14 @@
 /*
- * Audio of the GP-150, passed straight through, from the V1.1.1 start-up trace:
+ * Audio of the GP-150, through one factory effect, set up as the V1.1.1 start-up trace:
  *   - input converter (clock master) at 0x10 or 0x13, as the original probes for it, and ES8156 DAC (0x08) on the
  *     software I2C bus GPIO3[4] / GPIO3[5];
  *   - SAI1 as a clock slave, RX on three data lines (6 words a frame), TX on one (2 words a frame);
  *   - eDMA channel 10 <- RX, channel 26 -> TX, ping-pong buffers of 2 x 64 frames (IRQ 10).
- * RX words 0 and 3 (both sides of the first line, where the guitar is) go to the left and right outputs.
+ * RX words 0 and 3 are the guitar at two gains, word 3 ten times word 0. Input stage as the original's (0x1e4a0):
+ * DC removed from both, then word 3 / 10.01 for small signals, crossing over to word 0 before word 3 clips.
+ * The mono result goes through the effect (fx.c) to both outputs. Test bench, while the level on this board is
+ * not settled: the input can be word 0 alone, the original's mix or word 3 / 10.01 alone, and the output level
+ * goes from the original's with its volume knob at the top (0 dB) down in steps of 6 dB.
  */
 #include "board/gp150/board.h"
 #include "board/gp150/board_v111.h"
@@ -29,17 +33,77 @@
 #define SAI_FLAGS       (7u << 18)
 #define SAI_DMA         1u
 
+#define SCALE    980586112.0f           /* int32 per unit of the effects, as the original */
+#define DC_RATE      1.1337868e-05f     /* the input stage's constants, as the original */
+#define GAIN_RATIO   10.01f
+#define ENV_RELEASE  0.9996f
+#define CROSS_FROM   154464346.0f       /* envelope of word 0 where word 0 starts to take over */
+#define CROSS_SPAN   19308032.0f
+#define CLIP         2.19f              /* the original's output limit, in effect units */
+#define RAMP         0.01f              /* per sample: about 2 ms */
+
 __attribute__((section(".dma_buffers"), aligned(32))) static int32_t rx_buf[RX_LEN];
 __attribute__((section(".dma_buffers"), aligned(32))) static int32_t tx_buf[TX_LEN];
 
 static const struct i2c_bus codec_bus = { .scl_gpio = GPIO3, .scl = 4, .sda_gpio = GPIO3, .sda = 5, .half_us = 5 };
 
 static volatile uint32_t blocks;
-static volatile int running;
+static volatile int running, muted;
+static volatile float peak_in, peak_out;
+static volatile uint32_t invalid;
+static volatile float raw0, raw3;                   /* input peaks, int32 units */
+static volatile int input_mode = INPUT_MIX;
+static volatile float out_gain = 0.25f;
+
+void audio_set_input(int mode) { input_mode = mode; }
+
+void audio_set_output(int steps_down) { out_gain = 1.0f / (float)(1 << steps_down); }
+
+void audio_raw_peaks(float *word0, float *word3)
+{
+    *word0 = raw0 / 2147483648.0f;
+    *word3 = raw3 / 2147483648.0f;
+    raw0 = raw3 = 0.0f;
+}
+
+/* silence faded in and out around an effect change */
+void audio_mute(int on) { muted = on; }
+
+/* largest sample into and out of the effect since the last call (effect units), blocks with a NaN so far */
+uint32_t audio_levels(float *in_peak, float *out_peak)
+{
+    *in_peak = peak_in;
+    *out_peak = peak_out;
+    peak_in = peak_out = 0.0f;
+    return invalid;
+}
 
 uint32_t audio_blocks(void) { return blocks; }
 
-/* also on a crash: zeros to the DAC and the outputs the original raised at start-up back low, last first */
+/* The analog outputs, as the original's task every 10 ms (0xcbb0) switches them: while GPIO1.22 reads high,
+ * GPIO1.27 low 0.4 s later and GPIO2.5 high 1.9 s after that; GPIO1.22 low: GPIO1.27 high again at once.
+ * With GPIO1.27 left high the headphones play only the difference between left and right (heard on the pedal).
+ * Returns whether the outputs are released. */
+int audio_outputs_poll(void)
+{
+    static int count, released;
+    if (!(R32(GPIO1 + 8) >> 22 & 1u)) {
+        gpio_write(GPIO1, 27, 1);
+        released = count = 0;
+    } else if (!released) {
+        if (++count >= 40) {
+            gpio_write(GPIO1, 27, 0);
+            released = 1;
+            count = 0;
+        }
+    } else if (count < 190 && ++count == 190) {
+        gpio_write(GPIO2, 5, 1);
+    }
+    return released;
+}
+
+/* also on a crash: zeros to the DAC, the analog outputs muted and the other outputs the original raised at
+ * start-up back low, last first */
 void audio_silence(void)
 {
     running = 0;
@@ -47,6 +111,8 @@ void audio_silence(void)
         tx_buf[i] = 0;
     for (int i = (int)(sizeof gpio_high_v111 / sizeof gpio_high_v111[0]) - 1; i >= 0; i--)
         gpio_write(gpio_high_v111[i][0], (int)gpio_high_v111[i][1], 0);
+    gpio_write(GPIO2, 5, 0);
+    gpio_write(GPIO1, 27, 1);                       /* high = muted */
 }
 
 /* before a wanted restart: the DAC volume to the bottom too (ES8156 register 0x14) */
@@ -74,11 +140,52 @@ void audio_irq(void)
     int half = R16(DMA_TCD(RX_CH) + 0x16) > FRAMES * IN_W ? 1 : 0;
     const int32_t *in = rx_buf + half * FRAMES * IN_W;
     int32_t *out = tx_buf + half * FRAMES * OUT_W;
-    if (running)
+    static float dc0, dc3, env, fade = 1.0f;
+    float io[OUT_W * FRAMES], aux[OUT_W * FRAMES];
+    for (int i = 0; i < FRAMES; i++) {
+        float x0 = (float)in[IN_W * i], x3 = (float)in[IN_W * i + 3];
+        float a0 = x0 < 0.0f ? -x0 : x0, a3 = x3 < 0.0f ? -x3 : x3;
+        raw0 = a0 > raw0 ? a0 : raw0;
+        raw3 = a3 > raw3 ? a3 : raw3;
+        dc0 = dc0 * (1.0f - DC_RATE) + x0 * DC_RATE;
+        dc3 = dc3 * (1.0f - DC_RATE) + x3 * DC_RATE;
+        x0 -= dc0;
+        x3 -= dc3;
+        float level = x0 < 0.0f ? -x0 : x0;
+        env *= ENV_RELEASE;
+        if (level > env)
+            env = level;
+        float k = (env - CROSS_FROM) / CROSS_SPAN;
+        k = k < 0.0f ? 0.0f : k > 1.0f ? 1.0f : k;
+        if (input_mode != INPUT_MIX)
+            k = input_mode == INPUT_WORD0 ? 1.0f : 0.0f;
+        float x = (x3 / GAIN_RATIO * (1.0f - k) + x0 * k) / SCALE;
+        io[2 * i] = io[2 * i + 1] = aux[2 * i] = aux[2 * i + 1] = x;
+    }
+    if (running) {
+        float high_in = peak_in, high_out = peak_out;
         for (int i = 0; i < FRAMES; i++) {
-            out[OUT_W * i] = in[IN_W * i] >> 2;             /* -12 dB: no output volume control yet */
-            out[OUT_W * i + 1] = in[IN_W * i + 3] >> 2;
+            float v = io[2 * i] < 0.0f ? -io[2 * i] : io[2 * i];
+            high_in = v > high_in ? v : high_in;
         }
+        fx_process(io, aux);
+        int bad = 0;
+        for (int i = 0; i < OUT_W * FRAMES; i++) {
+            float v = io[i];
+            if (v != v) {
+                bad = 1;
+                v = 0.0f;
+            }
+            fade += ((muted ? 0.0f : 1.0f) - fade) * RAMP;
+            float a = v < 0.0f ? -v : v;
+            high_out = a > high_out ? a : high_out;
+            v = v > CLIP ? CLIP : v < -CLIP ? -CLIP : v;
+            out[i] = (int32_t)(v * fade * out_gain * SCALE);
+        }
+        peak_in = high_in;
+        peak_out = high_out;
+        invalid += (uint32_t)bad;
+    }
     blocks++;
 }
 

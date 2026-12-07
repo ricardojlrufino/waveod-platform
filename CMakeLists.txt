@@ -85,12 +85,12 @@ if(WAVEOD_FW)
     set_property(SOURCE src/board/qme200/libm.c APPEND PROPERTY COMPILE_OPTIONS "-fno-math-errno")
     add_custom_command(TARGET waveod POST_BUILD COMMAND "${CMAKE_SIZE}" -A "$<TARGET_FILE:waveod>" VERBATIM)
 
-    # ---- minimal GP-150 firmware (audio straight through and a test screen): the RT1062 parts of qme200 are shared
+    # ---- minimal GP-150 firmware (one factory effect at a time): the RT1062 parts of qme200 are shared
     #   cmake --build --preset fw --target gp150-min
     set(GP150_LD "${CMAKE_SOURCE_DIR}/src/board/gp150/gp150.ld")
     add_executable(gp150-min EXCLUDE_FROM_ALL
         src/board/gp150/startup.c src/board/gp150/pins.c src/board/gp150/audio.c src/board/gp150/keys.c
-        src/board/gp150/lcd.c src/board/gp150/screen.c
+        src/board/gp150/lcd.c src/board/gp150/screen.c src/board/gp150/fx.c
         src/board/gp150/main.c src/board/qme200/system.c src/board/qme200/clock.c src/board/qme200/time.c
         src/board/qme200/safety.c src/board/qme200/i2c_soft.c src/board/qme200/libc.c)
     set_target_properties(gp150-min PROPERTIES OUTPUT_NAME gp150-min.elf LINK_DEPENDS "${GP150_LD}")
