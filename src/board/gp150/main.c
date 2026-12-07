@@ -4,7 +4,7 @@
  *   footswitch B: next effect;
  *   footswitch B LED: lit while any key is down; otherwise the codec writes never acknowledged:
  *     off = none, solid = only DAC writes, N short flashes and a pause = N ADC writes (8 at most);
- *   SAVE: input word 0 / mix / word 3; GLOBAL: output -12, -18, 0, -6 dB (audio.c);
+ *   VOL knob: output level; encoders: the effect's parameters (controls.c), faster when turned fast on long ranges;
  *   A + B held for one second: outputs muted, back to the update mode.
  */
 #include "board/gp150/board.h"
@@ -16,6 +16,8 @@
 void pins_init(void);
 
 #define POLL_MS 10
+#define FAST_MS 60              /* detents closer than this on a range of more than 200 steps */
+#define FAST_STEPS 20
 
 int main(void)
 {
@@ -34,6 +36,9 @@ int main(void)
     pins_init();
     safety_arm();
     fx_setup();
+    controls_init();
+    uint32_t vol = controls_volume();
+    audio_set_volume(vol);
     int failed = audio_start();
     safety_feed();
     int fx = 0, on = 1;
@@ -42,8 +47,7 @@ int main(void)
     lcd_init();
     screen_draw();
     screen_effect(fx, fx_tab(fx), name, on);
-    int input = INPUT_MIX, down = 2;
-    screen_bench(input, down);
+    screen_volume(vol);
     int released = 0;
     screen_output(released);
     safety_feed();
@@ -51,6 +55,8 @@ int main(void)
     safety_feed();
 
     uint32_t combo = 0, seen = 0, quiet = 0, last = 0, held = 0, both = 0, status_at = 0;
+    uint32_t turned_at[ENCODERS] = { 0 };
+    int last_turned = -1;
     for (;;) {
         time_delay_ms(POLL_MS);
         safety_feed();
@@ -63,13 +69,28 @@ int main(void)
             system_reset_to_bootloader();
         }
 
-        uint32_t pressed = keys & ~last;
-        if (pressed & (KEY_SAVE | KEY_GLOBAL)) {
-            if (pressed & KEY_SAVE)
-                audio_set_input(input = (input + 1) % INPUT_MODES);
-            if (pressed & KEY_GLOBAL)
-                audio_set_output(down = (down + 1) % 4);
-            screen_bench(input, down);
+        uint32_t v = controls_volume();
+        if (v != vol) {
+            audio_set_volume(vol = v);
+            screen_volume(vol);
+        }
+        for (int e = 0; e < ENCODERS; e++) {
+            int steps = controls_turned(e);
+            if (!steps)
+                continue;
+            uint32_t t = time_ms();
+            if (e < fx_params()) {
+                struct fx_param p;
+                fx_param(e, &p);
+                if ((p.max - p.min) / p.step > 200.0f && t - turned_at[e] < FAST_MS)
+                    steps *= FAST_STEPS;
+            }
+            turned_at[e] = t;
+            if (fx_turn(e, steps)) {
+                if (last_turned >= 0 && last_turned != e)
+                    screen_param(last_turned, 0);
+                screen_param(last_turned = e, 1);
+            }
         }
 
         if (audio_outputs_poll() != released) {
@@ -99,6 +120,7 @@ int main(void)
                 audio_mute(0);
                 safety_feed();
                 screen_effect(fx, fx_tab(fx), name, on);
+                last_turned = -1;
             }
             held = both = 0;
         }
@@ -116,11 +138,6 @@ int main(void)
         if (now - status_at >= 500) {
             status_at = now;
             screen_status(fx_load_percent(), quiet < 100);
-            float in_peak, out_peak;
-            uint32_t invalid = audio_levels(&in_peak, &out_peak);
-            float word0, word3;
-            audio_raw_peaks(&word0, &word3);
-            screen_levels(in_peak, out_peak, word0, word3, invalid);
         }
     }
 }

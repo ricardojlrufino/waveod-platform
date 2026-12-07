@@ -40,6 +40,9 @@ static uint32_t beat_ms[4] = { 500 };           /* Init's second argument and Pr
 static float *extra[4];
 static uint8_t enabled = 1;
 static uint32_t process_at;
+static const uint8_t *loaded;                   /* the entry in flash */
+static const uint8_t *shown[ENCODERS];          /* parameter records of the encoders */
+static int nshown;
 static volatile uint32_t ready, peak;
 
 static void words_zero(uint32_t at, uint32_t size)
@@ -92,6 +95,7 @@ void fx_setup(void)
 const char *fx_load(int i)
 {
     ready = 0;
+    nshown = 0;
     __asm volatile("dsb");
     const struct window *w = list[i].w;
     const uint8_t *entry = find_entry(list[i].menu, list[i].id);
@@ -117,9 +121,13 @@ const char *fx_load(int i)
         knobs[k] = 0.0f;
     for (uint32_t k = 0; k < nparams && k < 15; k++) {  /* the defaults */
         const uint8_t *p = entry + at + 24 * k;
-        if (p[20] < 15)
-            knobs[p[20]] = *(const float *)(p + 16);
+        if (p[20] >= 15)
+            continue;
+        knobs[p[20]] = *(const float *)(p + 16);
+        if (p[22] >> 4 != 2 && nshown < ENCODERS)       /* not Sync: its divisions are not known yet */
+            shown[nshown++] = p;
     }
+    loaded = entry;
     module_call_init(init, knobs, beat_ms);
     process_at = process;
     peak = 0;
@@ -129,6 +137,35 @@ const char *fx_load(int i)
 }
 
 const char *fx_tab(int i) { return list[i].tab; }
+
+int fx_params(void) { return nshown; }
+
+/* record: name offset, min, max, step, default, then the index in knobs */
+void fx_param(int k, struct fx_param *out)
+{
+    const uint32_t *r = (const uint32_t *)shown[k];
+    const float *f = (const float *)shown[k];
+    out->name = (const char *)(loaded + r[0]);
+    out->min = f[1];
+    out->max = f[2];
+    out->step = f[3];
+    out->value = knobs[shown[k][20]];
+}
+
+/* kept inside the parameter's range and on its steps; returns whether it changed */
+int fx_turn(int k, int steps)
+{
+    struct fx_param p;
+    if (k >= nshown || !steps)
+        return 0;
+    fx_param(k, &p);
+    int top = (int)((p.max - p.min) / p.step + 0.5f);
+    int at = (int)((p.value - p.min) / p.step + 0.5f) + steps;
+    at = at < 0 ? 0 : at > top ? top : at;
+    float value = at == top ? p.max : p.min + (float)at * p.step;
+    knobs[shown[k][20]] = value;
+    return value != p.value;
+}
 
 void fx_enable(int on) { enabled = on ? 1 : 0; }
 
