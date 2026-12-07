@@ -158,7 +158,10 @@ static int codec_setup(void)
         adc = codec_write(ADC_A, adc10_v111, COUNT(adc10_v111));
     else
         adc = codec_write(ADC_B, adc13_v111, COUNT(adc13_v111));
-    return adc | codec_write(DAC, dac_v111, COUNT(dac_v111)) << 8;
+    int dac = codec_write(DAC, dac_v111, COUNT(dac_v111));
+    /* audio_stop leaves the volume at the bottom and the DAC keeps it through a restart: back to 0 dB */
+    static const uint8_t volume_0db[1][2] = { { 0x14, 0xbf } };
+    return adc | (dac + codec_write(DAC, volume_0db, 1)) << 8;
 }
 
 /* the transmitter started with the FIFO reset last, before the DMA may fill it (see qme200/audio.c) */

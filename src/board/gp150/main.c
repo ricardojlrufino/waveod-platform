@@ -1,5 +1,5 @@
 /*
- * Minimal GP-150 firmware: no screen, audio straight through.
+ * Minimal GP-150 firmware: audio straight through and a test screen (screen.c).
  *   footswitch A LED: blinks once a second while audio blocks arrive, stays lit when they stop;
  *   footswitch B LED: lit while any key is down; otherwise the codec writes never acknowledged:
  *     off = none, solid = only DAC writes, N short flashes and a pause = N ADC writes (8 at most);
@@ -33,6 +33,11 @@ int main(void)
     safety_arm();
     int failed = audio_start();
     safety_feed();
+    lcd_init();
+    screen_draw();
+    safety_feed();
+    lcd_on();
+    safety_feed();
 
     uint32_t combo = 0, seen = 0, quiet = 0;
     for (;;) {
@@ -57,5 +62,6 @@ int main(void)
             code = t < n * 400u && t % 400u < 150u;
         }
         leds_set(quiet >= 100 || now % 1000 < 500, keys || code);
+        screen_update(keys, quiet < 100);
     }
 }
