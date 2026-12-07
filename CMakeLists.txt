@@ -84,6 +84,20 @@ if(WAVEOD_FW)
     set_source_files_properties(src/board/qme200/libc.c src/board/qme200/libm.c PROPERTIES COMPILE_OPTIONS "-fno-lto")
     set_property(SOURCE src/board/qme200/libm.c APPEND PROPERTY COMPILE_OPTIONS "-fno-math-errno")
     add_custom_command(TARGET waveod POST_BUILD COMMAND "${CMAKE_SIZE}" -A "$<TARGET_FILE:waveod>" VERBATIM)
+
+    # ---- minimal GP-150 firmware (audio straight through, no screen): the RT1062 parts of qme200 are shared
+    #   cmake --build --preset fw --target gp150-min
+    set(GP150_LD "${CMAKE_SOURCE_DIR}/src/board/gp150/gp150.ld")
+    add_executable(gp150-min EXCLUDE_FROM_ALL
+        src/board/gp150/startup.c src/board/gp150/pins.c src/board/gp150/audio.c src/board/gp150/keys.c
+        src/board/gp150/main.c src/board/qme200/system.c src/board/qme200/clock.c src/board/qme200/time.c
+        src/board/qme200/safety.c src/board/qme200/i2c_soft.c src/board/qme200/libc.c)
+    set_target_properties(gp150-min PROPERTIES OUTPUT_NAME gp150-min.elf LINK_DEPENDS "${GP150_LD}")
+    target_include_directories(gp150-min PRIVATE ${APP_INCLUDES} config/freestanding)
+    target_compile_options(gp150-min PRIVATE ${FW_OPT} ${COMMON_FLAGS} ${FW_FLAGS})
+    target_link_options(gp150-min PRIVATE -T "${GP150_LD}" -Wl,--gc-sections -Wl,--entry=reset_handler
+                        -Wl,-Map=${CMAKE_BINARY_DIR}/gp150-min.map)
+    target_link_libraries(gp150-min PRIVATE "${BUILTINS}")
 else()
     # ---- PC builds
     # this PC's CPU (fmaf is the FMA instruction, as on the pedal)
