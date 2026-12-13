@@ -4,6 +4,7 @@
 #define FAST_MS 60                      /* detents closer than this on a range of more than 200 steps */
 #define FAST_STEPS 20
 #define LOAD_MS 150                     /* the highlight rests this long on a model before it is loaded */
+#define KEEP_MS 2000                    /* a preset in use this long is the one of the next start */
 
 struct gp_state gp_state;
 struct gp_status gp_status;
@@ -18,6 +19,9 @@ static struct {
     int was_model, pending;             /* models screen: what BACK brings back; a load waits */
     float was_value[GP_PARAMS_MAX];
     uint32_t cursor_at;
+    int kept, seen;                     /* the preset in the settings, and the one last found in use */
+    uint32_t seen_at;
+    int controls_home, global_home;     /* CONTROLES / GLOBAL were opened from the home screen: BACK goes there */
     uint32_t e0_at, back_at, turned_at[4];
 } s;
 
@@ -181,6 +185,8 @@ static int items(void)
 /* an arrow with no page its way is passed over */
 static int reachable(int f)
 {
+    if (gp_state.screen == GP_HOME)
+        return f < HOME_FOOT_A || gp_state.stomp;
     if (gp_state.screen != GP_EDIT)
         return 1;
     if (f == EDIT_PREV)
@@ -203,6 +209,8 @@ static void go_home(void)
         gp_presets_settings_save();
     gp_state.screen = GP_HOME;
     gp_state.focus = s.home_focus;
+    if (!reachable(gp_state.focus))     /* a foot's card, and no longer stomp mode */
+        gp_state.focus = HOME_PRESET;
 }
 
 static void go_edit(int block)
@@ -322,16 +330,25 @@ static void back(void)
         gp_state.focus = EDIT_FULL;
         gp_state.row = 0;
     } else if (gp_state.screen == GP_CONTROLS) {
-        gp_state.screen = GP_MENU;
-        gp_state.focus = MENU_CONTROLS;
+        gp_state.foot_full = 0;
+        if (s.controls_home) {
+            go_home();
+        } else {
+            gp_state.screen = GP_MENU;
+            gp_state.focus = MENU_CONTROLS;
+        }
     } else if (gp_state.screen == GP_GLOBAL) {
         if (gp_state.confirm) {
             gp_state.confirm = 0;
             return;
         }
         gp_presets_settings_save();
-        gp_state.screen = GP_MENU;
-        gp_state.focus = MENU_GLOBAL;
+        if (s.global_home) {
+            go_home();
+        } else {
+            gp_state.screen = GP_MENU;
+            gp_state.focus = MENU_GLOBAL;
+        }
     } else if (gp_state.screen == GP_TUNER) {
         close_tuner();
     } else if (gp_state.screen == GP_LIST || gp_state.screen == GP_SAVE) {
@@ -411,14 +428,62 @@ static void add(int place)
 static void toggle_stomp(void)
 {
     gp_state.stomp = !gp_state.stomp;
+    if (gp_state.screen == GP_HOME && !reachable(gp_state.focus))
+        gp_state.focus = HOME_PRESET;
     gp_presets_settings_save();
+}
+
+static int stomp_mask(int foot);
+
+/* footswitch `foot` has no room for this block */
+static int full_foot(int foot, int m)
+{
+    int n = 0;
+    for (int k = 0; k < GP_BLOCKS; k++)
+        n += stomp_mask(foot) >> k & 1;
+    return !(gp_state.stomp_blocks[foot] & m) && n >= GP_FOOT_MAX;
 }
 
 /* the block under the highlight of CONTROLES to footswitch `foot`, or away from it */
 static void assign(int foot)
 {
-    gp_state.stomp_blocks[foot] ^= 1 << gp_app_block(gp_state.focus);
+    int m = 1 << gp_app_block(gp_state.focus);
+    gp_state.foot_full = full_foot(foot, m) ? foot + 1 : 0;
+    if (gp_state.foot_full)
+        return;
+    gp_state.stomp_blocks[foot] ^= m;
     gp_state.changed = 1;
+}
+
+/* a click: none, A, B, both, over what has no room */
+static void cycle_feet(void)
+{
+    int m = 1 << gp_app_block(gp_state.focus);
+    int now = !!(gp_state.stomp_blocks[0] & m) + 2 * !!(gp_state.stomp_blocks[1] & m);
+    gp_state.foot_full = 0;
+    for (int step = 1; step < 4; step++) {
+        int to = (now + step) & 3, blocked = 0;
+        for (int foot = 0; foot < 2; foot++)
+            blocked |= (to >> foot & 1) && full_foot(foot, m) ? foot + 1 : 0;
+        if (blocked) {
+            gp_state.foot_full = blocked > 2 ? 1 : blocked;
+            continue;
+        }
+        for (int foot = 0; foot < 2; foot++)
+            if ((to >> foot & 1) != !!(gp_state.stomp_blocks[foot] & m))
+                assign(foot);
+        return;
+    }
+}
+
+static void open_controls(void)
+{
+    s.controls_home = gp_state.screen == GP_HOME;
+    if (s.controls_home)
+        s.home_focus = gp_state.focus;
+    gp_state.screen = GP_CONTROLS;
+    gp_state.focus = rank(gp_state.sel);
+    gp_state.foot_full = 0;
 }
 
 static void click(void)
@@ -438,6 +503,8 @@ static void click(void)
             open_screen(GP_LIST, 0);
         else if (f == HOME_SCENE)
             next_scene();
+        else
+            open_controls();
     } else if (gp_state.screen == GP_MENU) {
         if (f == MENU_CHAIN) {
             go_edit(gp_state.sel);
@@ -446,9 +513,9 @@ static void click(void)
         } else if (f == MENU_PRESETS) {
             open_screen(GP_LIST, 0);
         } else if (f == MENU_CONTROLS) {
-            gp_state.screen = GP_CONTROLS;
-            gp_state.focus = rank(gp_state.sel);
+            open_controls();
         } else {
+            s.global_home = 0;
             gp_state.screen = GP_GLOBAL;
             gp_state.focus = 0;
             gp_state.confirm = 0;
@@ -457,11 +524,7 @@ static void click(void)
         if (f == FULL_ON)
             toggle(gp_state.sel);
     } else if (gp_state.screen == GP_CONTROLS) {
-        int m = 1 << gp_app_block(f);
-        int now = !!(gp_state.stomp_blocks[0] & m) + 2 * !!(gp_state.stomp_blocks[1] & m);
-        for (int foot = 0; foot < 2; foot++)
-            if (!!((now + 1) & 3 & (1 << foot)) != !!(gp_state.stomp_blocks[foot] & m))
-                assign(foot);
+        cycle_feet();
     } else if (gp_state.screen == GP_TUNER) {
         close_tuner();
     } else if (gp_state.screen == GP_GLOBAL) {
@@ -587,7 +650,8 @@ void gp_app_init(void)
     gp_state = (struct gp_state){ .screen = GP_HOME, .brightness = 100, .a4 = 440 };
     gp_presets_init();
     gp_presets_settings_load();
-    recall(0);
+    s.kept = s.seen = gp_state.preset;
+    recall(gp_state.preset);
     gp_state.focus = s.home_focus = HOME_PRESET;
 }
 
@@ -711,6 +775,7 @@ void gp_app_turn(int encoder, int steps, uint32_t now_ms)
             return;
         }
         gp_state.confirm = 0;
+        gp_state.foot_full = 0;
         int n = items(), dir = steps > 0 ? 1 : -1;
         for (int left = steps * dir; left > 0; left--)
             do
@@ -789,8 +854,21 @@ void gp_app_turn(int encoder, int steps, uint32_t now_ms)
     gp_presets_turned(block, before);
 }
 
+/* the preset in use into the settings, once it has stayed a while: stepping through them writes nothing */
+static void keep_preset(uint32_t now_ms)
+{
+    if (gp_state.preset != s.seen) {
+        s.seen = gp_state.preset;
+        s.seen_at = now_ms;
+    } else if (gp_state.preset != s.kept && now_ms - s.seen_at >= KEEP_MS) {
+        s.kept = gp_state.preset;
+        gp_presets_settings_save();
+    }
+}
+
 void gp_app_keys(int e0_down, int back_down, int edit_down, int save_down, uint32_t now_ms)
 {
+    keep_preset(now_ms);
     if (e0_down && !s.e0) {
         s.e0_at = now_ms;
         s.e0_held = 0;
@@ -964,6 +1042,30 @@ void gp_app_bt(void)
 {
     gp_state.bt = !gp_state.bt;
     gp_presets_settings_save();
+}
+
+void gp_app_global(void)
+{
+    gp_state.moving = 0;
+    if (gp_state.screen == GP_GLOBAL) {
+        gp_state.confirm = 0;
+        back();
+        return;
+    }
+    if (gp_state.screen == GP_MODELS)
+        leave_models(0);
+    else if (typing())
+        close_screen();
+    else if (gp_state.screen == GP_TUNER)
+        close_tuner();
+    if (gp_state.screen == GP_GLOBAL)   /* the tuner was opened over it */
+        return;
+    if (gp_state.screen == GP_HOME)
+        s.home_focus = gp_state.focus;
+    s.global_home = 1;                  /* BACK: home */
+    gp_state.screen = GP_GLOBAL;
+    gp_state.focus = 0;
+    gp_state.confirm = 0;
 }
 
 void gp_app_foot_both(void)

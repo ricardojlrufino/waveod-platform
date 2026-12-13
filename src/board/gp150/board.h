@@ -16,6 +16,7 @@ void audio_peaks(float *in, float *out);    /* since the last call, 1.0 = full s
 
 /* keys.c: bit set = pressed; bits as in the original app (fx-studio docs/controles.md) */
 #define KEY_BT   (1u << 1)
+#define KEY_GLOBAL (1u << 2)
 #define KEY_SAVE (1u << 3)
 #define KEY_EDIT (1u << 4)
 #define KEY_BACK (1u << 5)

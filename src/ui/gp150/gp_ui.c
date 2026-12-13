@@ -94,6 +94,7 @@ static struct {
     struct strip home_chain;
     struct cell knob[3];
     /* edit */
+    lv_obj_t *top_dsp, *controls_note;
     lv_obj_t *no, *name, *top_volume, *scene, *edit_bt, *divider, *on, *on_text, *tag, *model, *arrow, *place, *editor;
     lv_obj_t *values, *prev, *next, *hint;
     struct strip edit_chain;
@@ -107,7 +108,7 @@ static struct {
     int nkeys;
     /* home: the preset's big number, or in stomp mode the two footswitches */
     lv_obj_t *mode_icon, *hero, *stomp;
-    struct { lv_obj_t *box, *key, *tag, *name, *bar, *state; } foot[2];
+    struct { lv_obj_t *box, *key, *tag, *name, *bar, *state, *member[GP_FOOT_MAX]; } foot[2];
     /* menu, full editor, controls, tuner, global */
     lv_obj_t *menu, *full, *controls, *tuner, *global;
     lv_obj_t *tile[MENU_ITEMS], *tile_icon[MENU_ITEMS], *tile_text[MENU_ITEMS];
@@ -371,6 +372,8 @@ static void home_create(lv_obj_t *p)
         ui.foot[f].name = at(c, 30, 24, &gp_text_15, C_OFF, "");
         lv_label_set_long_mode(ui.foot[f].name, LV_LABEL_LONG_DOT);
         lv_obj_set_size(ui.foot[f].name, 119, 18);
+        for (int k = 0; k < GP_FOOT_MAX; k++)
+            ui.foot[f].member[k] = at(c, 30 + k * 30, 26, &gp_bold_13, C_OFF, "");
         ui.foot[f].bar = rect(c, 8, 48, 108, 4, C_TRACK);
         ui.foot[f].state = at(c, 122, 43, &gp_label_11, C_OFF, "");
     }
@@ -419,7 +422,7 @@ static void edit_create(lv_obj_t *p)
     lv_label_set_long_mode(ui.name, LV_LABEL_LONG_DOT);
     lv_obj_set_size(ui.name, 92, 17);
     frame(p, 196, 4, 56, 22, C_BORDER_OFF, 3);
-    at_right(p, 249, 4, &gp_tag_10, C_LABEL, "BPM 120");
+    ui.top_dsp = at_right(p, 249, 4, &gp_tag_10, C_LABEL, "");
     ui.top_volume = at_right(p, 249, 15, &gp_tag_10, C_LABEL, "");
     o = frame(p, 256, 2, 31, 26, C_BORDER_OFF, 3);
     ui.scene = in(o, &gp_bold_13, C_TEXT, "C1");
@@ -712,6 +715,9 @@ static void edit_show(void)
     set_text(ui.top_volume, text);
     lv_snprintf(text, sizeof text, "C%d", (int)gp_state.scene + 1);
     set_text(ui.scene, text);
+    lv_snprintf(text, sizeof text, "DSP %d%%", gp_app_cost());
+    set_text(ui.top_dsp, text);
+    set_color(ui.top_dsp, gp_state.full || gp_app_cost() > 90 ? C_CLIP : C_LABEL);
     bt_show(ui.edit_bt);
     chips_show(&ui.edit_chain, 1);
 
@@ -812,6 +818,8 @@ static lv_area_t focus_area(void)
             return AREA(30, 1, 30, 29);
         if (f == HOME_PRESET)
             return AREA(59, 1, 205, 29);
+        if (f >= HOME_FOOT_A)
+            return AREA(2 + (f - HOME_FOOT_A) * 159, 119, 157, 62);
         return AREA(264, 1, 25, 29);
     }
     if (gp_state.screen == GP_LIST)
@@ -973,21 +981,23 @@ static void stomp_show(void)
 {
     char text[40];
     for (int f = 0; f < 2; f++) {
-        int b = gp_app_stomp_block(f, 0), on = gp_app_stomp_on(f), more = 0;
-        while (b >= 0 && gp_app_stomp_block(f, more + 1) >= 0)
-            more++;
+        int b = gp_app_stomp_block(f, 0), on = gp_app_stomp_on(f);
+        int several = b >= 0 && gp_app_stomp_block(f, 1) >= 0;     /* their tags; one block: its name */
         uint32_t color = b < 0 ? C_DIM : cat[b].color;
         set_border(ui.foot[f].box, on ? color : C_BORDER_OFF);
         set_bg(ui.foot[f].box, on ? C_TRACK : C_BG);
         set_color(ui.foot[f].key, on ? C_TEXT : C_OFF);
-        set_text(ui.foot[f].tag, b < 0 ? "" : cat[b].tab);
+        set_text(ui.foot[f].tag, b < 0 || several ? "" : cat[b].tab);
+        for (int k = 0; k < GP_FOOT_MAX; k++) {
+            int m = several ? gp_app_stomp_block(f, k) : -1;
+            set_text(ui.foot[f].member[k], m < 0 ? "" : cat[m].tab);
+            set_color(ui.foot[f].member[k], m >= 0 && gp_state.on[m] ? cat[m].color : C_OFF);
+        }
         set_color(ui.foot[f].tag, on ? color : C_OFF);
         if (b < 0)
             lv_snprintf(text, sizeof text, "Nenhum bloco");
-        else if (more)
-            lv_snprintf(text, sizeof text, "%s +%d", gp_fx_name(b), more);
         else
-            lv_snprintf(text, sizeof text, "%s", gp_fx_name(b));
+            lv_snprintf(text, sizeof text, "%s", several ? "" : gp_fx_name(b));
         set_text(ui.foot[f].name, text);
         set_color(ui.foot[f].name, on ? C_TEXT : C_LABEL);
         set_bg(ui.foot[f].bar, on ? color : C_LINE);
@@ -1043,7 +1053,7 @@ static void full_create(lv_obj_t *p)
 
 static void controls_create(lv_obj_t *p)
 {
-    at(p, 8, 8, &gp_label_11, C_LABEL, "CONTROLES · PEDAIS DO MODO STOMP");
+    at(p, 8, 8, &gp_label_11, C_LABEL, "CONTROLES · PEDAIS DO STOMP (ATÉ 4)");
     for (int i = 0; i < GP_PLACES; i++) {
         lv_obj_t *o = frame(p, 3 + (i % 2) * 159, 40 + (i / 2) * 29, 155, 27, C_BORDER_OFF, 3);
         ui.member[i].box = o;
@@ -1059,7 +1069,7 @@ static void controls_create(lv_obj_t *p)
         }
     }
     rect(p, 0, 216, GP_UI_W, 1, C_LINE);
-    at(p, 8, 222, &gp_label_11, C_OFF, "PISE EM A OU B");
+    ui.controls_note = at(p, 8, 222, &gp_label_11, C_OFF, "");
     at(p, 228, 222, &gp_label_11, C_OFF, "SAVE · GRAVAR");
 }
 
@@ -1139,6 +1149,13 @@ static void full_show(void)
 
 static void controls_show(void)
 {
+    char note[40];
+    if (gp_state.foot_full)
+        lv_snprintf(note, sizeof note, "O PEDAL %c JÁ TEM %d", gp_state.foot_full == 2 ? 'B' : 'A', GP_FOOT_MAX);
+    else
+        lv_snprintf(note, sizeof note, "PISE A / B: DÁ O BLOCO AO PÉ");
+    set_text(ui.controls_note, note);
+    set_color(ui.controls_note, gp_state.foot_full ? C_CLIP : C_LABEL);
     for (int i = 0; i < GP_PLACES; i++) {
         int used = i < gp_app_blocks();
         show(ui.member[i].box, used);

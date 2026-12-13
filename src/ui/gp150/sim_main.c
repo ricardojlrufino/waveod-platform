@@ -224,6 +224,8 @@ int main(int argc, char **argv)
         } else if (sscanf(line, "note %d %d %d %d", &gp_status.tuner_note, &gp_status.tuner_octave,
                           &gp_status.tuner_cents, &gp_status.tuner_hz10) == 4) {
             gp_status.tuner_valid = 1;
+        } else if (!strcmp(line, "global")) {
+            gp_app_global();
         } else if (!strcmp(line, "bt")) {
             gp_app_bt();
             gp_status.bt = gp_state.bt;                 /* asked; "btstate" says what the module answered */

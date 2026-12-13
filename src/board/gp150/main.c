@@ -5,6 +5,7 @@
  *   footswitch B: selects the next block; on the home screen A / B and everywhere A / B held: previous / next preset,
  *     but B held 1 s there is stomp mode on / off (ui/gp150/gp_app.h);
  *   BT: the Bluetooth radio on / off (bt.c);
+ *   GLOBAL: its screen, again to leave;
  *   A + B pressed and released within 1 s: the tuner;
  *   footswitch B LED: lit while any key is down; otherwise the codec writes never acknowledged:
  *     off = none, solid = only DAC writes, N short flashes and a pause = N ADC writes (8 at most);
@@ -141,7 +142,7 @@ int main(void)
     safety_feed();
     usb_start();
 
-    uint32_t combo = 0, seen = 0, quiet = 0, last = 0, stable = 0, held = 0, both = 0, bt_key = 0, status_at = 0, meters_at = 0, pressed_for = 0, pair = 0;
+    uint32_t combo = 0, seen = 0, quiet = 0, last = 0, stable = 0, held = 0, both = 0, bt_key = 0, global_key = 0, status_at = 0, meters_at = 0, pressed_for = 0, pair = 0;
     for (;;) {
         time_delay_ms(POLL_MS);
         safety_feed();
@@ -184,6 +185,11 @@ int main(void)
             gp_app_bt();
         bt_key = !!(stable & KEY_BT);
         bt_want((int)gp_state.bt);
+        if (stable & KEY_GLOBAL && !global_key) {
+            gp_app_global();
+            redraw_whole = 1;
+        }
+        global_key = !!(stable & KEY_GLOBAL);
         gp_status.bt = (int32_t)bt_state();
         if (gp_state.update)
             update_mode();

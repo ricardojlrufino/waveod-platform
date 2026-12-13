@@ -27,9 +27,10 @@ static const struct { const char *name; uint16_t on; uint8_t sel; } factory[] = 
 
 #define STOMP_A 2                               /* DRV and DLY, as the original's factory preset 001 */
 #define STOMP_B 9
-/* settings: record 2 of the map's type: u8 version, u8 brightness, u16 A4, u8 stomp, u8 bt (not in the older records) */
+/* settings: record 2 of the map's type: u8 version, u8 brightness, u16 A4, u8 stomp, u8 bt, u8 preset (the last two
+ * not in the older records) */
 #define SETTINGS_KEY 2
-#define SETTINGS_LEN 6
+#define SETTINGS_LEN 7
 #define SETTINGS_OLD 5
 
 /* the factory chain: the NR first */
@@ -207,15 +208,17 @@ void gp_presets_settings_load(void)
     if (a4 >= GP_A4_MIN && a4 <= GP_A4_MAX)
         gp_state.a4 = a4;
     gp_state.stomp = r[4] != 0;
-    gp_state.bt = len >= SETTINGS_LEN && r[5] != 0;
+    gp_state.bt = len > 5 && r[5] != 0;
+    if (len > 6 && r[6] < GP_PRESETS)
+        gp_state.preset = r[6];
 }
 
 void gp_presets_settings_save(void)
 {
     uint8_t now[SETTINGS_LEN] = { 1, (uint8_t)gp_state.brightness, (uint8_t)gp_state.a4,
                                   (uint8_t)(gp_state.a4 >> 8), (uint8_t)gp_state.stomp,
-                                  (uint8_t)gp_state.bt };
-    uint8_t stored[SETTINGS_LEN] = { 1, 100, 440 & 0xff, 440 >> 8, 0, 0 };   /* the factory's, where none */
+                                  (uint8_t)gp_state.bt, (uint8_t)gp_state.preset };
+    uint8_t stored[SETTINGS_LEN] = { 1, 100, 440 & 0xff, 440 >> 8, 0, 0, 0 };   /* the factory's, where none */
     unsigned len;
     const uint8_t *r = wvs_get(WVS_MAP, SETTINGS_KEY, &len);
     if (r && len >= SETTINGS_OLD)
