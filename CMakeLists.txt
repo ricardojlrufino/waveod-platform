@@ -118,6 +118,8 @@ if(WAVEOD_FW)
     target_link_options(gp150-min PRIVATE -T "${GP150_LD}" -Wl,--gc-sections -Wl,--entry=reset_handler
                         -Wl,-Map=${CMAKE_BINARY_DIR}/gp150-min.map)
     target_link_libraries(gp150-min PRIVATE lvgl_gp150 "${BUILTINS}")
+    add_dependencies(gp150-min waveod_version)
+    target_include_directories(gp150-min PRIVATE "${CMAKE_BINARY_DIR}/generated")
 else()
     # ---- PC builds
     # this PC's CPU (fmaf is the FMA instruction, as on the pedal)
@@ -150,6 +152,8 @@ else()
     target_compile_definitions(gp150-sim PRIVATE ${GP150_STORE})
     target_compile_options(gp150-sim PRIVATE ${HOST_OPT} ${HOST_UB} ${COMMON_FLAGS} ${HOST_FLAGS})
     target_link_libraries(gp150-sim PRIVATE lvgl_gp150_host)
+    add_dependencies(gp150-sim waveod_version)
+    target_include_directories(gp150-sim PRIVATE "${CMAKE_BINARY_DIR}/generated")
 
     add_executable(waveod-tests ${WAVEOD_TESTED_SOURCES} ${WAVEOD_TEST_SOURCES})
     target_include_directories(waveod-tests PRIVATE ${APP_INCLUDES} tests)

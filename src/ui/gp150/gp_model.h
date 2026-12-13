@@ -10,7 +10,8 @@
 #define GP_BLOCKS 12
 #define GP_KNOBS 15
 
-struct gp_param { const char *name; float min, max, step, value; };
+/* synced: the value is a note division of the tempo, 0..10 (1/1 .. 1/16) */
+struct gp_param { const char *name; float min, max, step, value; int synced; };
 
 /* the models of a block; a block with none (NS: it needs a capture) takes no part */
 int gp_fx_models(int block);
@@ -34,3 +35,7 @@ void gp_fx_set_knobs(int block, const float in[GP_KNOBS]);
 void gp_fx_enable(int block, int on);           /* the module does its own bypass */
 void gp_fx_order(const uint8_t *blocks, int n); /* the blocks in the chain, first to last */
 void gp_fx_mute(int on);                        /* the output faded out around a change */
+/* mono_r: output R is a copy of L; no_cab: bit 0 = output L, bit 1 = output R without the cabinet */
+void gp_fx_outputs(int mono_r, int no_cab);
+/* the tempo the synced parameters and the modules follow */
+void gp_fx_tempo(int bpm);

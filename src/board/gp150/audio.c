@@ -52,7 +52,7 @@ __attribute__((section(".dma_buffers"), aligned(32))) static int32_t tx_buf[TX_L
 static const struct i2c_bus codec_bus = { .scl_gpio = GPIO3, .scl = 4, .sda_gpio = GPIO3, .sda = 5, .half_us = 5 };
 
 static volatile uint32_t blocks;
-static volatile int running, muted;
+static volatile int running, muted, mono_r;
 static volatile float volume;                       /* wanted output gain */
 static volatile float peak_in, peak_out;            /* in effect units, for the screen's meters */
 static volatile int tuner_feed, tuner_mute;
@@ -71,6 +71,8 @@ void audio_set_volume(uint32_t v) { volume = v >= 2 ? (float)v / 255.0f : 0.0f; 
 
 /* silence faded in and out around an effect change */
 void audio_mute(int on) { muted = on; }
+
+void audio_set_mono(int on) { mono_r = on; }
 
 uint32_t audio_blocks(void) { return blocks; }
 
@@ -199,6 +201,8 @@ void audio_irq(void)
                     peak_out = v < 0.0f ? -v : v;
                 out[OUT_W * i + c] = (int32_t)(v * SCALE);
             }
+            if (mono_r)                                         /* as the original (0x1ec4a) */
+                out[OUT_W * i + 1] = out[OUT_W * i];
         }
     }
     blocks++;

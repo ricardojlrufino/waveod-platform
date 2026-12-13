@@ -169,6 +169,7 @@ int main(void)
         if (v != vol) {
             audio_set_volume(vol = v);
             gp_status.volume = vol;
+            gp_app_wake();
         }
         for (int e = 0; e < ENCODERS; e++) {
             int steps = controls_turned(e);
@@ -193,8 +194,9 @@ int main(void)
         gp_status.bt = (int32_t)bt_state();
         if (gp_state.update)
             update_mode();
-        if (brightness != (uint32_t)gp_state.brightness)
-            lcd_backlight(brightness = (uint32_t)gp_state.brightness);
+        uint32_t light = gp_state.dark ? 0u : (uint32_t)gp_state.brightness;
+        if (brightness != light)
+            lcd_backlight(brightness = light);
 
         /* a footswitch acts on release, so that A + B does not also toggle or step; held alone it changes the preset
            (or the stomp mode), both let go within the second of the update combo open the tuner */

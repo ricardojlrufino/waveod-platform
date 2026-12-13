@@ -21,8 +21,10 @@ static struct {
     uint32_t cursor_at;
     int kept, seen;                     /* the preset in the settings, and the one last found in use */
     uint32_t seen_at;
+    int active;                         /* a control was touched since the last gp_app_keys */
     int controls_home, global_home;     /* CONTROLES / GLOBAL were opened from the home screen: BACK goes there */
     uint32_t e0_at, back_at, turned_at[4];
+    uint32_t now, tap_at;               /* the last poll; the last tap of the tempo, 0 = none */
 } s;
 
 static void recall(int n);
@@ -33,6 +35,7 @@ static void open_save(void);
 static int name_length(void);
 static void type_key(int i);
 static void open_menu(void);
+static void global_click(void);
 static void open_tuner(void);
 static void close_tuner(void);
 static void go_full(void);
@@ -176,7 +179,7 @@ static int items(void)
     case GP_FULL:     return FULL_ROW + gp_app_rows();
     case GP_CONTROLS: return gp_app_blocks();
     case GP_SAVE:     return SAVE_ITEMS;
-    case GP_GLOBAL:   return 1;
+    case GP_GLOBAL:   return GLOBAL_ITEMS;
     case GP_EDIT:     return EDIT_ITEMS;
     default:          return 1;
     }
@@ -208,6 +211,7 @@ static void go_home(void)
     if (gp_state.screen == GP_GLOBAL || gp_state.screen == GP_TUNER)
         gp_presets_settings_save();
     gp_state.screen = GP_HOME;
+    gp_state.done = 0;
     gp_state.focus = s.home_focus;
     if (!reachable(gp_state.focus))     /* a foot's card, and no longer stomp mode */
         gp_state.focus = HOME_PRESET;
@@ -343,6 +347,7 @@ static void back(void)
             return;
         }
         gp_presets_settings_save();
+        gp_state.done = 0;
         if (s.global_home) {
             go_home();
         } else {
@@ -528,12 +533,7 @@ static void click(void)
     } else if (gp_state.screen == GP_TUNER) {
         close_tuner();
     } else if (gp_state.screen == GP_GLOBAL) {
-        if (!gp_state.confirm) {
-            gp_state.confirm = 1;
-        } else {
-            gp_presets_settings_save();
-            gp_state.update = 1;
-        }
+        global_click();
     } else if (gp_state.screen == GP_LIST) {
         recall(gp_state.pick);
         close_screen();
@@ -619,6 +619,7 @@ static void recall(int n)
 
 void gp_app_preset(int step)
 {
+    s.active = 1;
     if (gp_state.moving || (gp_state.screen != GP_HOME && gp_state.screen != GP_EDIT))
         return;
     recall((gp_state.preset + step + GP_PRESETS) % GP_PRESETS);
@@ -650,6 +651,7 @@ void gp_app_init(void)
     gp_state = (struct gp_state){ .screen = GP_HOME, .brightness = 100, .a4 = 440 };
     gp_presets_init();
     gp_presets_settings_load();
+    gp_app_outputs();
     s.kept = s.seen = gp_state.preset;
     recall(gp_state.preset);
     gp_state.focus = s.home_focus = HOME_PRESET;
@@ -748,9 +750,129 @@ static void type_key(int i)
 
 static int clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
+/* the tempo of the preset: saved with it */
+static void set_bpm(int bpm)
+{
+    bpm = clamp(bpm, GP_BPM_MIN, GP_BPM_MAX);
+    if (bpm == gp_state.bpm)
+        return;
+    gp_state.bpm = bpm;
+    gp_state.changed = 1;
+    gp_fx_tempo(bpm);
+}
+
+/* tap tempo, as waveod (ui/footswitch.c footswitch_tap): the time between two taps; after a pause of 2 s the next
+   tap starts again */
+static void tap(uint32_t now)
+{
+    uint32_t dt = now - s.tap_at;
+    int first = s.tap_at == 0;
+    s.tap_at = now ? now : 1;
+    if (first || !dt || 60000u / dt < 30u)
+        return;
+    set_bpm((int)(60000u / dt));
+}
+
+/* a footswitch with no block, in stomp mode, taps the tempo */
+static int taps(int foot) { return gp_app_stomp_block(foot, 0) < 0; }
+
+static void global_click(void)
+{
+    if (gp_state.focus == GLOBAL_TEMPO) {
+        tap(s.now);
+    } else if (gp_state.focus == GLOBAL_BT) {
+        gp_app_bt();
+    } else if (gp_state.focus == GLOBAL_FEET) {
+        gp_state.stomp = !gp_state.stomp;
+    } else if (gp_state.focus == GLOBAL_RESET || gp_state.focus == GLOBAL_UPDATE) {
+        gp_state.done = 0;
+        if (!gp_state.confirm) {
+            gp_state.confirm = 1;
+        } else if (gp_state.focus == GLOBAL_UPDATE) {
+            gp_presets_settings_save();
+            gp_state.update = 1;
+        } else {
+            gp_state.confirm = 0;
+            gp_presets_factory(gp_state.wipe);
+            gp_app_outputs();
+            if (gp_state.wipe)
+                recall(gp_state.preset);        /* the factory's in its place */
+            gp_presets_settings_save();
+            gp_state.done = 1;
+        }
+    }
+}
+
+static void global_turn(int encoder, int steps)
+{
+    static const uint8_t minutes[] = { 0, 1, 5, 10, 30 };
+    gp_state.confirm = 0;
+    gp_state.done = 0;
+    switch (gp_state.focus) {
+    case GLOBAL_OUTPUT: {
+        int mono = gp_state.mono_r, off = gp_state.no_cab;
+        if (encoder == 1)
+            mono = steps > 0;
+        else {
+            int bit = 1 << (encoder - 2);       /* E2 = L, E3 = R */
+            off = steps > 0 ? off | bit : off & ~bit;
+        }
+        if (mono != gp_state.mono_r || off != gp_state.no_cab) {
+            gp_state.mono_r = mono;
+            gp_state.no_cab = off;
+            gp_app_outputs();
+        }
+        break;
+    }
+    case GLOBAL_TEMPO:
+        if (encoder == 1)
+            set_bpm((int)gp_state.bpm + steps);
+        break;
+    case GLOBAL_DISPLAY:
+        if (encoder == 1) {
+            gp_state.brightness = clamp(gp_state.brightness + 10 * steps, GP_BRIGHTNESS_MIN, 100);
+        } else if (encoder == 2) {
+            int i = 0;
+            while (i < 4 && minutes[i] < gp_state.screen_off)
+                i++;
+            gp_state.screen_off = minutes[clamp(i + steps, 0, 4)];
+        }
+        break;
+    case GLOBAL_FEET:
+        if (encoder == 1)
+            gp_state.stomp = steps > 0;
+        break;
+    case GLOBAL_TUNER:
+        if (encoder == 1)
+            gp_state.a4 = clamp(gp_state.a4 + steps, GP_A4_MIN, GP_A4_MAX);
+        break;
+    case GLOBAL_BT:
+        if (encoder == 1)
+            gp_state.bt = steps > 0;
+        break;
+    case GLOBAL_RESET:
+        if (encoder == 1)
+            gp_state.wipe = steps > 0;
+        break;
+    }
+}
+
+void gp_app_outputs(void)
+{
+    gp_fx_mute(1);
+    gp_fx_outputs((int)gp_state.mono_r, (int)gp_state.no_cab);
+    gp_fx_mute(0);
+}
+
+void gp_app_wake(void)
+{
+    s.active = 1;
+}
+
 void gp_app_turn(int encoder, int steps, uint32_t now_ms)
 {
     gp_state.full = 0;
+    s.active = 1;
     if (encoder == 0) {
         s.e0_held = 1;                  /* turned while pressed: neither a click nor a long press */
         gp_state.hold = 0;
@@ -775,6 +897,7 @@ void gp_app_turn(int encoder, int steps, uint32_t now_ms)
             return;
         }
         gp_state.confirm = 0;
+        gp_state.done = 0;
         gp_state.foot_full = 0;
         int n = items(), dir = steps > 0 ? 1 : -1;
         for (int left = steps * dir; left > 0; left--)
@@ -791,12 +914,7 @@ void gp_app_turn(int encoder, int steps, uint32_t now_ms)
         return;
     }
     if (gp_state.screen == GP_GLOBAL) {
-        if (encoder == 1)
-            gp_state.brightness = clamp(gp_state.brightness + 10 * steps, GP_BRIGHTNESS_MIN, 100);
-        else if (encoder == 2)
-            gp_state.a4 = clamp(gp_state.a4 + steps, GP_A4_MIN, GP_A4_MAX);
-        else
-            gp_state.stomp = steps > 0;
+        global_turn(encoder, steps);
         return;
     }
     if (gp_state.screen == GP_MENU || gp_state.screen == GP_CONTROLS)
@@ -868,7 +986,16 @@ static void keep_preset(uint32_t now_ms)
 
 void gp_app_keys(int e0_down, int back_down, int edit_down, int save_down, uint32_t now_ms)
 {
+    s.now = now_ms;
     keep_preset(now_ms);
+    if (s.active || e0_down || back_down || edit_down || save_down) {
+        s.active = 0;
+        gp_state.used_at = (int32_t)now_ms;
+        gp_state.dark = 0;
+    } else if (gp_state.screen_off && gp_state.screen != GP_TUNER &&
+               now_ms - (uint32_t)gp_state.used_at >= (uint32_t)gp_state.screen_off * 60000u) {
+        gp_state.dark = 1;
+    }
     if (e0_down && !s.e0) {
         s.e0_at = now_ms;
         s.e0_held = 0;
@@ -979,10 +1106,13 @@ static int typing(void)
 
 void gp_app_foot_a(void)
 {
+    s.active = 1;
     if (typing())
         return;
     if (gp_state.screen == GP_HOME) {
-        if (gp_state.stomp)
+        if (gp_state.stomp && taps(0))
+            tap(s.now);
+        else if (gp_state.stomp)
             stomp_press(0);
         else
             gp_app_preset(-1);
@@ -999,8 +1129,11 @@ void gp_app_foot_a(void)
 
 void gp_app_foot_b(void)
 {
+    s.active = 1;
     if (gp_state.screen == GP_HOME) {
-        if (gp_state.stomp)
+        if (gp_state.stomp && taps(1))
+            tap(s.now);
+        else if (gp_state.stomp)
             stomp_press(1);
         else
             gp_app_preset(1);
@@ -1032,6 +1165,7 @@ int gp_app_foot_hold_ms(int foot)
 
 void gp_app_foot_hold(int foot)
 {
+    s.active = 1;
     if (gp_state.screen == GP_HOME && foot)
         toggle_stomp();
     else
@@ -1040,12 +1174,14 @@ void gp_app_foot_hold(int foot)
 
 void gp_app_bt(void)
 {
+    s.active = 1;
     gp_state.bt = !gp_state.bt;
     gp_presets_settings_save();
 }
 
 void gp_app_global(void)
 {
+    s.active = 1;
     gp_state.moving = 0;
     if (gp_state.screen == GP_GLOBAL) {
         gp_state.confirm = 0;
@@ -1070,6 +1206,7 @@ void gp_app_global(void)
 
 void gp_app_foot_both(void)
 {
+    s.active = 1;
     if (gp_state.screen == GP_TUNER)
         close_tuner();
     else if (!typing() && !gp_state.moving && gp_state.screen != GP_MODELS && gp_state.screen != GP_GLOBAL)
@@ -1079,7 +1216,9 @@ void gp_app_foot_both(void)
 int gp_app_led(int foot)
 {
     if (gp_state.screen == GP_HOME)
-        return gp_state.stomp ? gp_app_stomp_on(foot) : foot ? -1 : 0;
+        return !gp_state.stomp ? (foot ? -1 : 0)
+             : taps(foot) ? s.now % (60000u / (uint32_t)gp_state.bpm) < 80u     /* the beat */
+             : gp_app_stomp_on(foot);
     if (gp_state.screen == GP_CONTROLS)
         return gp_state.stomp_blocks[foot] >> gp_app_block(gp_state.focus) & 1;
     if (foot)

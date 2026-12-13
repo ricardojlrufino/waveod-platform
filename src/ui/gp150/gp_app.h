@@ -34,8 +34,15 @@
  *     is muted; E1 moves the A4 reference; BACK, E0 or a footswitch leaves;
  *   CONTROLES: E0 goes through the blocks of the chain; footswitch A / B gives the block to that foot or takes it
  *     away (a click goes through none, A, B, both); SAVE stores it with the preset;
- *   GLOBAL: E1 brightness, E2 A4, E3 preset / stomp; ATUALIZAR FIRMWARE takes two clicks. Kept in the flash on
- *     leaving the screen;
+ *   the tempo is the preset's: GLOBAL > TEMPO (E1; a click of E0 on it taps), and in stomp mode a footswitch with no
+ *     block taps it, its LED on the beat. The sync switches of the effects turn a time or a rate into a division;
+ *   GLOBAL: E0 goes through the items, E1..E3 change the values of the one highlighted, shown below: SAÍDA
+ *     (output R stereo / a copy of L; L and R without the cabinet), TEMPO, TELA
+ *     (brightness, time to go dark), PEDAIS (preset / stomp), AFINADOR (A4), BLUETOOTH, SOBRE, RESET (settings,
+ *     or settings and every saved preset) and ATUALIZAR FIRMWARE; the last two take two clicks. Kept in the flash
+ *     on leaving the screen;
+ *   the screen goes dark after the time set without a control being touched (never by default, not in the
+ *     tuner); any control lights it again and does its job too;
  *   a click on the preset's name (home or edit): the list. E0 or E3 goes through it, E1 ten by ten, E2 fifty; a
  *     click loads, BACK leaves;
  *   SAVE (the key): where to, and the name. E1 / E2 change the destination (one /
@@ -70,9 +77,13 @@ enum { EDIT_PLACE, EDIT_ON = EDIT_PLACE + GP_PLACES, EDIT_MODEL, EDIT_FULL, EDIT
 enum { SAVE_DEST, SAVE_NAME, SAVE_OK, SAVE_ITEMS };
 enum { MENU_CHAIN, MENU_TUNER, MENU_PRESETS, MENU_CONTROLS, MENU_GLOBAL, MENU_ITEMS };
 enum { FULL_ON, FULL_ROW };             /* then FULL_ROW + n: the rows of values */
+enum { GLOBAL_OUTPUT, GLOBAL_TEMPO, GLOBAL_DISPLAY, GLOBAL_FEET, GLOBAL_TUNER, GLOBAL_BT, GLOBAL_ABOUT, GLOBAL_RESET, GLOBAL_UPDATE,
+       GLOBAL_ITEMS };
 #define GP_A4_MIN 430
 #define GP_A4_MAX 450
 #define GP_BRIGHTNESS_MIN 10
+#define GP_BPM_MIN 40
+#define GP_BPM_MAX 300
 
 struct gp_state {
     int32_t screen;
@@ -100,6 +111,14 @@ struct gp_state {
     int32_t update;                     /* the platform is to restart into the update mode */
     int32_t bt;                         /* the Bluetooth radio asked on (BT key); kept with the settings */
     int32_t foot_full;                  /* controls: 1 / 2 = footswitch A / B already has GP_FOOT_MAX */
+    int32_t screen_off;                 /* minutes without a control until the screen goes dark, 0 = never */
+    int32_t dark;                       /* it has: the platform puts the backlight out */
+    int32_t used_at;                    /* ms of the last control touched */
+    int32_t wipe;                       /* global, reset: 0 = the settings, 1 = the saved presets too */
+    int32_t done;                       /* global: the reset was made */
+    int32_t mono_r;                     /* output R: 0 = stereo, 1 = a copy of L */
+    int32_t no_cab;                     /* bit 0 = output L, bit 1 = R without the cabinet */
+    int32_t bpm;                        /* of the preset */
 };
 
 struct gp_status {                      /* filled by the platform */
@@ -118,6 +137,8 @@ extern struct gp_state gp_state;
 extern struct gp_status gp_status;
 
 void gp_app_init(void);
+void gp_app_outputs(void);              /* mono_r / no_cab to whoever runs the effects, faded */
+void gp_app_wake(void);                 /* a control of the platform's was touched (the VOL knob) */
 void gp_app_turn(int encoder, int steps, uint32_t now_ms);      /* 0 = E0 */
 void gp_app_keys(int e0_down, int back_down, int edit_down, int save_down, uint32_t now_ms);  /* debounced; every poll */
 /* name screen: key i of the keyboard: a character, or "APAGAR" / "OK" at the end; 0 past the last */

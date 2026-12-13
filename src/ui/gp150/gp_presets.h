@@ -27,6 +27,9 @@ int gp_presets_store(int n, const uint8_t *data, int len);
 /* Settings of the pedal (gp_state's brightness, a4 and stomp): read at start, written when they differ. */
 void gp_presets_settings_load(void);
 void gp_presets_settings_save(void);
+/* The settings back to the factory's (not written: gp_presets_settings_save); presets != 0: what was saved over
+   the presets goes too. */
+void gp_presets_factory(int presets);
 
 /* Scenes. */
 void gp_presets_scene(int scene);                               /* keep the one in use, play this one */

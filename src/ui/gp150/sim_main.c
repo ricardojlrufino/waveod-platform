@@ -85,7 +85,7 @@ static const struct fake fakes[GP_BLOCKS][6] = {
     { { "Volume", "Volume", 1 } },
 };
 static const struct gp_param defaults[PARAMS] = {
-    { "Gain", 0, 100, 1, 40 }, { "Tone", 0, 100, 1, 70 }, { "Volume", 0, 100, 1, 50 }, { "Trail", 0, 1, 1, 0 },
+    { "Gain", 0, 100, 1, 40, 0 }, { "Tone", 0, 100, 1, 70, 0 }, { "Volume", 0, 100, 1, 50, 0 }, { "Trail", 0, 1, 1, 0, 0 },
 };
 static int chosen[GP_BLOCKS] = { [2] = 0 };
 static struct gp_param params[GP_BLOCKS][PARAMS];
@@ -124,6 +124,8 @@ void gp_fx_param(int b, int k, struct gp_param *out) { *out = params[b][k]; }
 void gp_fx_enable(int b, int on) { (void)b; (void)on; }
 void gp_fx_order(const uint8_t *blocks, int n) { (void)blocks; (void)n; }
 void gp_fx_set(int b, int k, float value) { params[b][k].value = value; }
+void gp_fx_outputs(int mono_r, int no_cab) { (void)mono_r; (void)no_cab; }
+void gp_fx_tempo(int bpm) { (void)bpm; }
 void gp_fx_mute(int on) { (void)on; }
 
 int gp_fx_turn(int b, int k, int steps)
@@ -224,6 +226,10 @@ int main(int argc, char **argv)
         } else if (sscanf(line, "note %d %d %d %d", &gp_status.tuner_note, &gp_status.tuner_octave,
                           &gp_status.tuner_cents, &gp_status.tuner_hz10) == 4) {
             gp_status.tuner_valid = 1;
+        } else if (sscanf(line, "wait %d", &a) == 1) {       /* nothing touched for that long */
+            gp_app_keys(0, 0, 0, 0, now);
+            gp_app_keys(0, 0, 0, 0, now += (uint32_t)a);
+            printf("dark %d\n", (int)gp_state.dark);
         } else if (!strcmp(line, "global")) {
             gp_app_global();
         } else if (!strcmp(line, "bt")) {

@@ -9,7 +9,7 @@
 
 /* the heap, in the SDRAM on the pedal (gp150.ld) */
 #undef LV_MEM_SIZE
-#define LV_MEM_SIZE (256 * 1024U)
+#define LV_MEM_SIZE (512 * 1024U)
 #ifndef WAVEOD_HOST
 #undef LV_ATTRIBUTE_LARGE_RAM_ARRAY
 #define LV_ATTRIBUTE_LARGE_RAM_ARRAY __attribute__((section(".sdram_bss")))

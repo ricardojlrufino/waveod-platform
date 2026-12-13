@@ -3,6 +3,7 @@
 #include "ui/gp150/gp_app.h"
 #include "ui/images/icons.h"
 #include "ui/theme.h"
+#include "waveod_version.h"
 
 #define C_ACC    0x4C8DFF               /* the GP-150's accent, in place of waveod's amber */
 #define C_WHITE  0xFFFFFF
@@ -89,7 +90,7 @@ static struct {
     lv_obj_t *meter[2][METERS], *dsp;
     int lit[2];
     /* home */
-    lv_obj_t *volume, *top_no, *top_name, *hero_no, *hero_name, *sub, *bench, *warning;
+    lv_obj_t *volume, *bpm, *top_no, *top_name, *hero_no, *hero_name, *sub, *bench, *warning;
     lv_obj_t *home_scene, *scene_bar[GP_SCENES];
     struct strip home_chain;
     struct cell knob[3];
@@ -116,7 +117,8 @@ static struct {
     struct cell full_cell[FULL_ROWS * 3];
     struct { lv_obj_t *box, *tag, *name, *foot[2]; } member[GP_PLACES];
     lv_obj_t *note, *sharp, *octave, *needle, *hz, *cents, *reference;
-    lv_obj_t *set_value[3], *update, *update_text;
+    lv_obj_t *item[GLOBAL_ITEMS], *item_text[GLOBAL_ITEMS], *item_icon[GLOBAL_ITEMS];
+    lv_obj_t *set_box[3], *set_name[3], *set_value[3], *set_note, *set_more;
     /* on top */
     lv_obj_t *focus, *hold;
 } ui;
@@ -352,7 +354,7 @@ static void home_create(lv_obj_t *p)
     frame(p, 60, 2, 203, 27, C_BORDER_OFF, 3);
     ui.top_no = at(p, 66, 5, &gp_bold_16, C_ACC, "");
     ui.top_name = at(p, 93, 6, &gp_text_15, C_TEXT, "");
-    at_right(p, 257, 3, &gp_tag_10, C_OFF, "120 BPM");
+    ui.bpm = at_right(p, 257, 3, &gp_tag_10, C_OFF, "");
     ui.volume = at_right(p, 257, 15, &gp_tag_10, C_LABEL, "");
     o = frame(p, 265, 2, 23, 27, C_BORDER_OFF, 3);
     ui.home_scene = in(o, &gp_bold_13, C_TEXT, "C1");
@@ -483,6 +485,7 @@ void gp_ui_create(void)
     }
     rect(s, 284, 31, 33, 3, C_TRACK);
     ui.dsp = rect(s, 284, 31, 0, 3, C_TUNED);
+    lv_obj_move_foreground(ui.global);  /* GLOBAL covers the meters */
 
     ui.focus = box(s, 0, 0, 32, 30);    /* E0: a fine white frame, away from its item */
     lv_obj_set_style_border_width(ui.focus, 1, 0);
@@ -583,9 +586,16 @@ static void name_create(lv_obj_t *p)
 
 /* ---- showing the state ----------------------------------------------------------------------------------- */
 
-/* ON / OFF for a switch, one decimal when the steps are smaller than one */
+static const char *const divisions[] = { "1/1", "1/2", "1/2D", "1/2T", "1/4", "1/4D", "1/4T", "1/8", "1/8D", "1/8T",
+                                         "1/16" };
+
+/* a division of the tempo when synced, ON / OFF for a switch, one decimal when the steps are smaller than one */
 static void value_text(char *to, size_t n, const struct gp_param *p)
 {
+    if (p->synced) {
+        lv_snprintf(to, n, "%s", divisions[LV_CLAMP(0, (int)(p->value + 0.5f), 10)]);
+        return;
+    }
     if (p->min == 0.0f && p->max == 1.0f && p->step == 1.0f) {
         lv_snprintf(to, n, "%s", p->value >= 0.5f ? "ON" : "OFF");
         return;
@@ -641,6 +651,8 @@ static void home_show(void)
     int sel = gp_state.sel;
     lv_snprintf(text, sizeof text, "VOL %u", (unsigned)((gp_status.volume * 100 + 127) / 255));
     set_text(ui.volume, text);
+    lv_snprintf(text, sizeof text, "%d BPM", (int)gp_state.bpm);
+    set_text(ui.bpm, text);
     number_text(text, gp_state.preset, gp_state.scene);
     set_text(ui.top_no, text);
     set_text(ui.hero_no, text);
@@ -995,7 +1007,7 @@ static void stomp_show(void)
         }
         set_color(ui.foot[f].tag, on ? color : C_OFF);
         if (b < 0)
-            lv_snprintf(text, sizeof text, "Nenhum bloco");
+            lv_snprintf(text, sizeof text, "TAP · %d BPM", (int)gp_state.bpm);
         else
             lv_snprintf(text, sizeof text, "%s", several ? "" : gp_fx_name(b));
         set_text(ui.foot[f].name, text);
@@ -1098,20 +1110,48 @@ static void tuner_create(lv_obj_t *p)
     at(p, 228, 222, &gp_label_11, C_OFF, "BACK · SAIR");
 }
 
+/* the items in two columns, the values of the highlighted one below */
+#define ITEM_X(i) (4 + ((i) % 2) * 158)
+#define ITEM_PITCH (160 / ((GLOBAL_ITEMS + 1) / 2))     /* the rows share the space above the values */
+#define ITEM_Y(i) (27 + ((i) / 2) * ITEM_PITCH)
+#define ITEM_W    154
+#define ITEM_H    (ITEM_PITCH - 3)
+#define SET_Y     189
+#define SET_H     46
+
 static void global_create(lv_obj_t *p)
 {
-    static const char *const names[3] = { "E1 · BRILHO", "E2 · AFINAÇÃO A4", "E3 · PEDAIS" };
+    static const char *const names[GLOBAL_ITEMS] = { "SAÍDA", "TEMPO", "TELA", "PEDAIS", "AFINADOR", "BLUETOOTH", "SOBRE", "RESET",
+                                                     "ATUALIZAR" };
+    static const lv_image_dsc_t *const images[GLOBAL_ITEMS] = {
+        &icon_g_io, &icon_g_latency, &icon_g_display, &icon_g_fs, &icon_g_tuner, &icon_g_bt, &icon_g_system, &icon_g_reset, &icon_g_update };
+    lv_obj_set_style_bg_color(p, rgb(C_BG), 0);         /* over the meters of the screens below */
+    lv_obj_set_style_bg_opa(p, LV_OPA_COVER, 0);
     at(p, 8, 8, &gp_label_11, C_LABEL, "GLOBAL");
-    for (int k = 0; k < 3; k++) {
-        lv_obj_t *o = frame(p, 4 + k * 106, 46, 100, 70, C_BORDER_OFF, 4);
-        lv_obj_t *l = label(o, &gp_label_11, C_LABEL, names[k]);
-        lv_obj_align(l, LV_ALIGN_TOP_MID, 0, 9);
-        ui.set_value[k] = label(o, &gp_value_25, C_TEXT, "");
-        lv_obj_align(ui.set_value[k], LV_ALIGN_TOP_MID, 0, 30);
+    for (int i = 0; i < GLOBAL_ITEMS; i++) {
+        lv_obj_t *o = frame(p, ITEM_X(i), ITEM_Y(i), ITEM_W, ITEM_H, C_BORDER_OFF, 4);
+        lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+        ui.item[i] = o;
+        ui.item_icon[i] = icon(o, images[i], C_LABEL);
+        lv_obj_align(ui.item_icon[i], LV_ALIGN_LEFT_MID, 8, 0);
+        ui.item_text[i] = label(o, &gp_bold_13, C_TEXT, names[i]);
+        lv_obj_align(ui.item_text[i], LV_ALIGN_LEFT_MID, 38, 0);
     }
-    ui.update = frame(p, 8, 170, 304, 36, C_BORDER_OFF, 4);
-    lv_obj_set_style_bg_opa(ui.update, LV_OPA_COVER, 0);
-    ui.update_text = in(ui.update, &gp_bold_13, C_TEXT, "");
+    rect(p, 0, SET_Y - 3, GP_UI_W, 1, C_LINE);
+    for (int k = 0; k < 3; k++) {
+        lv_obj_t *o = frame(p, 4 + k * 106, SET_Y, 100, SET_H, C_BORDER_OFF, 4);
+        ui.set_box[k] = o;
+        ui.set_name[k] = label(o, &gp_label_11, C_LABEL, "");
+        lv_obj_align(ui.set_name[k], LV_ALIGN_TOP_MID, 0, 3);
+        ui.set_value[k] = label(o, &gp_value_20, C_TEXT, "");
+        lv_obj_align(ui.set_value[k], LV_ALIGN_TOP_MID, 0, 16);
+    }
+    ui.set_note = at(p, 0, SET_Y + 6, &gp_bold_13, C_TEXT, "");
+    ui.set_more = at(p, 0, SET_Y + 24, &gp_label_11, C_OFF, "");
+    lv_obj_set_width(ui.set_note, GP_UI_W);
+    lv_obj_set_width(ui.set_more, GP_UI_W);
+    lv_obj_set_style_text_align(ui.set_note, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_align(ui.set_more, LV_TEXT_ALIGN_CENTER, 0);
 }
 
 static lv_obj_t *screen_box(lv_obj_t *s)
@@ -1203,15 +1243,80 @@ static void tuner_show(void)
 
 static void global_show(void)
 {
-    char text[16];
-    lv_snprintf(text, sizeof text, "%d%%", (int)gp_state.brightness);
-    set_text(ui.set_value[0], text);
-    lv_snprintf(text, sizeof text, "%d Hz", (int)gp_state.a4);
-    set_text(ui.set_value[1], text);
-    set_text(ui.set_value[2], gp_state.stomp ? "STOMP" : "PRESET");
-    set_text(ui.update_text, gp_state.confirm ? "APERTE DE NOVO PARA REINICIAR" : "ATUALIZAR FIRMWARE");
-    set_bg(ui.update, gp_state.confirm ? C_CLIP : C_BG);
-    set_color(ui.update_text, gp_state.confirm ? C_BG : C_TEXT);
+    char value[3][16] = { "", "", "" };
+    const char *name[3] = { 0, 0, 0 }, *note = "", *more = "";
+    switch (gp_state.focus) {
+    case GLOBAL_OUTPUT:
+        name[0] = "SAÍDA R";
+        name[1] = "SEM CAB L";
+        name[2] = "SEM CAB R";
+        lv_snprintf(value[0], sizeof value[0], "%s", gp_state.mono_r ? "MONO" : "ESTÉREO");
+        lv_snprintf(value[1], sizeof value[1], "%s", gp_state.no_cab & 1 ? "LIGADO" : "DESL.");
+        lv_snprintf(value[2], sizeof value[2], "%s", gp_state.no_cab & 2 ? "LIGADO" : "DESL.");
+        break;
+    case GLOBAL_TEMPO:
+        name[0] = "BPM";
+        name[1] = "CLIQUE";
+        lv_snprintf(value[0], sizeof value[0], "%d", (int)gp_state.bpm);
+        lv_snprintf(value[1], sizeof value[1], "TAP");
+        break;
+    case GLOBAL_DISPLAY:
+        name[0] = "BRILHO";
+        name[1] = "APAGAR";
+        lv_snprintf(value[0], sizeof value[0], "%d%%", (int)gp_state.brightness);
+        if (gp_state.screen_off)
+            lv_snprintf(value[1], sizeof value[1], "%d min", (int)gp_state.screen_off);
+        else
+            lv_snprintf(value[1], sizeof value[1], "NUNCA");
+        break;
+    case GLOBAL_FEET:
+        name[0] = "MODO";
+        lv_snprintf(value[0], sizeof value[0], "%s", gp_state.stomp ? "STOMP" : "PRESET");
+        break;
+    case GLOBAL_TUNER:
+        name[0] = "A4";
+        lv_snprintf(value[0], sizeof value[0], "%d Hz", (int)gp_state.a4);
+        break;
+    case GLOBAL_BT:
+        name[0] = "RÁDIO";
+        lv_snprintf(value[0], sizeof value[0], "%s", gp_state.bt ? "LIGADO" : "DESL.");
+        break;
+    case GLOBAL_ABOUT:
+        note = "waveOD " WAVEOD_VERSION " · GP-150";
+        more = "EFEITOS DA BIBLIOTECA DE FÁBRICA DO APARELHO";
+        break;
+    case GLOBAL_RESET:
+        if (gp_state.confirm) {
+            note = gp_state.wipe ? "APERTE DE NOVO: APAGA OS PRESETS" : "APERTE DE NOVO: ZERA OS AJUSTES";
+        } else if (gp_state.done) {
+            note = "FEITO";
+        } else {
+            name[0] = "APAGAR";
+            lv_snprintf(value[0], sizeof value[0], "%s", gp_state.wipe ? "TUDO" : "AJUSTES");
+        }
+        break;
+    case GLOBAL_UPDATE:
+        note = gp_state.confirm ? "APERTE DE NOVO PARA REINICIAR" : "CLIQUE DUAS VEZES";
+        more = "PARA GRAVAR UM FIRMWARE NOVO PELO COMPUTADOR";
+        break;
+    }
+    for (int i = 0; i < GLOBAL_ITEMS; i++) {
+        int here = i == gp_state.focus, asked = here && gp_state.confirm;
+        set_bg(ui.item[i], asked ? C_CLIP : C_BG);
+        set_border(ui.item[i], here ? C_ACC : C_BORDER_OFF);
+        set_color(ui.item_text[i], asked ? C_BG : here ? C_ACC : C_TEXT);
+        uint32_t ink = asked ? C_BG : here ? C_ACC : C_LABEL;
+        if (differs(lv_obj_get_style_image_recolor(ui.item_icon[i], 0), ink))
+            lv_obj_set_style_image_recolor(ui.item_icon[i], rgb(ink), 0);
+    }
+    for (int k = 0; k < 3; k++) {
+        show(ui.set_box[k], name[k] != 0);
+        set_text(ui.set_name[k], name[k] ? name[k] : "");
+        set_text(ui.set_value[k], value[k]);
+    }
+    set_text(ui.set_note, note);
+    set_color(ui.set_note, gp_state.confirm ? C_CLIP : C_TEXT);
+    set_text(ui.set_more, more);
 }
 
 static void more_show(int screen)
@@ -1247,5 +1352,5 @@ static lv_area_t more_focus(int screen, int f)
                             : (lv_area_t){ 1, FULL_Y + (f - FULL_ROW) * FULL_H, 318, FULL_H - 2 };
     if (screen == GP_CONTROLS)
         return (lv_area_t){ 2 + (f % 2) * 159, 39 + (f / 2) * 29, 157, 29 };
-    return (lv_area_t){ 6, 168, 308, 40 };
+    return (lv_area_t){ ITEM_X(f) - 2, ITEM_Y(f) - 2, ITEM_W + 4, ITEM_H + 4 };
 }

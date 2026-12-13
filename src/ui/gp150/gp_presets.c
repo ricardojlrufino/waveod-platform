@@ -27,10 +27,11 @@ static const struct { const char *name; uint16_t on; uint8_t sel; } factory[] = 
 
 #define STOMP_A 2                               /* DRV and DLY, as the original's factory preset 001 */
 #define STOMP_B 9
-/* settings: record 2 of the map's type: u8 version, u8 brightness, u16 A4, u8 stomp, u8 bt, u8 preset (the last two
- * not in the older records) */
+/* settings: record 2 of the map's type: u8 version, u8 brightness, u16 A4, u8 stomp, u8 bt, u8 preset, u8 minutes until
+ * the screen goes dark, u8 outputs (bit 0 / 1 = L / R without the cabinet, bit 2 = R copies L); the last four not in
+ * the older records */
 #define SETTINGS_KEY 2
-#define SETTINGS_LEN 7
+#define SETTINGS_LEN 9
 #define SETTINGS_OLD 5
 
 /* the factory chain: the NR first */
@@ -145,6 +146,7 @@ void gp_presets_scene(int n)
 static void snapshot(struct preset *p, const char *name)
 {
     preset_clear(p, name);
+    p->bpm = (uint16_t)gp_state.bpm;
     for (int place = 0; place < GP_PLACES; place++) {
         int b = gp_state.chain[place];
         if (b < 0)
@@ -211,20 +213,42 @@ void gp_presets_settings_load(void)
     gp_state.bt = len > 5 && r[5] != 0;
     if (len > 6 && r[6] < GP_PRESETS)
         gp_state.preset = r[6];
+    if (len > 7 && r[7] <= 30)
+        gp_state.screen_off = r[7];
+    if (len > 8) {
+        gp_state.no_cab = r[8] & 3;
+        gp_state.mono_r = r[8] >> 2 & 1;
+    }
 }
 
 void gp_presets_settings_save(void)
 {
     uint8_t now[SETTINGS_LEN] = { 1, (uint8_t)gp_state.brightness, (uint8_t)gp_state.a4,
                                   (uint8_t)(gp_state.a4 >> 8), (uint8_t)gp_state.stomp,
-                                  (uint8_t)gp_state.bt, (uint8_t)gp_state.preset };
-    uint8_t stored[SETTINGS_LEN] = { 1, 100, 440 & 0xff, 440 >> 8, 0, 0, 0 };   /* the factory's, where none */
+                                  (uint8_t)gp_state.bt, (uint8_t)gp_state.preset, (uint8_t)gp_state.screen_off,
+                                  (uint8_t)(gp_state.no_cab | gp_state.mono_r << 2) };
+    uint8_t stored[SETTINGS_LEN] = { 1, 100, 440 & 0xff, 440 >> 8, 0, 0, 0, 0, 0 };   /* the factory's, where none */
     unsigned len;
     const uint8_t *r = wvs_get(WVS_MAP, SETTINGS_KEY, &len);
     if (r && len >= SETTINGS_OLD)
         memcpy(stored, r, len < SETTINGS_LEN ? len : SETTINGS_LEN);
     if (memcmp(now, stored, SETTINGS_LEN) && writable)
         wvs_put(WVS_MAP, SETTINGS_KEY, now, SETTINGS_LEN);
+}
+
+void gp_presets_factory(int presets)
+{
+    gp_state.brightness = 100;
+    gp_state.a4 = 440;
+    gp_state.stomp = gp_state.bt = gp_state.screen_off = 0;
+    gp_state.mono_r = gp_state.no_cab = 0;
+    if (!presets || !writable)
+        return;
+    for (int n = 0; n < PRESET_COUNT; n++) {    /* an empty record over each: as never saved */
+        unsigned len;
+        if (stored(n, &len) && len)
+            wvs_put(WVS_PRESET, n, "", 0);
+    }
 }
 
 int gp_presets_save(int n, const char *name)
@@ -284,6 +308,8 @@ void gp_presets_recall(int n)
     const uint8_t *r = stored(n, &len);
     if (!r || wvp_decode(r, len, &work))
         unsaved(n, &work);
+    gp_state.bpm = work.bpm >= GP_BPM_MIN && work.bpm <= GP_BPM_MAX ? work.bpm : 120;
+    gp_fx_tempo((int)gp_state.bpm);
     for (int place = 0; place < GP_PLACES; place++)
         gp_state.chain[place] = -1;
     for (int k = 0; k < work.count; k++) {

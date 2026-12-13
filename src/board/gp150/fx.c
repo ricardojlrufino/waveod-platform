@@ -61,12 +61,14 @@ static uint32_t cab_word;                       /* CAB IR's Init: the response i
 static float knobs[GP_BLOCKS][15];              /* each module reads its own */
 static uint32_t beat_ms[GP_BLOCKS][4];          /* Init's second argument and Process's beat */
 static float *extra[GP_BLOCKS][4];
+static uint32_t tempo_ms = 500;                  /* a beat: 120 BPM */
 static uint8_t enabled[GP_BLOCKS];
 static uint32_t process_at[GP_BLOCKS];          /* 0 = not loaded: the audio passes it by */
 static const uint8_t *shown[GP_BLOCKS][GP_PARAMS_MAX];    /* parameter records on the screen */
 static uint8_t nshown[GP_BLOCKS];
 static volatile uint8_t order[GP_BLOCKS], norder;
 static volatile uint32_t peak;
+static volatile uint8_t no_cab;                 /* bit 0 = output L, bit 1 = R without the cabinet */
 
 static void words_zero(uint32_t at, uint32_t size)
 {
@@ -167,7 +169,7 @@ static void defaults(int b)
         if (p[20] >= 15)
             continue;
         knobs[b][p[20]] = *(const float *)(p + 16);
-        if (p[22] >> 4 != 2 && nshown[b] < GP_PARAMS_MAX)   /* not Sync: its divisions are not known yet */
+        if (nshown[b] < GP_PARAMS_MAX)
             shown[b][nshown[b]++] = p;
     }
 }
@@ -194,7 +196,7 @@ static void load(int b)
     bytes_copy(w->sram, entry + code_off + code_size, const_size);
     __asm volatile("dsb\n isb");
 
-    beat_ms[b][0] = 500;                        /* 120 BPM */
+    beat_ms[b][0] = tempo_ms;
     uint32_t *second = beat_ms[b];
     if (b == MENU_CAB) {
         cab_word = CABS + 0x1000u + 0x2000u * ((uint32_t)model[b] + 1u) - 4u;
@@ -287,6 +289,14 @@ int gp_fx_cost(int b) { return nmodels[b] ? gp_fx_model_cost(b, model[b]) : 0; }
 
 int gp_fx_params(int b) { return nshown[b]; }
 
+/* record byte 22, tempo sync: 0x1N = the value follows the tempo while parameter N (its switch) is on, 0x2M = the
+   switch. With it on the value is a note division, 0..10 (measured on Pure and Tape in core.emu: 1/1 .. 1/16, the
+   order of waveod's param_sync_divisions) */
+#define SYNC_VALUE  1
+#define SYNC_SWITCH 2
+#define DIVISIONS   11
+#define QUARTER     4
+
 /* record: name offset, min, max, step, default, then the index in knobs */
 void gp_fx_param(int b, int k, struct gp_param *out)
 {
@@ -298,6 +308,23 @@ void gp_fx_param(int b, int k, struct gp_param *out)
     out->max = f[2];
     out->step = f[3];
     out->value = knobs[b][record[20]];
+    out->synced = record[22] >> 4 == SYNC_VALUE && knobs[b][record[22] & 15] >= 0.5f;
+    if (out->synced) {
+        out->min = 0.0f;
+        out->max = DIVISIONS - 1;
+        out->step = 1.0f;
+    }
+}
+
+/* the sync switch at record was turned: its value starts at a quarter note, or goes back to the model's default */
+static void sync_switched(int b, const uint8_t *record)
+{
+    int on = knobs[b][record[20]] >= 0.5f;
+    for (int k = 0; k < nshown[b]; k++) {
+        const uint8_t *p = shown[b][k];
+        if (p[22] >> 4 == SYNC_VALUE && (p[22] & 15) == record[20])
+            knobs[b][p[20]] = on ? (float)QUARTER : ((const float *)p)[4];
+    }
 }
 
 void gp_fx_set(int b, int k, float value)
@@ -325,19 +352,54 @@ int gp_fx_turn(int b, int k, int steps)
     at = at < 0 ? 0 : at > top ? top : at;
     float value = at == top ? p.max : p.min + (float)at * p.step;
     gp_fx_set(b, k, value);
+    if (value != p.value && shown[b][k][22] >> 4 == SYNC_SWITCH)
+        sync_switched(b, shown[b][k]);
     return value != p.value;
 }
 
 void gp_fx_enable(int b, int on) { enabled[b] = on ? 1 : 0; }
 
-/* in the audio interrupt: FX_FRAMES stereo frames, in place; aux holds the input of the chain */
+void gp_fx_outputs(int mono_r, int off)
+{
+    audio_set_mono(mono_r);
+    no_cab = (uint8_t)off;
+}
+
+void gp_fx_tempo(int bpm)
+{
+    tempo_ms = 60000u / (uint32_t)bpm;
+    for (int b = 0; b < GP_BLOCKS; b++)
+        beat_ms[b][0] = tempo_ms;               /* one word each: the next audio block reads it */
+}
+
+static void run(uint32_t b, float *io, float *aux)
+{
+    if (process_at[b])
+        module_call_process(process_at[b], io, FX_FRAMES, knobs[b], aux, &enabled[b], beat_ms[b], extra[b]);
+}
+
+/* in the audio interrupt: FX_FRAMES stereo frames, in place; aux holds the input of the chain.
+   With an output without the cabinet, as the original (0x1e770 and 0x1e7a6): the cabinet leaves its place and runs
+   after the whole chain for the other output only, so that the mono effects behind it cannot undo the split */
 void fx_process(float *io, float *aux)
 {
-    uint32_t n = norder, t = W32(DWT_CYCCNT);
+    uint32_t n = norder, t = W32(DWT_CYCCNT), off = no_cab;
+    int cab = 0;
     for (uint32_t k = 0; k < n; k++) {
         uint32_t b = order[k];
-        if (process_at[b])
-            module_call_process(process_at[b], io, FX_FRAMES, knobs[b], aux, &enabled[b], beat_ms[b], extra[b]);
+        if (b == MENU_CAB && off)
+            cab = 1;
+        else
+            run(b, io, aux);
+    }
+    if (cab && off != 3u) {
+        uint32_t dry = off - 1u;                /* the channel kept: 0 = L, 1 = R */
+        float keep[FX_FRAMES];
+        for (int f = 0; f < FX_FRAMES; f++)
+            keep[f] = io[2 * f + dry];
+        run(MENU_CAB, io, aux);
+        for (int f = 0; f < FX_FRAMES; f++)
+            io[2 * f + dry] = keep[f];
     }
     t = W32(DWT_CYCCNT) - t;
     if (t > peak)
