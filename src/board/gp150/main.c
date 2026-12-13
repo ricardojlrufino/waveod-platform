@@ -1,8 +1,11 @@
 /*
- * Minimal GP-150 firmware: one factory effect at a time (fx.c) and the screens to use it (ui/gp150, display.c).
- * E0 (the PARA encoder), BACK and E1-E3 navigate and edit as ui/gp150/gp_app.h says.
- *   footswitch A: effect on / off (its LED follows; it blinks fast when the audio blocks stop);
- *   footswitch B: next effect;
+ * Minimal GP-150 firmware: factory effects in series (fx.c) and the screens to use it (ui/gp150, display.c).
+ * E0 (the PARA encoder), BACK, EDIT and E1-E3 navigate and edit as ui/gp150/gp_app.h says.
+ *   footswitch A: selected block on / off; deletes a picked block, LED lit meanwhile (the LED follows; it blinks fast when the audio blocks stop);
+ *   footswitch B: selects the next block; on the home screen A / B and everywhere A / B held: previous / next preset,
+ *     but B held 1 s there is stomp mode on / off (ui/gp150/gp_app.h);
+ *   BT: the Bluetooth radio on / off (bt.c);
+ *   A + B pressed and released within 1 s: the tuner;
  *   footswitch B LED: lit while any key is down; otherwise the codec writes never acknowledged:
  *     off = none, solid = only DAC writes, N short flashes and a pause = N ADC writes (8 at most);
  *   VOL knob: output level;
@@ -11,6 +14,7 @@
 #include "board/gp150/board.h"
 #include "board/qme200/board.h"
 #include "board/qme200/regs.h"
+#include "model/tuner.h"
 #include "platform/safety.h"
 #include "platform/time.h"
 #include "ui/gp150/gp_app.h"
@@ -21,23 +25,16 @@ void pins_init(void);
 #define POLL_MS 10
 #define METER_MS 50
 
-static int loaded_effect = -1;
 static int redraw_whole;
 
-/* another effect: loaded with the output faded out */
-void gp_fx_select(int block, int on)
+void gp_fx_mute(int on)
 {
-    fx_enable(on);
-    if (block == loaded_effect)
-        return;
-    loaded_effect = block;
-    audio_mute(1);
-    time_delay_ms(10);
-    fx_load(block);
-    time_delay_ms(10);
-    audio_mute(0);
+    if (on)
+        audio_mute(1);
+    time_delay_ms(10);                  /* faded out before the change, settled after it */
+    if (!on)
+        audio_mute(0);
     safety_feed();
-    redraw_whole = 1;                   /* timed with the audio running */
 }
 
 static void hex(char *at, uint32_t v)
@@ -57,6 +54,38 @@ static const char *crash_text(void)
     hex(line + 12, c.pc);
     hex(line + 25, c.detail);
     return line;
+}
+
+/* the tuner while its screen is up; its readings into gp_status */
+static void tuner_run(void)
+{
+    static int a4;                      /* 0 = not running */
+    int want = gp_state.screen == GP_TUNER ? (int)gp_state.a4 : 0;
+    if (want != a4) {
+        if (a4)
+            tuner_stop();
+        if (want)
+            tuner_start((uint16_t)want, 1);
+        a4 = want;
+    }
+    if (!a4 || !tuner_poll())
+        return;
+    struct tuner_reading r;
+    tuner_get(&r);
+    gp_status.tuner_valid = r.valid;
+    gp_status.tuner_note = r.note;
+    gp_status.tuner_octave = r.octave;
+    gp_status.tuner_cents = (int32_t)(r.cents + (r.cents < 0 ? -0.5f : 0.5f));
+    gp_status.tuner_hz10 = (int32_t)(r.hz * 10.0f + 0.5f);
+}
+
+/* the computer or the GLOBAL screen asked for the update mode */
+static void update_mode(void)
+{
+    usb_stop();
+    safety_disarm();                    /* the bootloader does not feed a watchdog */
+    audio_stop();
+    system_reset_to_bootloader();
 }
 
 /* the changes to the screen; a redraw of the whole screen is timed and the time goes on it */
@@ -88,12 +117,15 @@ int main(void)
     pins_init();
     safety_arm();
     fx_setup();
+    flexspi_init();                         /* for the preset store (flash.c) */
     controls_init();
     uint32_t vol = controls_volume();
     audio_set_volume(vol);
     int failed = audio_start();
     safety_feed();
-    gp_app_init();                          /* loads the first effect */
+    gp_app_init();
+    bt_init();
+    bt_want((int)gp_state.bt);
     lcd_init();
     safety_feed();
     display_init();
@@ -104,9 +136,12 @@ int main(void)
     draw();
     draw();                                 /* the time of that one */
     lcd_on();
+    uint32_t brightness = (uint32_t)gp_state.brightness;
+    lcd_backlight(brightness);
     safety_feed();
+    usb_start();
 
-    uint32_t combo = 0, seen = 0, quiet = 0, last = 0, stable = 0, held = 0, both = 0, status_at = 0, meters_at = 0;
+    uint32_t combo = 0, seen = 0, quiet = 0, last = 0, stable = 0, held = 0, both = 0, bt_key = 0, status_at = 0, meters_at = 0, pressed_for = 0, pair = 0;
     for (;;) {
         time_delay_ms(POLL_MS);
         safety_feed();
@@ -117,6 +152,16 @@ int main(void)
             safety_disarm();                /* the bootloader does not feed a watchdog */
             audio_stop();
             system_reset_to_bootloader();
+        }
+
+        bt_poll();
+
+        int asked = midi_poll();
+        if (asked & MIDI_PRESETS)           /* a preset came from the computer */
+            redraw_whole = 1;
+        if (asked & MIDI_UPDATE) {          /* the computer is about to write a new firmware */
+            time_delay_ms(50);              /* for the ACK to leave */
+            update_mode();
         }
 
         uint32_t v = controls_volume();
@@ -132,21 +177,46 @@ int main(void)
         /* two equal reads debounce */
         if (keys == last)
             stable = keys;
-        gp_app_keys(!!(stable & KEY_PARA), !!(stable & KEY_BACK), time_ms());
+        int screen = gp_state.screen;
+        gp_app_keys(!!(stable & KEY_PARA), !!(stable & KEY_BACK), !!(stable & KEY_EDIT), !!(stable & KEY_SAVE),
+                    time_ms());
+        if (stable & KEY_BT && !bt_key)
+            gp_app_bt();
+        bt_key = !!(stable & KEY_BT);
+        bt_want((int)gp_state.bt);
+        gp_status.bt = (int32_t)bt_state();
+        if (gp_state.update)
+            update_mode();
+        if (brightness != (uint32_t)gp_state.brightness)
+            lcd_backlight(brightness = (uint32_t)gp_state.brightness);
 
-        /* a footswitch acts on release, so that A + B does not also toggle or step */
+        /* a footswitch acts on release, so that A + B does not also toggle or step; held alone it changes the preset
+           (or the stomp mode), both let go within the second of the update combo open the tuner */
         uint32_t feet = keys & last & (KEY_FS_A | KEY_FS_B);
         int lifted = !((keys | last) & (KEY_FS_A | KEY_FS_B));
         last = keys;
         held |= feet;
         both |= feet == (KEY_FS_A | KEY_FS_B);
+        pair |= feet == (KEY_FS_A | KEY_FS_B);
+        pressed_for = feet && !both && (held == KEY_FS_A || held == KEY_FS_B) ? pressed_for + POLL_MS : 0;
+        if (pressed_for && pressed_for >= (uint32_t)gp_app_foot_hold_ms(held == KEY_FS_B)) {
+            gp_app_foot_hold(held == KEY_FS_B);
+            redraw_whole = 1;
+            both = 1;                   /* spent: its release does nothing */
+            pressed_for = 0;
+        }
         if (lifted && held) {
-            if (!both && held == KEY_FS_A)
+            if (pair)
+                gp_app_foot_both();
+            else if (!both && held == KEY_FS_A)
                 gp_app_foot_a();
             else if (!both && held == KEY_FS_B)
                 gp_app_foot_b();
-            held = both = 0;
+            held = both = pair = 0;
         }
+        if (gp_state.screen != screen)
+            redraw_whole = 1;               /* timed with the audio running */
+        tuner_run();
 
         gp_status.outputs_released = audio_outputs_poll();
         uint32_t blocks = audio_blocks();
@@ -158,7 +228,8 @@ int main(void)
             uint32_t n = adc > 8 ? 8u : (uint32_t)adc, t = now % (n * 400u + 1500u);
             code = t < n * 400u && t % 400u < 150u;
         }
-        leds_set(quiet >= 100 ? now % 200 < 100 : gp_state.on, keys || code);
+        int led_a = gp_app_led(0), led_b = gp_app_led(1);
+        leds_set(quiet >= 100 ? now % 200 < 100 : led_a, code || (led_b >= 0 ? led_b : !!keys));
         if (now - status_at >= 500) {
             status_at = now;
             gp_status.dsp = fx_load_percent();

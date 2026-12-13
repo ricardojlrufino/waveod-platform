@@ -40,6 +40,7 @@ int main(int argc, char **argv)
     test_tuner();
     test_overload();
     test_globals();
+    test_bt();
     test_looper();
     test_editor();
     test_midi();

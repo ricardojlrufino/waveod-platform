@@ -9,6 +9,7 @@ MEMORY
   ITCM      (rwx) : ORIGIN = 0x00000000, LENGTH = 0x0003e000     /* effect code windows from 0x3e200 */
   OCRAM_DMA (rw)  : ORIGIN = 0x20200000, LENGTH = 0x00004000
   OCRAM     (rw)  : ORIGIN = 0x20258000, LENGTH = 0x00020000     /* after the effect windows */
+  USB_RAM   (rw)  : ORIGIN = 0x20278000, LENGTH = 0x00008000     /* non-cacheable (system.c, region 9) */
   SDRAM     (rwx) : ORIGIN = 0x80000000, LENGTH = 0x00200000
   SDRAM_BSS (rw)  : ORIGIN = 0x80400000, LENGTH = 0x00100000     /* the effect windows start at 0x81600000 */
 }
@@ -25,6 +26,7 @@ SECTIONS
     *liblvgl_gp150.a:(.text .text.* .rodata .rodata.*)
     *ui/gp150/*(.text .text.* .rodata .rodata.*)
     *ui/images/icons.c*(.text .text.* .rodata .rodata.*)
+    *(.sdram_text .sdram_text.*)
     *(.sdram_const .sdram_const.*)
     . = ALIGN(32);
   } > SDRAM
@@ -41,6 +43,8 @@ SECTIONS
   .sdram_bss (NOLOAD) : { *(.sdram_bss) } > SDRAM_BSS
 
   .dma_buffers (NOLOAD) : { *(.dma_buffers) } > OCRAM_DMA
+
+  .usb_dma (NOLOAD) : { *(.usb_dma) } > USB_RAM
 
   .bss (NOLOAD) :
   {

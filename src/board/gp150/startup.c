@@ -19,6 +19,8 @@ void reset_c(void);
 void fault_entry(void);             /* qme200/safety.c: restarts the chip */
 void systick_handler(void);         /* qme200/time.c */
 void audio_irq(void);               /* gp150/audio.c */
+void bt_dma_irq(void);              /* gp150/bt.c */
+void usb_otg1_irq(void);            /* qme200/usb_dcd.c */
 
 __attribute__((section(".vectors"), used))
 const void *const vectors[176] = {
@@ -26,9 +28,13 @@ const void *const vectors[176] = {
     (const void *)reset_handler,
     [2 ... 14] = (const void *)fault_entry,
     [15] = (const void *)systick_handler,
-    [16 ... 25] = (const void *)fault_entry,
+    [16 ... 16 + 3] = (const void *)fault_entry,
+    [16 + 5 ... 16 + 9] = (const void *)fault_entry,
+    [16 + 4] = (const void *)bt_dma_irq,        /* eDMA channel 4 */
     [16 + 10] = (const void *)audio_irq,        /* eDMA channels 10 / 26 */
-    [27 ... 175] = (const void *)fault_entry,
+    [27 ... 128] = (const void *)fault_entry,
+    [16 + 113] = (const void *)usb_otg1_irq,
+    [130 ... 175] = (const void *)fault_entry,
 };
 
 __attribute__((naked))

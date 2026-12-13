@@ -28,6 +28,7 @@ void test_preset_save(void);
 void test_tuner(void);
 void test_overload(void);
 void test_globals(void);
+void test_bt(void);
 void test_assign(void);
 void test_route(void);
 void test_looper(void);

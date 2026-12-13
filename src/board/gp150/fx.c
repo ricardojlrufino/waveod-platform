@@ -1,17 +1,27 @@
 /*
- * One factory effect of the GP-150 at a time, from the effect library in flash (update section d, 0x60800000),
- * loaded as the V1.1.1 app loads it: the code to the ITCM address it was linked for, the rest of the entry to
- * the SDRAM window of its menu, then Init. Each menu has fixed windows (the app's table at OCRAM 0x20258098),
- * which the linker script leaves free. Format: fx-studio devices/fx-valeton-gp150/docs/formato.md.
+ * Factory effects of the GP-150 in series, from the effect library in flash (update section d, 0x60800000): one
+ * model for each of the original's 12 menus, each loaded as the V1.1.1 app loads it - the code to the ITCM address
+ * it was linked for, the rest of the entry to the SDRAM window of its menu, then Init. The windows are the app's
+ * table at OCRAM 0x20258098, which the linker script leaves free. Format: fx-studio
+ * devices/fx-valeton-gp150/docs/formato.md.
+ *
+ * CAB: one module (CAB IR) whose Init takes a pointer to the response, in the cabinet bank (section e,
+ * 0x609c0000); the cabinets are its models. NS ClONE is not loaded: it needs a capture.
  *
  * The bootloader's flash configuration block declares 8 MB to the FlexSPI controller and the library starts at
  * 8 MB: a read there is a bus fault until the size is set to the 16 MB of the chip, as the original does.
  */
 #include "board/gp150/board.h"
+#include "platform/safety.h"
 #include "engine/module_call.h"
 #include "ui/gp150/gp_app.h"
 
 #define LIBRARY     0x60800000u
+#define CABS        0x609c0000u         /* records of 0x48 bytes from 0x58, responses of 0x2000 from 0x1000 */
+#define CAB_MAX     40
+#define MENU_NS     3
+#define MENU_CAB    6
+#define MODEL_MAX   64
 #define FLEXSPI_MCR0    0x402a8000u
 #define FLEXSPI_A1CR0   0x402a8060u         /* flash size in KB */
 #define FLEXSPI_STS0    0x402a80e0u
@@ -24,29 +34,39 @@
 
 struct window { uint32_t code, code_cap, iram, iram_size, sram, sram_size; };
 
-static const struct window win_dst = { 0x00044200, 0x5400, 0x20216800, 0x00c00, 0x81656400, 0x002800 };
-static const struct window win_mod = { 0x0006de00, 0x4000, 0x20248c00, 0x0e400, 0x8168f400, 0x05f000 };
-static const struct window win_dly = { 0x00071e00, 0x3000, 0x20257000, 0x00c00, 0x816ee400, 0x409c00 };
-static const struct window win_rvb = { 0x00074e00, 0x3000, 0x20257c00, 0x00400, 0x81af8000, 0x096000 };
-
-static const struct { uint8_t menu; uint32_t id; const char *tab; const struct window *w; } list[FX_COUNT] = {
-    { 2,  0x03000000, "DRV", &win_dst },        /* Green OD */
-    { 8,  0x04000001, "MOD", &win_mod },        /* G-Chorus */
-    { 9,  0x0b000000, "DLY", &win_dly },        /* Pure */
-    { 10, 0x0c000001, "RVB", &win_rvb },        /* Hall */
+static const struct window window[GP_BLOCKS] = {
+    { 0x0003e200, 0x04000, 0x20204000, 0x0e400, 0x81600000, 0x056400 },     /* PRE */
+    { 0x00042200, 0x02000, 0x20212400, 0x04400, 0x81656400, 0x000000 },     /* WAH */
+    { 0x00044200, 0x05400, 0x20216800, 0x00c00, 0x81656400, 0x002800 },     /* DST */
+    { 0x00049600, 0x18000, 0x20217400, 0x1b000, 0x81658c00, 0x014000 },     /* NS */
+    { 0x00061600, 0x05400, 0x20232400, 0x00800, 0x8166cc00, 0x002800 },     /* AMP */
+    { 0x00066a00, 0x01800, 0x20232c00, 0x04400, 0x8166f400, 0x002800 },     /* NR */
+    { 0x00068200, 0x03400, 0x20237000, 0x11800, 0x81671c00, 0x01d800 },     /* CAB */
+    { 0x0006b600, 0x02800, 0x20248800, 0x00400, 0x8168f400, 0x000000 },     /* EQ */
+    { 0x0006de00, 0x04000, 0x20248c00, 0x0e400, 0x8168f400, 0x05f000 },     /* MOD */
+    { 0x00071e00, 0x03000, 0x20257000, 0x00c00, 0x816ee400, 0x409c00 },     /* DLY */
+    { 0x00074e00, 0x03000, 0x20257c00, 0x00400, 0x81af8000, 0x096000 },     /* RVB */
+    { 0x00077e00, 0x00200, 0x20258000, 0x00000, 0x81b8e000, 0x000000 },     /* VOL */
 };
 
-static float knobs[15];                         /* the loaded module reads these */
-static float values[FX_COUNT][15];              /* each effect's settings, kept while another is loaded */
-static const uint8_t *entries[FX_COUNT];        /* in flash, 0 = the library does not hold it */
-static uint32_t beat_ms[4] = { 500 };           /* Init's second argument and Process's beat: 120 BPM */
-static float *extra[4];
-static uint8_t enabled = 1;
-static uint32_t process_at;
-static const uint8_t *shown[FX_COUNT][GP_PARAMS_MAX];     /* parameter records on the screen */
-static int nshown[FX_COUNT];
-static int current = -1;
-static volatile uint32_t ready, peak;
+/* the model a menu starts with, by preset id; 0 = its first */
+static const uint32_t first_id[GP_BLOCKS] = { [2] = 0x03000000, [8] = 0x04000001,     /* Green OD, G-Chorus, */
+                                              [9] = 0x0b000000, [10] = 0x0c000001 };  /* Pure, Hall */
+
+static const uint8_t *models[GP_BLOCKS][MODEL_MAX];    /* the entries in flash, the menu's "None" left out */
+static uint8_t nmodels[GP_BLOCKS], model[GP_BLOCKS];
+static char cab_name[CAB_MAX][17];
+static uint32_t cab_word;                       /* CAB IR's Init: the response is in the words after this address */
+
+static float knobs[GP_BLOCKS][15];              /* each module reads its own */
+static uint32_t beat_ms[GP_BLOCKS][4];          /* Init's second argument and Process's beat */
+static float *extra[GP_BLOCKS][4];
+static uint8_t enabled[GP_BLOCKS];
+static uint32_t process_at[GP_BLOCKS];          /* 0 = not loaded: the audio passes it by */
+static const uint8_t *shown[GP_BLOCKS][GP_PARAMS_MAX];    /* parameter records on the screen */
+static uint8_t nshown[GP_BLOCKS];
+static volatile uint8_t order[GP_BLOCKS], norder;
+static volatile uint32_t peak;
 
 static void words_zero(uint32_t at, uint32_t size)
 {
@@ -61,20 +81,66 @@ static void bytes_copy(uint32_t to, const uint8_t *from, uint32_t n)
         *p++ = *from++;
 }
 
-static const uint8_t *find_entry(int menu, uint32_t id)
+static int same(const char *a, const char *b)
+{
+    while (*a && *a == *b)
+        a++, b++;
+    return *a == *b;
+}
+
+/* meta, at entry + 0x34: preset id, name, category, link, u16 cost, u16 parameters, their offset */
+static const char *entry_text(const uint8_t *entry, int field)
+{
+    return (const char *)(entry + ((const uint32_t *)(entry + 0x34))[field]);
+}
+
+static void find_models(int menu)
 {
     const uint8_t *lib = (const uint8_t *)(uintptr_t)LIBRARY;
     const uint32_t *head = (const uint32_t *)lib;
-    if ((uint32_t)menu >= head[5])
-        return 0;
+    if ((uint32_t)menu >= head[5] || menu == MENU_NS)
+        return;
     const uint32_t *l = (const uint32_t *)(lib + head[6 + menu]);
-    for (uint32_t i = 0; i < l[0] && i < 256; i++) {
+    for (uint32_t i = 0; i < l[0] && i < 256 && nmodels[menu] < MODEL_MAX; i++) {
         const uint32_t *e = (const uint32_t *)(lib + l[1 + i]);
-        if (e[9] == MAGIC && e[13] == id)               /* +0x24 magic, +0x34 preset id */
-            return (const uint8_t *)e;
+        const uint8_t *entry = (const uint8_t *)e;
+        if (e[9] != MAGIC || same(entry_text(entry, 2), "None"))     /* +0x24 magic */
+            continue;
+        int at = nmodels[menu];                 /* after the last of its type: the lists go type by type */
+        for (int k = nmodels[menu] - 1; k >= 0; k--)
+            if (same(entry_text(models[menu][k], 2), entry_text(entry, 2))) {
+                at = k + 1;
+                break;
+            }
+        for (int k = nmodels[menu]; k > at; k--)
+            models[menu][k] = models[menu][k - 1];
+        models[menu][at] = entry;
+        nmodels[menu]++;
     }
-    return 0;
+    for (int k = 0; k < nmodels[menu]; k++)
+        if (first_id[menu] && *(const uint32_t *)(models[menu][k] + 0x34) == first_id[menu])
+            model[menu] = (uint8_t)k;
 }
+
+/* the factory cabinets: record k (from 1) has response k; the list ends at the user's own IRs */
+static void find_cabs(void)
+{
+    if (!nmodels[MENU_CAB])
+        return;
+    int n = 0;
+    for (; n < CAB_MAX; n++) {
+        const uint8_t *r = (const uint8_t *)(uintptr_t)(CABS + 0x58u + 0x48u * (uint32_t)n);
+        const char *name = (const char *)(r + 8);
+        if ((uint32_t)(r[0] | r[1] << 8) != (uint32_t)n + 1 || !name[0] ||
+            (name[0] == 'U' && name[1] == 's' && name[2] == 'e' && name[3] == 'r'))
+            break;
+        for (int i = 0; i < 16; i++)
+            cab_name[n][i] = name[i];
+    }
+    nmodels[MENU_CAB] = (uint8_t)n;
+}
+
+static const uint8_t *entry_of(int b, int i) { return models[b][b == MENU_CAB ? 0 : i]; }
 
 /* the code runs from RAM: nothing reads the flash while the controller is changed */
 static void flash_whole_chip(void)
@@ -87,49 +153,40 @@ static void flash_whole_chip(void)
     __asm volatile("dsb\n isb");
 }
 
-static void defaults(int i)
+/* the model's parameter records, and its default values */
+static void defaults(int b)
 {
-    const uint8_t *entry = find_entry(list[i].menu, list[i].id);
-    entries[i] = entry;
-    if (!entry)
-        return;
+    const uint8_t *entry = entry_of(b, model[b]);
     const uint8_t *meta = entry + 0x34;
     uint32_t nparams = *(const uint16_t *)(meta + 0x12), at = ((const uint32_t *)meta)[5];
+    nshown[b] = 0;
+    for (int i = 0; i < 15; i++)
+        knobs[b][i] = 0.0f;
     for (uint32_t k = 0; k < nparams && k < 15; k++) {
         const uint8_t *p = entry + at + 24 * k;
         if (p[20] >= 15)
             continue;
-        values[i][p[20]] = *(const float *)(p + 16);
-        if (p[22] >> 4 != 2 && nshown[i] < GP_PARAMS_MAX)   /* not Sync: its divisions are not known yet */
-            shown[i][nshown[i]++] = p;
+        knobs[b][p[20]] = *(const float *)(p + 16);
+        if (p[22] >> 4 != 2 && nshown[b] < GP_PARAMS_MAX)   /* not Sync: its divisions are not known yet */
+            shown[b][nshown[b]++] = p;
     }
 }
 
-void fx_setup(void)
+/* the module and its constants into the menu's windows, then Init with the values in knobs[b] */
+static void load(int b)
 {
-    flash_whole_chip();
-    for (int i = 0; i < FX_COUNT; i++)
-        defaults(i);
-    W32(FPDSCR) = FPSCR_APP;                    /* for the FP context of the audio interrupt */
-    __asm volatile("vmsr fpscr, %0" :: "r"(FPSCR_APP));
-}
-
-/* returns the effect's name, 0 when the library does not hold it (audio then goes through dry) */
-const char *fx_load(int i)
-{
-    ready = 0;
-    current = i;
+    process_at[b] = 0;                          /* the audio interrupt leaves the windows alone */
     __asm volatile("dsb");
-    const struct window *w = list[i].w;
-    const uint8_t *entry = entries[i];
-    if (!entry)
-        return 0;
+    if (!nmodels[b])
+        return;
+    const struct window *w = &window[b];
+    const uint8_t *entry = entry_of(b, model[b]);
     const uint32_t *e = (const uint32_t *)entry;
     uint32_t total = e[1], code_off = e[2], code_size = e[3], init = e[7], process = e[8];
     uint32_t const_size = total - code_off - code_size;
     if (code_size > w->code_cap || const_size > w->sram_size || init - w->code >= code_size ||
         process - w->code >= code_size)
-        return 0;
+        return;
 
     words_zero(w->iram, w->iram_size);
     words_zero(w->sram, w->sram_size);
@@ -137,65 +194,151 @@ const char *fx_load(int i)
     bytes_copy(w->sram, entry + code_off + code_size, const_size);
     __asm volatile("dsb\n isb");
 
-    const uint32_t *m = (const uint32_t *)(entry + 0x34);
-    for (int k = 0; k < 15; k++)
-        knobs[k] = values[i][k];
-    module_call_init(init, knobs, beat_ms);
-    process_at = process;
-    peak = 0;
+    beat_ms[b][0] = 500;                        /* 120 BPM */
+    uint32_t *second = beat_ms[b];
+    if (b == MENU_CAB) {
+        cab_word = CABS + 0x1000u + 0x2000u * ((uint32_t)model[b] + 1u) - 4u;
+        second = &cab_word;
+    }
+    module_call_init(init, knobs[b], second);
     __asm volatile("dsb");
-    ready = 1;
-    return (const char *)(entry + m[1]);
+    process_at[b] = process;
+    safety_feed();                              /* a delay line is megabytes to clear */
 }
 
-const char *gp_fx_tab(int i) { return list[i].tab; }
-
-const char *gp_fx_name(int i)
+void fx_setup(void)
 {
-    return entries[i] ? (const char *)(entries[i] + ((const uint32_t *)(entries[i] + 0x34))[1]) : "Sem efeito";
+    flash_whole_chip();
+    for (int b = 0; b < GP_BLOCKS; b++)
+        find_models(b);
+    find_cabs();
+    W32(FPDSCR) = FPSCR_APP;                    /* for the FP context of the audio interrupt */
+    __asm volatile("vmsr fpscr, %0" :: "r"(FPSCR_APP));
+    for (int b = 0; b < GP_BLOCKS; b++) {
+        if (nmodels[b])
+            defaults(b);
+        load(b);
+    }
 }
 
-int gp_fx_params(int i) { return nshown[i]; }
+void gp_fx_order(const uint8_t *blocks, int n)
+{
+    norder = 0;
+    __asm volatile("dmb");
+    for (int k = 0; k < n; k++)
+        order[k] = blocks[k];
+    __asm volatile("dmb");
+    norder = (uint8_t)n;
+}
+
+int gp_fx_models(int b) { return nmodels[b]; }
+
+int gp_fx_model(int b) { return model[b]; }
+
+const char *gp_fx_model_name(int b, int i) { return b == MENU_CAB ? cab_name[i] : entry_text(models[b][i], 1); }
+
+const char *gp_fx_model_type(int b, int i)
+{
+    if (b == MENU_CAB)                          /* 30 guitar cabinets, then the acoustic bodies */
+        return i < 30 ? "Guitarra" : "Acústico";
+    const char *type = entry_text(models[b][i], 2);
+    return type[0] == '/' ? "Volume" : type;             /* the only one of VOL */
+}
+
+/* the cabinets share CAB IR's id: theirs is the position in the bank */
+uint32_t gp_fx_model_id(int b, int i)
+{
+    return b == MENU_CAB ? (uint32_t)i : *(const uint32_t *)(models[b][i] + 0x34);
+}
+
+void gp_fx_knobs(int b, float out[GP_KNOBS])
+{
+    for (int i = 0; i < GP_KNOBS; i++)
+        out[i] = knobs[b][i];
+}
+
+void gp_fx_set_knobs(int b, const float in[GP_KNOBS])
+{
+    int differs = 0;
+    for (int i = 0; i < GP_KNOBS; i++) {
+        differs |= knobs[b][i] != in[i];
+        knobs[b][i] = in[i];
+    }
+    if (b == MENU_CAB && differs)               /* CAB IR reads them at Init */
+        load(b);
+}
+
+int gp_fx_model_cost(int b, int i) { return *(const uint16_t *)(entry_of(b, i) + 0x44); }
+
+void gp_fx_load(int b, int i)
+{
+    if (i < 0 || i >= nmodels[b])
+        return;
+    process_at[b] = 0;
+    __asm volatile("dsb");
+    model[b] = (uint8_t)i;
+    defaults(b);
+    load(b);
+}
+
+const char *gp_fx_name(int b) { return nmodels[b] ? gp_fx_model_name(b, model[b]) : "Sem modelo"; }
+
+int gp_fx_cost(int b) { return nmodels[b] ? gp_fx_model_cost(b, model[b]) : 0; }
+
+int gp_fx_params(int b) { return nshown[b]; }
 
 /* record: name offset, min, max, step, default, then the index in knobs */
-void gp_fx_param(int i, int k, struct gp_param *out)
+void gp_fx_param(int b, int k, struct gp_param *out)
 {
-    const uint8_t *record = shown[i][k];
+    const uint8_t *record = shown[b][k];
     const uint32_t *r = (const uint32_t *)record;
     const float *f = (const float *)record;
-    out->name = (const char *)(entries[i] + r[0]);
+    out->name = (const char *)(entry_of(b, model[b]) + r[0]);
     out->min = f[1];
     out->max = f[2];
     out->step = f[3];
-    out->value = values[i][record[20]];
+    out->value = knobs[b][record[20]];
 }
 
-int gp_fx_turn(int i, int k, int steps)
+void gp_fx_set(int b, int k, float value)
+{
+    if (k >= nshown[b] || knobs[b][shown[b][k][20]] == value)
+        return;
+    knobs[b][shown[b][k][20]] = value;
+    struct gp_param p;
+    gp_fx_param(b, k, &p);
+    if (b == MENU_CAB && same(p.name, "Precision")) {       /* the response is read by Init only */
+        gp_fx_mute(1);
+        load(b);
+        gp_fx_mute(0);
+    }
+}
+
+int gp_fx_turn(int b, int k, int steps)
 {
     struct gp_param p;
-    if (k >= nshown[i] || !steps)
+    if (k >= nshown[b] || !steps)
         return 0;
-    gp_fx_param(i, k, &p);
+    gp_fx_param(b, k, &p);
     int top = (int)((p.max - p.min) / p.step + 0.5f);
     int at = (int)((p.value - p.min) / p.step + 0.5f) + steps;
     at = at < 0 ? 0 : at > top ? top : at;
     float value = at == top ? p.max : p.min + (float)at * p.step;
-    int idx = shown[i][k][20];
-    values[i][idx] = value;
-    if (i == current)
-        knobs[idx] = value;
+    gp_fx_set(b, k, value);
     return value != p.value;
 }
 
-void fx_enable(int on) { enabled = on ? 1 : 0; }
+void gp_fx_enable(int b, int on) { enabled[b] = on ? 1 : 0; }
 
-/* in the audio interrupt: FX_FRAMES stereo frames, in place; aux holds the same input */
+/* in the audio interrupt: FX_FRAMES stereo frames, in place; aux holds the input of the chain */
 void fx_process(float *io, float *aux)
 {
-    if (!ready)
-        return;
-    uint32_t t = W32(DWT_CYCCNT);
-    module_call_process(process_at, io, FX_FRAMES, knobs, aux, &enabled, beat_ms, extra);
+    uint32_t n = norder, t = W32(DWT_CYCCNT);
+    for (uint32_t k = 0; k < n; k++) {
+        uint32_t b = order[k];
+        if (process_at[b])
+            module_call_process(process_at[b], io, FX_FRAMES, knobs[b], aux, &enabled[b], beat_ms[b], extra[b]);
+    }
     t = W32(DWT_CYCCNT) - t;
     if (t > peak)
         peak = t;

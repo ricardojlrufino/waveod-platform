@@ -175,3 +175,12 @@ void lcd_on(void)
     R16(BL_OUTEN) = (uint16_t)(R16(BL_OUTEN) | 0x100);       /* submodule 0, output A */
     R16(BL_MCTRL) = (uint16_t)(R16(BL_MCTRL) | 0x101);       /* load-ok and run */
 }
+
+void lcd_backlight(uint32_t percent)
+{
+    percent = percent > 100 ? 100 : percent;
+    R16(BL_MCTRL) = (uint16_t)(R16(BL_MCTRL) | 0x10);        /* clear load-ok */
+    /* the pulse goes from VAL2 = -BL_HALF to VAL3: from there, not from zero */
+    R16(BL_VAL(3)) = (uint16_t)((int)((BL_FULL + BL_HALF) * percent / 100u) - BL_HALF);
+    R16(BL_MCTRL) = (uint16_t)(R16(BL_MCTRL) | 0x101);       /* load-ok and run */
+}

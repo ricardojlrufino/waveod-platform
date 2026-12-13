@@ -77,6 +77,8 @@ SINGLE = [
     ('mode_stomp_28', 'M6 3h12v18H6zM9 16a3 3 0 1 0 6 0a3 3 0 1 0-6 0M9 7h6', 28, 2.0),
     ('mode_scene_28', 'M12 4l9 5-9 5-9-5zM3 14.5l9 5 9-5', 28, 2.0),
     ('save_20', 'M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6', 20, 2.2),
+    # ours: the Bluetooth radio, on the top bar (no focus: the BT key switches it)
+    ('bt_20', 'M7 7l10 10-5 5V2l5 5L7 17', 20, 2.2),
     ('back_18', 'M15 5l-7 7 7 7', 18, 2.6),
     # ours: the menu's cards
     ('m_chain', 'M2 12h3M19 12h3M5 8h5v8H5zM14 8h5v8h-5zM10 12h4', 22, 2.0),

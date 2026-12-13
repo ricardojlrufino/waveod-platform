@@ -1,18 +1,36 @@
 /*
  * What the screen and the navigation need from whoever runs the effects: board/gp150 on the pedal, sim_main.c on
- * the PC. One block per category; one effect sounds at a time.
+ * the PC. One block for each of the original's 12 menus (PRE WAH DST NS AMP NR CAB EQ MOD DLY RVB VOL), each with
+ * one model loaded; they sound in series, in the order of the chain.
  */
 #pragma once
 
 #include <stdint.h>
 
-#define GP_BLOCKS 4
+#define GP_BLOCKS 12
+#define GP_KNOBS 15
 
 struct gp_param { const char *name; float min, max, step, value; };
 
-const char *gp_fx_tab(int block);               /* "DRV", "MOD", "DLY", "RVB" */
+/* the models of a block; a block with none (NS: it needs a capture) takes no part */
+int gp_fx_models(int block);
+const char *gp_fx_model_name(int block, int i);
+const char *gp_fx_model_type(int block, int i);
+int gp_fx_model_cost(int block, int i);         /* DSP cost, of 100 for the whole chain */
+int gp_fx_model(int block);                     /* the loaded one */
+uint32_t gp_fx_model_id(int block, int i);      /* the same across versions of the library */
+void gp_fx_load(int block, int i);              /* with its default values; mute around it */
+
+/* of the loaded model */
 const char *gp_fx_name(int block);
+int gp_fx_cost(int block);
 int gp_fx_params(int block);
 void gp_fx_param(int block, int k, struct gp_param *out);
 int gp_fx_turn(int block, int k, int steps);    /* kept in range and on its steps; whether it changed */
-void gp_fx_select(int block, int on);           /* loads the block's effect if it is another, sets its bypass */
+void gp_fx_set(int block, int k, float value);  /* a value as gp_fx_param gave it */
+void gp_fx_knobs(int block, float out[GP_KNOBS]);               /* all the module reads, the hidden ones too */
+void gp_fx_set_knobs(int block, const float in[GP_KNOBS]);
+
+void gp_fx_enable(int block, int on);           /* the module does its own bypass */
+void gp_fx_order(const uint8_t *blocks, int n); /* the blocks in the chain, first to last */
+void gp_fx_mute(int on);                        /* the output faded out around a change */

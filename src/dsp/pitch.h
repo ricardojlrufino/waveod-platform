@@ -4,7 +4,9 @@
  */
 #pragma once
 
+#ifndef PITCH_RATE                          /* a board with another decimated rate gives its own */
 #define PITCH_RATE   22050.0f
+#endif
 #define PITCH_N      1024                   /* samples analysed per estimate (46 ms) */
 
 struct pitch_result {

@@ -8,11 +8,14 @@
  * DC removed from both, then word 3 / 10.01 for small signals, crossing over to word 0 before word 3 clips.
  * The mono result goes through the effect (fx.c) to both outputs, at the VOL knob's gain: linear, 0 dB at the
  * top and approached in steps of 0.0004 a sample, as the original.
+ * RX words 1 / 4 and 2 / 5 are two stereo inputs (left / right) from outside, the Bluetooth audio among them: the
+ * original adds both pairs to the outputs after the effects, before the volume (0x1eb14). Here at unity gain.
  */
 #include "board/gp150/board.h"
 #include "board/gp150/board_v111.h"
 #include "board/qme200/board.h"
 #include "board/qme200/regs.h"
+#include "engine/audio_engine.h"
 #include "platform/time.h"
 
 #define FRAMES   64
@@ -41,6 +44,7 @@
 #define CLIP         2.19f              /* the original's output limit, in effect units */
 #define RAMP         0.01f              /* per sample: about 2 ms */
 #define VOL_STEP     0.0004f            /* per sample, as the original (0x1ebbc) */
+#define TUNER_RING   2048               /* guitar samples at 24 kHz for the tuner (85 ms) */
 
 __attribute__((section(".dma_buffers"), aligned(32))) static int32_t rx_buf[RX_LEN];
 __attribute__((section(".dma_buffers"), aligned(32))) static int32_t tx_buf[TX_LEN];
@@ -51,6 +55,10 @@ static volatile uint32_t blocks;
 static volatile int running, muted;
 static volatile float volume;                       /* wanted output gain */
 static volatile float peak_in, peak_out;            /* in effect units, for the screen's meters */
+static volatile int tuner_feed, tuner_mute;
+static volatile uint32_t tuner_head;                /* written by the interrupt */
+static uint32_t tuner_tail;                         /* read by the main loop */
+static float tuner_ring[TUNER_RING];
 
 void audio_peaks(float *in, float *out)
 {
@@ -65,6 +73,26 @@ void audio_set_volume(uint32_t v) { volume = v >= 2 ? (float)v / 255.0f : 0.0f; 
 void audio_mute(int on) { muted = on; }
 
 uint32_t audio_blocks(void) { return blocks; }
+
+/* what model/tuner.c asks of the engine */
+void engine_set_mute(int on) { tuner_mute = on; }
+
+void engine_tuner_feed(int on)
+{
+    tuner_tail = tuner_head;
+    tuner_feed = on != 0;
+}
+
+int engine_tuner_read(float *dst, int max)
+{
+    uint32_t head = tuner_head;
+    int n = 0;
+    if (head - tuner_tail > TUNER_RING)             /* the reader fell behind: keep the newest */
+        tuner_tail = head - TUNER_RING;
+    while (tuner_tail != head && n < max)
+        dst[n++] = tuner_ring[tuner_tail++ & (TUNER_RING - 1)];
+    return n;
+}
 
 /* The analog outputs, as the original's task every 10 ms (0xcbb0) switches them: while GPIO1.22 reads high,
  * GPIO1.27 low 0.4 s later and GPIO2.5 high 1.9 s after that; GPIO1.22 low: GPIO1.27 high again at once.
@@ -127,7 +155,7 @@ void audio_irq(void)
     const int32_t *in = rx_buf + half * FRAMES * IN_W;
     int32_t *out = tx_buf + half * FRAMES * OUT_W;
     static float dc0, dc3, env, gain, fade = 1.0f;
-    float io[OUT_W * FRAMES], aux[OUT_W * FRAMES];
+    float io[OUT_W * FRAMES], aux[OUT_W * FRAMES], ext[OUT_W * FRAMES];
     for (int i = 0; i < FRAMES; i++) {
         float x0 = (float)in[IN_W * i], x3 = (float)in[IN_W * i + 3];
         dc0 = dc0 * (1.0f - DC_RATE) + x0 * DC_RATE;
@@ -142,9 +170,17 @@ void audio_irq(void)
         k = k < 0.0f ? 0.0f : k > 1.0f ? 1.0f : k;
         float x = (x3 / GAIN_RATIO * (1.0f - k) + x0 * k) / SCALE;
         io[2 * i] = io[2 * i + 1] = aux[2 * i] = aux[2 * i + 1] = x;
+        for (int c = 0; c < OUT_W; c++)
+            ext[OUT_W * i + c] = ((float)in[IN_W * i + 3 * c + 1] + (float)in[IN_W * i + 3 * c + 2]) / SCALE;
         float a = x < 0.0f ? -x : x;
         if (a > peak_in)
             peak_in = a;
+    }
+    if (tuner_feed) {                               /* the guitar before the chain, 2:1 */
+        uint32_t head = tuner_head;
+        for (int i = 0; i < FRAMES; i += 2)
+            tuner_ring[head++ & (TUNER_RING - 1)] = 0.5f * (aux[2 * i] + aux[2 * i + 2]);
+        tuner_head = head;
     }
     if (running) {
         fx_process(io, aux);
@@ -155,9 +191,10 @@ void audio_irq(void)
                 float v = io[OUT_W * i + c];
                 if (v != v)
                     v = 0.0f;
-                fade += ((muted ? 0.0f : 1.0f) - fade) * RAMP;
+                fade += ((muted || tuner_mute ? 0.0f : 1.0f) - fade) * RAMP;
+                v = v * fade + ext[OUT_W * i + c];              /* an effect change does not cut the music */
                 v = v > CLIP ? CLIP : v < -CLIP ? -CLIP : v;
-                v *= fade * gain;
+                v *= gain;
                 if (v > peak_out || -v > peak_out)
                     peak_out = v < 0.0f ? -v : v;
                 out[OUT_W * i + c] = (int32_t)(v * SCALE);

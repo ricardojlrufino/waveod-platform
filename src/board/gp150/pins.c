@@ -4,12 +4,10 @@
 #include "board/qme200/regs.h"
 #include "platform/time.h"
 
+/* by DR_SET / DR_CLEAR: the Bluetooth interrupt writes GPIO2 too (bt.c), and no read of the port comes between */
 void gpio_write(uint32_t gpio, int pin, int value)
 {
-    if (value)
-        R32(gpio) |= 1u << pin;
-    else
-        R32(gpio) &= ~(1u << pin);
+    R32(gpio + (value ? 0x84 : 0x88)) = 1u << pin;
 }
 
 void gpio_init(uint32_t gpio, int pin, int output, int value)
