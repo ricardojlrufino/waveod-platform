@@ -1,6 +1,6 @@
 """Rasterize the UI fonts (Barlow Semi Condensed, SIL OFL 1.1) into LVGL C fonts.
 
-Needs Node.js (runs lv_font_conv through npx). Output: src/ui/fonts/*.c, then commit them, so that a
+Needs Node.js (runs lv_font_conv through npx). Output: src/ui/fonts/*.c and src/ui/gp150/fonts/*.c, then commit them, so that a
 normal build does not need Node.
 
     python tools/mkfonts.py [font_name ...]
@@ -34,18 +34,34 @@ FONTS = [
     ('font_note_140', 'Bold', 140, NOTE),
 ]
 
+# the GP-150's screen (320 x 240), sizes of its approved drawings; output in src/ui/gp150/fonts
+GP150_FONTS = [
+    ('gp_tag_10', 'SemiBold', 10, TEXT),
+    ('gp_label_11', 'Bold', 11, TEXT),
+    ('gp_body_13', 'Medium', 13, TEXT),
+    ('gp_bold_13', 'Bold', 13, TEXT),
+    ('gp_text_15', 'SemiBold', 15, TEXT),
+    ('gp_bold_16', 'Bold', 16, TEXT),
+    ('gp_value_20', 'Bold', 20, TEXT),
+    ('gp_value_25', 'Bold', 25, TEXT),
+    ('gp_title_27', 'Bold', 27, TEXT),
+    ('gp_hero_58', 'Bold', 58, HERO),
+]
+
 
 def main():
     only = sys.argv[1:]
     npx = shutil.which('npx') or shutil.which('npx.cmd')
     if not npx:
         sys.exit('npx (Node.js) not found')
+    gp150 = os.path.join(ROOT, 'src', 'ui', 'gp150', 'fonts')
     os.makedirs(OUT, exist_ok=True)
-    for name, weight, size, ranges in FONTS:
+    os.makedirs(gp150, exist_ok=True)
+    for name, weight, size, ranges in FONTS + GP150_FONTS:
         if only and name not in only:
             continue
         ttf = os.path.join(SRC, 'BarlowSemiCondensed-%s.ttf' % weight)
-        out = os.path.join(OUT, name + '.c')
+        out = os.path.join(gp150 if name.startswith('gp_') else OUT, name + '.c')
         cmd = [npx, '--yes', CONV, '--font', ttf, '-r', ranges, '--size', str(size), '--bpp', '4',
                '--format', 'lvgl', '--no-compress', '--lv-include', 'lvgl.h', '--lv-font-name', name, '-o', out]
         subprocess.run(cmd, check=True)

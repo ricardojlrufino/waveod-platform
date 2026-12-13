@@ -1,0 +1,180 @@
+/*
+ * What the computer asks of the pedal over MIDI, in the original's framing (fx-studio core/flash.py):
+ * - restart into the update mode, with the messages the original firmware takes, so that
+ *   `python -m core flash IMAGE --enter` works on a pedal running waveod;
+ * - waveod's own group 0x5756: write a preset into the store. The computer converts the original's presets to
+ *   waveod's format (fx-studio fw_waveod_port/utils/presets.py).
+ *
+ *   frame:   F0 7F <chk> <tot lo7> <tot hi7> <off lo7> <off hi7> <seq> <frag> <payload as nibbles> F7
+ *   message: 01 <crc> <len u16> <grp u16> <cmd u16> <cmd u16> <0002 u16> <arguments>
+ *
+ * Taken: the SYNC frame, "open" (0103/1070), "enter update" (0000/0070) for a GP-150 image and "store preset" (5756/0001:
+ * u16 preset from 0, the preset in waveod's format, fw/wv_preset.h). Everything else is ignored, and a message is acted on only when whole and with a
+ * good CRC.
+ */
+#include <string.h>
+#include "board/gp150/board.h"
+#include "ui/gp150/gp_app.h"
+#include "ui/gp150/gp_presets.h"
+#include "usb/usb_midi.h"
+
+#define FRAME_MAX   260                     /* 119 payload bytes as nibbles and 10 around them */
+#define MESSAGE_MAX 3100                    /* a preset (WVP_MAX) and its header */
+
+static uint8_t frame[FRAME_MAX], message[MESSAGE_MAX];
+static int frame_len, got, seq_in, seq_out;
+
+static uint8_t crc8(const uint8_t *p, int n)
+{
+    uint8_t c = 0;
+    while (n--) {
+        c ^= *p++;
+        for (int i = 0; i < 8; i++)
+            c = (uint8_t)(c & 0x80 ? c << 1 ^ 0x31 : c << 1);
+    }
+    return c;
+}
+
+/* one frame to the computer: total / offset of the message, its counter, the payload */
+static void send(int total, int off, int seq, const uint8_t *data, int len)
+{
+    uint8_t f[256];
+    int n = 0;
+    f[n++] = 0xf0;
+    f[n++] = 0x7f;
+    f[n++] = 0;                             /* the CRC, below */
+    f[n++] = (uint8_t)(total & 0x7f);
+    f[n++] = (uint8_t)(total >> 7);
+    f[n++] = (uint8_t)(off & 0x7f);
+    f[n++] = (uint8_t)(off >> 7);
+    f[n++] = (uint8_t)(seq & 0x7f);
+    f[n++] = len ? 1 : 0;                   /* the fragment field, as the original sends it */
+    for (int i = 0; i < len && n + 3 <= (int)sizeof f; i++) {
+        f[n++] = data[i] >> 4;
+        f[n++] = data[i] & 0x0f;
+    }
+    f[2] = crc8(f + 3, n - 3) & 0x7f;
+    f[n++] = 0xf7;
+    usb_midi_write(f, n);
+}
+
+/* Debugging from the computer (fx-studio fw_waveod_port/utils/peek.py): read or write the pedal's memory and
+   peripherals while it plays. Temporary: out before a release. */
+#define PEEK_MAX 64
+
+static void peek(uint32_t addr, int n)
+{
+    uint8_t answer[4 + 8 + PEEK_MAX] = { 1, 0, 0, 0, 0x56, 0x57, 0x10, 0x00 };
+    if (n > PEEK_MAX)
+        n = PEEK_MAX;
+    for (int i = 0; i < 4; i++)
+        answer[8 + i] = (uint8_t)(addr >> (8 * i));
+    if (!(addr & 3) && !(n & 3))                /* registers are read whole */
+        for (int i = 0; i < n; i += 4) {
+            uint32_t v = *(volatile uint32_t *)(uintptr_t)(addr + (uint32_t)i);
+            memcpy(answer + 12 + i, &v, 4);
+        }
+    else
+        for (int i = 0; i < n; i++)
+            answer[12 + i] = *(volatile uint8_t *)(uintptr_t)(addr + (uint32_t)i);
+    answer[2] = (uint8_t)(8 + n);
+    answer[1] = crc8(answer + 4, 8 + n);
+    send(12 + n, 0, seq_out, answer, 12 + n);
+    seq_out = (seq_out + 1) & 0x7f;
+}
+
+static uint32_t word(const uint8_t *p)
+{
+    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+/* a whole message: enum midi_asked */
+static int handle(void)
+{
+    int len = got - 4;
+    if (got < 12 || message[0] != 1 || (message[2] | message[3] << 8) > len)
+        return 0;
+    len = message[2] | message[3] << 8;
+    const uint8_t *body = message + 4;
+    if (len < 4 || crc8(body, len) != message[1])
+        return 0;
+    int grp = body[0] | body[1] << 8, cmd = body[2] | body[3] << 8;
+    send(0, 0, seq_in, 0, 0);               /* ACK */
+    if (grp == 0x0103 && cmd == 0x1070) {
+        uint8_t answer[12] = { 1, 0, 8, 0, 0x03, 0x01, 0x70, 0x10, 0x70, 0x10, 0x02, 0x00 };
+        answer[1] = crc8(answer + 4, 8);
+        send(sizeof answer, 0, seq_out, answer, sizeof answer);
+        seq_out = (seq_out + 1) & 0x7f;
+    } else if (grp == 0 && cmd == 0x0070) {
+        /* the arguments describe the file to be written; its model name is 16 bytes in */
+        return len >= 8 + 16 + 16 && memcmp(body + 8 + 16, "GP-150", 6) == 0 ? MIDI_UPDATE : 0;
+    } else if (grp == 0x5756 && cmd == 0x0001 && len >= 10) {
+        /* answer: 01 crc len, grp cmd, u16 status (enum gp_stored), u16 0 */
+        int status = gp_app_store(body[8] | body[9] << 8, body + 10, len - 10);
+        uint8_t answer[12] = { 1, 0, 8, 0, 0x56, 0x57, 0x01, 0x00, (uint8_t)status };
+        answer[1] = crc8(answer + 4, 8);
+        send(sizeof answer, 0, seq_out, answer, sizeof answer);
+        seq_out = (seq_out + 1) & 0x7f;
+        return status == GP_STORED ? MIDI_PRESETS : 0;
+    } else if (grp == 0x5756 && cmd == 0x0010 && len >= 8 + 6) {
+        peek(word(body + 8), body[12] | body[13] << 8);
+    } else if (grp == 0x5756 && cmd == 0x0011 && len >= 8 + 8) {
+        *(volatile uint32_t *)(uintptr_t)(word(body + 8) & ~3u) = word(body + 12);
+        peek(word(body + 8) & ~3u, 4);
+    }
+    return 0;
+}
+
+static int frame_done(void)
+{
+    if (frame_len < 10 || frame[1] != 0x7f || (crc8(frame + 3, frame_len - 4) & 0x7f) != frame[2])
+        return 0;
+    int total = frame[3] | frame[4] << 7, off = frame[5] | frame[6] << 7, seq = frame[7];
+    int n = (frame_len - 10) / 2;
+    if (!total) {
+        if (off == 0x0181 && !seq)          /* SYNC */
+            send(0, 0x0182, 0, 0, 0);
+        return 0;                           /* else an ACK of ours */
+    }
+    if (!off) {
+        got = 0;
+        seq_in = seq;
+    }
+    if (seq != seq_in || off != got || total > MESSAGE_MAX || got + n > total) {
+        got = 0;
+        return 0;
+    }
+    for (int i = 0; i < n; i++)
+        message[got++] = (uint8_t)(frame[9 + 2 * i] << 4 | (frame[10 + 2 * i] & 0x0f));
+    if (got < total)
+        return 0;
+    int r = handle();
+    got = 0;
+    return r;
+}
+
+int midi_poll(void)
+{
+    uint8_t in[64];
+    int n, asked = 0;
+    while ((n = usb_midi_read(in, sizeof in)) > 0)
+        for (int i = 0; i < n; i++) {
+            uint8_t b = in[i];
+            if (b >= 0xf8)                  /* real time bytes may come in the middle of anything */
+                continue;
+            if (b == 0xf0)
+                frame_len = 0;
+            else if (!frame_len)
+                continue;
+            if (frame_len == FRAME_MAX) {
+                frame_len = 0;
+                continue;
+            }
+            frame[frame_len++] = b;
+            if (b == 0xf7) {
+                asked |= frame_done();
+                frame_len = 0;
+            }
+        }
+    return asked;
+}

@@ -35,6 +35,9 @@ extern const lv_image_dsc_t icon_g_controls;       /* 22 x 22 */
 extern const lv_image_dsc_t icon_g_display;        /* 22 x 22 */
 extern const lv_image_dsc_t icon_g_latency;        /* 22 x 22 */
 extern const lv_image_dsc_t icon_g_system;         /* 22 x 22 */
+extern const lv_image_dsc_t icon_g_bt;             /* 22 x 22 */
+extern const lv_image_dsc_t icon_g_reset;          /* 22 x 22 */
+extern const lv_image_dsc_t icon_g_update;         /* 22 x 22 */
 extern const lv_image_dsc_t icon_menu;             /* 20 x 20 */
 extern const lv_image_dsc_t icon_mode_preset;      /* 20 x 20 */
 extern const lv_image_dsc_t icon_mode_stomp;       /* 20 x 20 */
@@ -43,6 +46,7 @@ extern const lv_image_dsc_t icon_mode_preset_28;   /* 28 x 28 */
 extern const lv_image_dsc_t icon_mode_stomp_28;    /* 28 x 28 */
 extern const lv_image_dsc_t icon_mode_scene_28;    /* 28 x 28 */
 extern const lv_image_dsc_t icon_save_20;          /* 20 x 20 */
+extern const lv_image_dsc_t icon_bt_20;            /* 20 x 20 */
 extern const lv_image_dsc_t icon_back_18;          /* 18 x 18 */
 extern const lv_image_dsc_t icon_m_chain;          /* 22 x 22 */
 extern const lv_image_dsc_t icon_m_looper;         /* 22 x 22 */
