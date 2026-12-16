@@ -22,7 +22,7 @@ record it in its stage.
 | Item | What is missing | What to reuse |
 |---|---|---|
 | Global EQ (group 4 of GLOBAL) | waveOD's DSP, ranges and curve at 48 kHz; a new 320×240 screen | "Survey of waveOD", below |
-| USB audio | the GP-150 build has only USB MIDI; descriptors and 48 kHz | `src/usb/usb_audio.c`; [port_notes.md](port_notes.md) (USB) |
+| USB audio | **in the build, untested on the pedal**: 48 kHz, 6 in / 4 out or 8 in / 6 out, with the USB loop (send / return) | `src/usb/usb_audio.c`; [usb_loop.md](usb_loop.md) |
 | waveOD Studio MIDI protocol (control from the computer) | today only update and preset store (`midi_in.c`) | `src/editor/`, `studio/` |
 | NAM and SnapTone captures | the NS block does not load (needs a capture); sending from the computer | `src/nam/` |
 | IR upload | user IRs do not show in the CAB list; sending from the computer | `src/fw/ir_store.c`, `ir_fs.c` |

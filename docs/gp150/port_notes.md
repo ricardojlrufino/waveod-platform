@@ -78,7 +78,7 @@ the VOL potentiometer on ADC1.
 | TRS MIDI | LPUART1 31250 | LPUART1 31250 **[P]** | confirm the connector |
 | Bluetooth | — | JieLi SoC on SPI ([bluetooth.md](bluetooth.md)) | — |
 | Power / PD | — | PD controller on LPUART5 (section `h`); GPIO2 bits 7, 13, 22, 23 touched early **[P]**, function **[D]** | repeat the original's states |
-| USB | USB1 controller, audio 44.1 kHz | same controller **[I]**; audio 48 kHz, 6 inputs / 4 outputs | descriptors and 48 kHz |
+| USB | USB1 controller, audio 44.1 kHz | same controller **[I]**; audio 48 kHz, 6 inputs / 4 outputs | descriptors and 48 kHz (done in the build, see [usb_loop.md](usb_loop.md); not tried on the pedal) |
 
 ## GP-150 effects in waveOD's engine
 

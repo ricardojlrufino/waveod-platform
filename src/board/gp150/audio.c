@@ -10,6 +10,12 @@
  * top and approached in steps of 0.0004 a sample, as the original.
  * RX words 1 / 4 and 2 / 5 are two stereo inputs (left / right) from outside, the Bluetooth audio among them: the
  * original adds both pairs to the outputs after the effects, before the volume (0x1eb14). Here at unity gain.
+ *
+ * USB audio (usb/usb_audio.h; 8-In 6-Out, usb.c): recording 1 / 2 the guitar, 3 / 4 the effect's output, 5 / 6 the
+ * final mix (all before the volume), 7 / 8 the USB loop's send, which is the guitar before the effect. Playback 1 / 2
+ * join the outputs after the effect, like the RX inputs above; playback 5 / 6, the loop's return, take the guitar's
+ * place at the effect's input while the computer streams it (the NAM on a computer, then the pedal's own cabinet,
+ * EQ and reverb); without it the guitar goes in as always. The loop's channels are at unity: a plugin sets its level.
  */
 #include "board/gp150/board.h"
 #include "board/gp150/board_v111.h"
@@ -17,6 +23,7 @@
 #include "board/qme200/regs.h"
 #include "engine/audio_engine.h"
 #include "platform/time.h"
+#include "usb/usb_audio.h"
 
 #define FRAMES   64
 #define IN_W     6
@@ -160,6 +167,11 @@ void audio_irq(void)
     int32_t *out = tx_buf + half * FRAMES * OUT_W;
     static float dc0, dc3, env, gain, fade = 1.0f;
     float io[OUT_W * FRAMES], aux[OUT_W * FRAMES], ext[OUT_W * FRAMES];
+    /* not on the stack, nor in the OCRAM (full): the SDRAM's, zeroed at start-up like the rest of .sdram_bss */
+    static __attribute__((section(".sdram_bss"))) float usb_play[USB_PLAY_CHANNELS * FRAMES];
+    static __attribute__((section(".sdram_bss"))) float usb_rec[USB_REC_CHANNELS * FRAMES];
+    usb_audio_play(usb_play, FRAMES);
+    int loop_live = usb_audio_return_live();
     for (int i = 0; i < FRAMES; i++) {
         float x0 = (float)in[IN_W * i], x3 = (float)in[IN_W * i + 3];
         dc0 = dc0 * (1.0f - DC_RATE) + x0 * DC_RATE;
@@ -176,6 +188,16 @@ void audio_irq(void)
         io[2 * i] = io[2 * i + 1] = aux[2 * i] = aux[2 * i + 1] = x;
         for (int c = 0; c < OUT_W; c++)
             ext[OUT_W * i + c] = ((float)in[IN_W * i + 3 * c + 1] + (float)in[IN_W * i + 3 * c + 2]) / SCALE;
+        const float *u = usb_play + USB_PLAY_CHANNELS * i;
+        float *r = usb_rec + USB_REC_CHANNELS * i;
+        r[0] = r[1] = r[USB_REC_SEND] = r[USB_REC_SEND + 1] = x * SCALE;     /* the guitar; the loop's send */
+        r[2] = r[3] = r[4] = r[5] = 0.0f;                                    /* the outputs', below, if running */
+        for (int c = 0; c < OUT_W; c++)
+            ext[OUT_W * i + c] += u[c] / SCALE;                              /* playback 1 / 2, after the effect */
+        if (loop_live) {                                                     /* the loop's return into the effect */
+            io[2 * i] = u[USB_PLAY_RETURN] / SCALE;
+            io[2 * i + 1] = u[USB_PLAY_RETURN + 1] / SCALE;
+        }
         float a = x < 0.0f ? -x : x;
         if (a > peak_in)
             peak_in = a;
@@ -196,8 +218,11 @@ void audio_irq(void)
                 if (v != v)
                     v = 0.0f;
                 fade += ((muted || tuner_mute ? 0.0f : 1.0f) - fade) * RAMP;
-                v = v * fade + ext[OUT_W * i + c];              /* an effect change does not cut the music */
+                float processed = v * fade;
+                v = processed + ext[OUT_W * i + c];             /* an effect change does not cut the music */
                 v = v > CLIP ? CLIP : v < -CLIP ? -CLIP : v;
+                usb_rec[USB_REC_CHANNELS * i + 2 + c] = processed * SCALE;   /* recording 3 / 4 and 5 / 6 */
+                usb_rec[USB_REC_CHANNELS * i + 4 + c] = v * SCALE;
                 v *= gain;
                 if (v > peak_out || -v > peak_out)
                     peak_out = v < 0.0f ? -v : v;
@@ -207,6 +232,7 @@ void audio_irq(void)
                 out[OUT_W * i + 1] = out[OUT_W * i];
         }
     }
+    usb_audio_record(usb_rec, FRAMES);
     blocks++;
 }
 

@@ -2101,14 +2101,46 @@ def midi_update(image, sym, check):
     q, host = boot()
     check('the USB controller is running', q.regs.get(emu_usb.USBCMD, 0) & 1)
     device, config, product = host.enumerate()
-    check('enumerates as 84ef:0186 "GP-150", a MIDI port', struct.unpack_from('<HH', device, 8) == (0x84ef, 0x186)
-          and product == 'GP-150' and len(config) == 101, repr((device.hex(), product, len(config))))
+    check('enumerates as 84ef:0186 "GP-150", audio and MIDI (8-In 6-Out)', struct.unpack_from('<HH', device, 8) == (0x84ef, 0x186)
+          and product == 'GP-150' and len(config) == 0x1c5, repr((device.hex(), product, len(config))))
     at, ends = 0, []
     while at < len(config):
         if config[at + 1] == 5:
             ends.append(config[at + 2])
         at += config[at] or len(config)
-    check('  its descriptors add up, endpoints 0x03 and 0x83', at == len(config) and ends == [0x03, 0x83], str(ends))
+    check('  its descriptors add up, endpoints 0x81 and 0x01 (two alternates each), 0x03 and 0x83',
+          at == len(config) and ends == [0x81, 0x81, 0x01, 0x01, 0x03, 0x83], str(ends))
+    rate = host.clock_rate()
+    check('  the audio clock source runs at 48 kHz', rate == 48000, str(rate))
+    check('  the recording interface opens (alternate 2: 24 bits in 4 bytes, 8 channels)', host.set_interface(1, 2))
+    packets = host.record(60)
+    sizes = sorted({len(p) for p in packets})
+    frames = sum(len(p) for p in packets) / 32 / max(1, len(packets))
+    check('  the pedal streams whole 8-channel frames, 6 a microframe on average at 48 kHz',
+          len(packets) >= 30 and all(n % 32 == 0 for n in sizes) and 5.5 <= frames <= 6.5, repr((len(packets), sizes, round(frames, 2))))
+    words = struct.unpack('<%di' % (sum(len(p) for p in packets) // 4), b''.join(packets))
+    rows = [words[i:i + 8] for i in range(0, len(words), 8)]
+    sent = [r for r in rows if any(r)]
+    check('  recording 7 / 8 (the loop\'s send) is the guitar, as on recording 1 / 2',
+          len(sent) > 100 and all(r[6] == r[0] and r[7] == r[1] and r[0] == r[1] for r in sent) and any(r[6] for r in sent),
+          repr((len(sent), sent[:1])))
+    def rms(rows, ch):
+        return (sum(r[ch] ** 2 for r in rows) / len(rows)) ** 0.5
+
+    def rows_of(pk):
+        w = struct.unpack('<%di' % (sum(len(x) for x in pk) // 4), b''.join(pk))
+        return [w[i:i + 8] for i in range(0, len(w), 8)]
+    alone = rows_of(host.record(60))
+    check('  the playback interface opens (alternate 2, 6 channels)', host.set_interface(2, 2))
+    tone = lambda n: (int(0.25 * 980586112 * math.sin(2 * math.pi * 1000 * n / 48000)),) * 2 + (0, 0) + \
+        (int(0.25 * 980586112 * math.sin(2 * math.pi * 1000 * n / 48000)),) * 2     # playback 1 / 2 silent aside, 5 / 6 a tone
+    host.stream(40, tone)                                   # the playback starts when its ring is 80 frames deep
+    looped = rows_of(host.stream(60, tone))
+    check('  the loop\'s return (playback 5 / 6) goes into the effect: its output (recording 3 / 4) follows the tone',
+          rms(looped, 2) > 1000 * max(1, rms(alone, 2)), repr((round(rms(alone, 2)), round(rms(looped, 2)))))
+    check('  the send (recording 7 / 8) and the guitar (1 / 2) do not follow the return',
+          abs(rms(looped, 6) - rms(alone, 6)) < 0.2 * rms(alone, 6) and rms(looped, 6) == rms(looped, 0),
+          repr((round(rms(alone, 6)), round(rms(looped, 6)))))
     r = ask(host, b'GP-180')
     check('an update request for another model is acknowledged and ignored', r == (True, True, True) and not q.reset, str(r))
     host.send(bytes.fromhex('f07f000000000000f7'))

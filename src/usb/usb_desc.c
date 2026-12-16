@@ -3,9 +3,17 @@
 /* The original's descriptors (V1.2.2, RAM image 0x202365CC..0x20236898), byte for byte: the same identity
    (VID 0x84EF, PID 0x0282) and interfaces keep the PC editor, the audio driver and the Studio working. */
 
+#ifdef USB_IDENT_GP150
+/* The GP-150 build (waveod on the Valeton GP-150): its own identity (VID 0x84EF, PID 0x0186, "GP-150", as the
+   original's normal mode and what tools/gp150's updater looks for) on the same audio + MIDI interfaces. */
+const uint8_t usb_desc_device[18] = {
+    0x12, 0x01, 0x00, 0x02, 0xef, 0x02, 0x01, 0x40, 0xef, 0x84, 0x86, 0x01, 0x00, 0x01, 0x01, 0x02, 0x00, 0x01,  /* device */
+};
+#else
 const uint8_t usb_desc_device[18] = {
     0x12, 0x01, 0x00, 0x02, 0xef, 0x02, 0x01, 0x40, 0xef, 0x84, 0x82, 0x02, 0x01, 0x01, 0x01, 0x02, 0x03, 0x01,  /* device */
 };
+#endif
 
 const uint8_t usb_desc_qualifier[10] = {
     0x0a, 0x06, 0x00, 0x02, 0xef, 0x02, 0x01, 0x40, 0x00, 0x00,  /* device qualifier */
@@ -139,10 +147,16 @@ const uint8_t usb_desc_config_8x6[USB_DESC_CONFIG_8X6_LEN] = {
 };
 #undef FU_CH
 
+#ifdef USB_IDENT_GP150
+static const char *const strings[USB_STRINGS] = {
+    0, "Valeton", "GP-150", "", "GP-150 HS Config", "GP-150 Audio", "GP-150 MIDI",     /* no serial number: iSerial 0 */
+};
+#else
 static const char *const strings[USB_STRINGS] = {
     0, "Sonicake", "Matribox II PRO", "20240618", "Matribox II PRO HS Config", "Matribox II PRO Audio",
     "Matribox II PRO MIDI",
 };
+#endif
 
 int usb_desc_string(int index, uint8_t *out, int max)
 {

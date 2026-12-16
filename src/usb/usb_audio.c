@@ -8,8 +8,11 @@
 #define ISO_MAX         256                 /* wMaxPacketSize of both endpoints */
 #define REC_TARGET      48                  /* frames the recording ring keeps on average */
 #define PLAY_START      80                  /* frames buffered before the playback starts */
+#ifndef USB_AUDIO_RATE                      /* the GP-150 build runs at 48 kHz (CMakeLists.txt) */
 #define USB_AUDIO_RATE  44100u              /* the clock source's only rate (its range, below) */
-#define RATE_NOMINAL    361267u             /* 44100 / 8000 frames per microframe, 16.16 */
+#endif
+#define RATE_NOMINAL    ((uint32_t)(((uint64_t)USB_AUDIO_RATE << 16) / 8000u))  /* frames per microframe, 16.16 (44.1 kHz: 361267) */
+#define RATE_LE16       (uint8_t)(USB_AUDIO_RATE), (uint8_t)(USB_AUDIO_RATE >> 8)   /* the rate fits in 16 bits */
 
 /* UAC2 */
 #define REQ_CUR         1
@@ -339,13 +342,13 @@ int usb_audio_request(const struct usb_setup *s, uint8_t *data, int len)
             return put(data, len, valid, 1);
         }
         if (in && s->request == REQ_RANGE) {
-            static const uint8_t range[14] = { 1, 0, 0x44, 0xac, 0, 0, 0x44, 0xac, 0, 0, 0, 0, 0, 0 };
+            static const uint8_t range[14] = { 1, 0, RATE_LE16, 0, 0, RATE_LE16, 0, 0, 0, 0, 0, 0 };   /* one rate: min = max, step 0 */
             return put(data, len, range, sizeof range);
         }
         if (!in && s->request == REQ_CUR && cs == CS_FREQ && len >= 4) {
             /* The clock is "host programmable" in the original's descriptor, but it only runs at the rate of its
-               range. The original kept any rate and reported it back (GET_CUR) while it went on streaming at 44.1
-               kHz: a host asking for 48 kHz then believed it had it. Another rate is refused (stall), so the host
+               range. The original kept any rate and reported it back (GET_CUR) while it went on streaming at its own
+               rate: a host asking for 48 kHz then believed it had it. Another rate is refused (stall), so the host
                knows the change failed and stays at the device's rate. */
             uint32_t want = (uint32_t)data[0] | (uint32_t)data[1] << 8 | (uint32_t)data[2] << 16 |
                             (uint32_t)data[3] << 24;
