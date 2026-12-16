@@ -11,6 +11,7 @@
 
 #include <stdint.h>
 #include "fw/preset_format.h"
+#include "ui/gp150/gp_model.h"
 
 #define GP_STORE_AT   0xd00000u
 #define GP_STORE_SIZE 0x80000u
@@ -20,9 +21,21 @@ void gp_presets_name(int n, char out[PRESET_NAME_LEN + 1]);
 int gp_presets_save(int n, const char *name);                   /* the chain and blocks in use; 0 = written */
 void gp_presets_recall(int n);                                  /* preset n into gp_state and the effects */
 
-/* A preset made on the computer (fx-studio fw_waveod_port/utils/presets.py) into preset n. */
+/* A preset made on the computer (tools/gp150/presets.py) into preset n. */
 enum gp_stored { GP_STORED, GP_STORE_BAD_RECORD, GP_STORE_NOT_WRITTEN };
 int gp_presets_store(int n, const uint8_t *data, int len);
+
+/* A preset as the original's editor sees it: one block of each menu, by menu number. Of a menu repeated in the chain,
+   the first; of one that is not there, "None", off, after the others. Scenes: the active one. */
+#define GP_NO_EFFECT 0x06000003u        /* the original's id of "None" (and of the only effect of VOL) */
+struct gp_preset_view {
+    char name[PRESET_NAME_LEN + 1];
+    int bpm;
+    uint8_t order[GP_MENUS], on[GP_MENUS];      /* order: the menu in each place */
+    uint32_t id[GP_MENUS];
+    float knob[GP_MENUS][PRESET_KNOBS];
+};
+void gp_presets_view(int n, struct gp_preset_view *v);          /* the one in use: as it plays */
 
 /* Settings of the pedal (gp_state's brightness, a4 and stomp): read at start, written when they differ. */
 void gp_presets_settings_load(void);

@@ -1,9 +1,10 @@
 /*
- * What the computer asks of the pedal over MIDI, in the original's framing (fx-studio core/flash.py):
+ * What the computer asks of the pedal over MIDI, in the original's framing (tools/gp150/core/flash.py):
  * - restart into the update mode, with the messages the original firmware takes, so that
  *   `python -m core flash IMAGE --enter` works on a pedal running waveod;
  * - waveod's own group 0x5756: write a preset into the store. The computer converts the original's presets to
- *   waveod's format (fx-studio fw_waveod_port/utils/presets.py).
+ *   waveod's format (tools/gp150/presets.py).
+ * - the original's editor protocol (suite.h): presets, effects and their values; effects to install (vfx.h).
  *
  *   frame:   F0 7F <chk> <tot lo7> <tot hi7> <off lo7> <off hi7> <seq> <frag> <payload as nibbles> F7
  *   message: 01 <crc> <len u16> <grp u16> <cmd u16> <cmd u16> <0002 u16> <arguments>
@@ -14,15 +15,19 @@
  */
 #include <string.h>
 #include "board/gp150/board.h"
+#include "board/gp150/suite.h"
 #include "ui/gp150/gp_app.h"
 #include "ui/gp150/gp_presets.h"
 #include "usb/usb_midi.h"
 
 #define FRAME_MAX   260                     /* 119 payload bytes as nibbles and 10 around them */
-#define MESSAGE_MAX 3100                    /* a preset (WVP_MAX) and its header */
+#define PART_MAX    119                     /* of an object, in a frame */
+#define SILENT_MS   1000                    /* what we send is not read: no application there */
+#define MESSAGE_MAX (16 + VFX_ROOM)          /* an effect for a slot, its header and the slot's number; a preset is smaller */
 
-static uint8_t frame[FRAME_MAX], message[MESSAGE_MAX];
+static uint8_t frame[FRAME_MAX], message[MESSAGE_MAX] __attribute__((section(".sdram_bss")));
 static int frame_len, got, seq_in, seq_out;
+static struct suite suite __attribute__((section(".sdram_bss")));
 
 static uint8_t crc8(const uint8_t *p, int n)
 {
@@ -36,7 +41,7 @@ static uint8_t crc8(const uint8_t *p, int n)
 }
 
 /* one frame to the computer: total / offset of the message, its counter, the payload */
-static void send(int total, int off, int seq, const uint8_t *data, int len)
+static void send_part(int total, int off, int seq, int part, const uint8_t *data, int len)
 {
     uint8_t f[256];
     int n = 0;
@@ -48,7 +53,7 @@ static void send(int total, int off, int seq, const uint8_t *data, int len)
     f[n++] = (uint8_t)(off & 0x7f);
     f[n++] = (uint8_t)(off >> 7);
     f[n++] = (uint8_t)(seq & 0x7f);
-    f[n++] = len ? 1 : 0;                   /* the fragment field, as the original sends it */
+    f[n++] = (uint8_t)part;                 /* from 1; 0 = no data */
     for (int i = 0; i < len && n + 3 <= (int)sizeof f; i++) {
         f[n++] = data[i] >> 4;
         f[n++] = data[i] & 0x0f;
@@ -58,7 +63,12 @@ static void send(int total, int off, int seq, const uint8_t *data, int len)
     usb_midi_write(f, n);
 }
 
-/* Debugging from the computer (fx-studio fw_waveod_port/utils/peek.py): read or write the pedal's memory and
+static void send(int total, int off, int seq, const uint8_t *data, int len)
+{
+    send_part(total, off, seq, len ? 1 : 0, data, len);
+}
+
+/* Debugging from the computer (tools/gp150/peek.py): read or write the pedal's memory and
    peripherals while it plays. Temporary: out before a release. */
 #define PEEK_MAX 64
 
@@ -100,12 +110,7 @@ static int handle(void)
         return 0;
     int grp = body[0] | body[1] << 8, cmd = body[2] | body[3] << 8;
     send(0, 0, seq_in, 0, 0);               /* ACK */
-    if (grp == 0x0103 && cmd == 0x1070) {
-        uint8_t answer[12] = { 1, 0, 8, 0, 0x03, 0x01, 0x70, 0x10, 0x70, 0x10, 0x02, 0x00 };
-        answer[1] = crc8(answer + 4, 8);
-        send(sizeof answer, 0, seq_out, answer, sizeof answer);
-        seq_out = (seq_out + 1) & 0x7f;
-    } else if (grp == 0 && cmd == 0x0070) {
+    if (grp == 0 && cmd == 0x0070) {
         /* the arguments describe the file to be written; its model name is 16 bytes in */
         return len >= 8 + 16 + 16 && memcmp(body + 8 + 16, "GP-150", 6) == 0 ? MIDI_UPDATE : 0;
     } else if (grp == 0x5756 && cmd == 0x0001 && len >= 10) {
@@ -121,6 +126,8 @@ static int handle(void)
     } else if (grp == 0x5756 && cmd == 0x0011 && len >= 8 + 8) {
         *(volatile uint32_t *)(uintptr_t)(word(body + 8) & ~3u) = word(body + 12);
         peek(word(body + 8) & ~3u, 4);
+    } else {
+        suite_take(&suite, body, len);
     }
     return 0;
 }
@@ -140,7 +147,7 @@ static int frame_done(void)
         got = 0;
         seq_in = seq;
     }
-    if (seq != seq_in || off != got || total > MESSAGE_MAX || got + n > total) {
+    if (seq != seq_in || off != got || total > (int)MESSAGE_MAX || got + n > total) {
         got = 0;
         return 0;
     }
@@ -157,6 +164,8 @@ int midi_poll(void)
 {
     uint8_t in[64];
     int n, asked = 0;
+    if (!usb_midi_ready() || usb_midi_tx_stalled_ms() > SILENT_MS)
+        suite_close(&suite);
     while ((n = usb_midi_read(in, sizeof in)) > 0)
         for (int i = 0; i < n; i++) {
             uint8_t b = in[i];
@@ -176,5 +185,9 @@ int midi_poll(void)
                 frame_len = 0;
             }
         }
+    const uint8_t *part;
+    int total, off;
+    while (usb_midi_tx_free() >= 2 * PART_MAX + 10 && (n = suite_next(&suite, PART_MAX, &part, &total, &off)) > 0)
+        send_part(total, off, suite.seq, suite.part, part, n);
     return asked;
 }

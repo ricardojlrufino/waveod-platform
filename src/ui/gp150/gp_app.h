@@ -1,16 +1,20 @@
 /*
- * Navigation of the GP-150 (fx-studio devices/fx-valeton-gp150/fw_waveod_port/docs/ui-navegacao.md):
+ * Navigation of the GP-150 (docs/gp150/ui_navigation.md):
  *   E0 (the PARA encoder) turns: the highlight, a white frame, goes to the next clickable item;
  *   E0 pressed: a click; held 0.5 s on a block of the edit screen: picks it up to move it (a bar fills meanwhile).
  *     A picked block: E0 turns to move it, a click puts it down, BACK leaves the
  *     chain as it was, footswitch A (its LED lit) takes it out of the chain;
  *   EDIT: the edit screen: the chain on top, the selected block below. The chain of the home screen only shows;
- *   BACK: home;
+ *   the chain is free: a click on an empty place adds a block of any menu there, as many of one as the DSP and the
+ *     memory allow. The models screen opens with E1 going through the menus; a click keeps it, BACK leaves the place
+ *     empty;
+ *   BACK: from the block's controls (ON, the model, the pages, EDIT ^) to the block in the chain; from the chain or
+ *     the top bar, home;
  *   E1 E2 E3: the three values at the bottom; more than three go in pages, turned by the arrows at their sides;
  *   presets are numbers (01, 02 ...), each with four scenes, A..D. A scene keeps the blocks on / off and the
  *     values changed once a scene was picked (as in waveod). The C button (home and edit) goes to the next one;
  *   footswitches on the home screen: A the previous preset, B the next one;
- *   on the edit screen: A the block shown on / off; B selects the next one. The block under the highlight
+ *   on the edit screen: A selects the previous block of the chain, B the next one (the ON button of E0 switches); The block under the highlight
  *     is shown, and a click selects it and takes the highlight to its model;
  *   a click on the model's name: the list of models. E0 goes through them, each loaded to be heard as the highlight
  *     rests on it (E3 does the same); E2 goes from type to type and E1 to another block of the chain; a click keeps
@@ -19,34 +23,34 @@
  *   footswitch A or B held 0.5 s: the previous / next preset. A preset is left as it is stored: what was not
  *     saved is gone (a * by the name says there is something to save);
  *   stomp mode (home screen; footswitch B held 1 s there, or the mode button): A and B turn the blocks given to
- *     each on / off, together: they follow the first one. Which blocks, part of the preset: CONTROLES in the menu.
+ *     each on / off, together: they follow the first one. Which blocks, part of the preset: CONTROLS in the menu.
  *     Holding A still goes to the previous preset. The mode is kept in the flash as it changes;
  *   BT: the Bluetooth radio on / off; its sign at the top right (no
  *     focus): dim off, grey asked, blue on, green connected;
  *   the preset in use is kept in the flash 2 s after it changes, and is the one loaded at start;
  *   the GLOBAL key opens GLOBAL from anywhere, and closes it (BACK too: to where it was opened from);
- *   stomp mode: each foot's card on the home screen is clickable and opens CONTROLES; up to 4 blocks a foot;
+ *   stomp mode: each foot's card on the home screen is clickable and opens CONTROLS; up to 4 blocks a foot;
  *   the edit screen shows the DSP cost of the chain at the top (of 100);
- *   the menu button (home, edit): CADEIA, AFINADOR, PRESETS, CONTROLES, GLOBAL;
+ *   the menu button (home, edit): CHAIN, TUNER, PRESETS, CONTROLS, GLOBAL;
  *   EDIT ^ on the edit screen: all the values of the block, in rows of three; E0 picks the row (or ON), E1..E3
  *     change it; BACK returns;
  *   tuner: also A and B pressed together and released within 1 s (held 1 s is still the update mode). The output
  *     is muted; E1 moves the A4 reference; BACK, E0 or a footswitch leaves;
- *   CONTROLES: E0 goes through the blocks of the chain; footswitch A / B gives the block to that foot or takes it
+ *   CONTROLS: E0 goes through the blocks of the chain; footswitch A / B gives the block to that foot or takes it
  *     away (a click goes through none, A, B, both); SAVE stores it with the preset;
  *   the tempo is the preset's: GLOBAL > TEMPO (E1; a click of E0 on it taps), and in stomp mode a footswitch with no
  *     block taps it, its LED on the beat. The sync switches of the effects turn a time or a rate into a division;
- *   GLOBAL: E0 goes through the items, E1..E3 change the values of the one highlighted, shown below: SAÍDA
- *     (output R stereo / a copy of L; L and R without the cabinet), TEMPO, TELA
- *     (brightness, time to go dark), PEDAIS (preset / stomp), AFINADOR (A4), BLUETOOTH, SOBRE, RESET (settings,
- *     or settings and every saved preset) and ATUALIZAR FIRMWARE; the last two take two clicks. Kept in the flash
+ *   GLOBAL: E0 goes through the items, E1..E3 change the values of the one highlighted, shown below: OUTPUT
+ *     (output R stereo / a copy of L; L and R without the cabinet), TEMPO, DISPLAY
+ *     (brightness, time to go dark, language), FOOTSWITCHES (preset / stomp), TUNER (A4), BLUETOOTH, ABOUT, RESET (settings,
+ *     or settings and every saved preset) and UPDATE; the last two take two clicks. Kept in the flash
  *     on leaving the screen;
  *   the screen goes dark after the time set without a control being touched (never by default, not in the
  *     tuner); any control lights it again and does its job too;
  *   a click on the preset's name (home or edit): the list. E0 or E3 goes through it, E1 ten by ten, E2 fifty; a
  *     click loads, BACK leaves;
  *   SAVE (the key): where to, and the name. E1 / E2 change the destination (one /
- *     ten), E0 moves between it, the name and SALVAR; SAVE again saves at once;
+ *     ten), E0 moves between it, the name and SAVE; SAVE again saves at once;
  *   the name: E0 goes through the keys, a click types at the cursor; E1 moves the cursor, E2 the highlight row by
  *     row; BACK drops the changes. The presets are saved in the flash (gp_presets.h).
  */
@@ -56,6 +60,7 @@
 #include "ui/gp150/gp_presets.h"
 
 #define GP_HOLD_MS 500
+#define GP_NO_MEMORY 2                  /* gp_state.full */
 #define GP_STOMP_HOLD_MS 1000           /* footswitch B on the home screen */
 #define GP_PARAMS_MAX 12
 #define GP_PLACES 12                    /* of the chain */
@@ -96,7 +101,7 @@ struct gp_state {
     int32_t chain[GP_PLACES];           /* the block in each place, -1 = empty */
     int32_t preset;
     int32_t cursor;                     /* models screen: the model highlighted */
-    int32_t full;                       /* a block did not turn on for lack of DSP */
+    int32_t full;                       /* a block did not turn on for lack of DSP (GP_NO_MEMORY: was not added) */
     int32_t pick;                       /* list and save screens: the preset highlighted / to write */
     int32_t changed;                    /* something to save */
     int32_t caret;                      /* name screen: the position in the name */
@@ -119,6 +124,8 @@ struct gp_state {
     int32_t mono_r;                     /* output R: 0 = stereo, 1 = a copy of L */
     int32_t no_cab;                     /* bit 0 = output L, bit 1 = R without the cabinet */
     int32_t bpm;                        /* of the preset */
+    int32_t language;                   /* enum i18n_lang; kept with the settings */
+    int32_t adding;                     /* models screen: the block being chosen is new */
 };
 
 struct gp_status {                      /* filled by the platform */
@@ -141,7 +148,7 @@ void gp_app_outputs(void);              /* mono_r / no_cab to whoever runs the e
 void gp_app_wake(void);                 /* a control of the platform's was touched (the VOL knob) */
 void gp_app_turn(int encoder, int steps, uint32_t now_ms);      /* 0 = E0 */
 void gp_app_keys(int e0_down, int back_down, int edit_down, int save_down, uint32_t now_ms);  /* debounced; every poll */
-/* name screen: key i of the keyboard: a character, or "APAGAR" / "OK" at the end; 0 past the last */
+/* name screen: key i of the keyboard: a character, or delete / OK at the end; 0 past the last */
 const char *gp_app_key(int i);
 void gp_app_foot_a(void);
 void gp_app_foot_b(void);
@@ -150,6 +157,8 @@ void gp_app_preset(int step);                                   /* -1 / +1, arou
 void gp_app_foot_hold(int foot);
 int gp_app_foot_hold_ms(int foot);
 void gp_app_foot_both(void);
+/* a MIDI control change: 43..54 = the 1st..12th block of the chain off (< 64) / on, as in waveod */
+void gp_app_cc(int cc, int value);
 void gp_app_bt(void);                   /* the BT key */
 void gp_app_global(void);               /* the GLOBAL key: its screen, again to leave */
 int gp_app_led(int foot);               /* 1 = lit, 0 = dark; -1 = the screen has nothing to say with it */
@@ -166,6 +175,16 @@ int gp_app_row(void);                                           /* and the one s
 int gp_app_blocks(void);                                        /* effect blocks in the chain */
 int gp_app_block(int k);                                        /* the k-th of them */
 int gp_app_place(int block);                                    /* where it is, -1 = not in the chain */
+/* What the original's editor asks for (board/gp150/suite.h), blocks by menu: the first of it in the chain. The rules
+   of the controls hold: nothing goes on or is loaded past the DSP. */
+void gp_app_playing(struct gp_preset_view *v);                  /* without the name and the tempo */
+void gp_app_remote_preset(int n);                               /* what was not saved is gone; the one in use: nothing */
+void gp_app_remote_on(int menu, int on);
+void gp_app_remote_model(int menu, uint32_t id);                /* a block is added if there is none; "None": off */
+void gp_app_remote_knob(int menu, uint32_t id, int knob, float value);  /* id: the effect it is meant for */
+void gp_app_remote_order(const uint8_t menus[GP_MENUS]);        /* repeated blocks keep their places */
+int gp_app_remote_save(int n, const char *name);                /* 0 = written; n is then the preset in use */
 int gp_app_cost(void);                                          /* DSP cost of the chain */
+int gp_app_ordinal(int block);                                  /* 1.. among several of its menu, 0 if the only */
 int gp_app_fits(int block, int model);                          /* the chain with it stays within the DSP */
 void gp_app_view(int32_t out[GP_PLACES]);                       /* the chain as shown, a picked block moved */

@@ -50,6 +50,7 @@ int main(int argc, char **argv)
     test_safety();
     test_globals();
     test_bt();
+    test_vfx();
     test_looper();
     test_route_insert();
     test_lanes();

@@ -143,6 +143,11 @@ enum bt_state bt_state(void)
     return bt_link_state(&link);
 }
 
+int bt_cc(int *cc, int *value)
+{
+    return bt_link_cc(&link, cc, value);
+}
+
 /* from the main loop: takes what arrived and arms the next transfer */
 void bt_poll(void)
 {
@@ -174,6 +179,7 @@ void bt_poll(void)
         }
         phase = IDLE;
     }
+    bt_suite_poll(&link);
     gpio_write(GPIO2, PIN_LISTEN, 1);
     int talk = !(R32(GPIO1 + 8) >> PIN_TALK & 1u);
     bt_count.talk += (uint32_t)talk;

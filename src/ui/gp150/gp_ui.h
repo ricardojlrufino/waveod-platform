@@ -1,7 +1,6 @@
 /*
  * Screens of the GP-150 (320 x 240), drawn with LVGL: the same code on the pedal (board/gp150) and in the PC
- * simulator (sim_main.c). Home and block editing of the approved drawings (fx-studio
- * devices/fx-valeton-gp150/fw_waveod_port/docs/ui-navegacao.md); the state is gp_app.h's.
+ * simulator (sim_main.c). Home and block editing of the approved drawings (docs/gp150/ui_navigation.md); the state is gp_app.h's.
  */
 #pragma once
 

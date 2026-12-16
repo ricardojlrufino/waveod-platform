@@ -1,7 +1,7 @@
 /*
  * The GP-150's USB while waveod runs: one MIDI port, so that the computer can send the pedal to the update mode
  * (update_midi.c). The vendor and product ids are the original's in normal mode (84ef:0186) and the name starts with
- * "GP-150": fx-studio's updater finds the pedal by both. No audio interfaces.
+ * "GP-150": the updater (tools/gp150) finds the pedal by both. No audio interfaces.
  *
  * The controller and the MIDI class are waveod's (qme200/usb_dcd.c, usb/usb_midi.c); here are the descriptors and the
  * standard requests. The USB interrupt runs below the audio one.

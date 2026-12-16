@@ -1,9 +1,10 @@
 /*
- * platform/flash.h on the GP-150, for the preset store only: reads through the XIP map (non-cacheable, system.c),
- * erase and program by FlexSPI IP commands (qme200/flexspi.c, code in the ITCM), and nothing outside the store's
- * area. fx.c has set the controller to the chip's 16 MB before this is used.
+ * platform/flash.h on the GP-150, for the preset store and the VFX slots only: reads through the XIP map (non-cacheable, system.c),
+ * erase and program by FlexSPI IP commands (qme200/flexspi.c, code in the ITCM), and nothing outside those
+ * areas. fx.c has set the controller to the chip's 16 MB before this is used.
  */
 #include "board/gp150/rt1062/board.h"
+#include "board/gp150/vfx.h"
 #include "platform/flash.h"
 #include "platform/safety.h"
 #include "ui/gp150/gp_presets.h"
@@ -12,7 +13,8 @@
 
 static int inside(uint32_t offset, uint32_t len)
 {
-    return offset >= GP_STORE_AT && offset <= GP_STORE_AT + GP_STORE_SIZE && len <= GP_STORE_AT + GP_STORE_SIZE - offset;
+    _Static_assert(VFX_AT == GP_STORE_AT + GP_STORE_SIZE, "one area");
+    return offset >= GP_STORE_AT && offset <= VFX_END && len <= VFX_END - offset;
 }
 
 const uint8_t *flash_ptr(uint32_t offset, uint32_t len)

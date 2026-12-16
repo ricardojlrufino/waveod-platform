@@ -15,7 +15,7 @@ int audio_outputs_poll(void);               /* every 10 ms; 1 = the analog outpu
 void audio_set_volume(uint32_t v);          /* 0..255, the VOL knob; reached in small steps */
 void audio_peaks(float *in, float *out);    /* since the last call, 1.0 = full scale of the converters */
 
-/* keys.c: bit set = pressed; bits as in the original app (fx-studio docs/controles.md) */
+/* keys.c: bit set = pressed; bits as in the original app (docs/gp150/port_notes.md) */
 #define KEY_BT   (1u << 1)
 #define KEY_GLOBAL (1u << 2)
 #define KEY_SAVE (1u << 3)
@@ -39,6 +39,8 @@ void bt_init(void);
 void bt_want(int on);
 void bt_poll(void);                 /* from the main loop */
 enum bt_state bt_state(void);
+void bt_suite_poll(struct bt_link *link);  /* bt_suite.c: from bt_poll */
+int bt_cc(int *cc, int *value);     /* the next control change received over BLE; 0 = none */
 
 /* controls.c: the VOL knob and the encoders */
 #define ENCODERS 4
@@ -60,6 +62,9 @@ uint32_t display_draw(int whole);   /* what changed, or all of it; microseconds 
 /* fx.c: the factory effects in series; names, parameters and order are gp_fx_* (ui/gp150/gp_model.h) */
 #define FX_COUNT  4
 #define FX_FRAMES 64
-void fx_setup(void);                /* the models found and loaded, FPU mode set: before the audio starts */
+/* the models found, with the installed ones or without, FPU mode set: before the audio starts */
+void fx_setup(int installed);
 void fx_process(float *io, float *aux);
+/* the entry of a model of a menu, 0 past the last; how many there are, whether this one is the user's */
+const uint8_t *fx_entry(int menu, int index, int *count, int *installed);
 uint32_t fx_load_percent(void);     /* worst block since the last call */

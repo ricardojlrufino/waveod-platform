@@ -1,5 +1,6 @@
 /* See gp_app.h. */
 #include "ui/gp150/gp_app.h"
+#include "ui/i18n.h"
 
 #define FAST_MS 60                      /* detents closer than this on a range of more than 200 steps */
 #define FAST_STEPS 20
@@ -17,6 +18,8 @@ static struct {
     int from;                           /* the place the picked block came from */
     int tuner_from, tuner_focus;        /* what the tuner goes back to */
     int was_model, pending;             /* models screen: what BACK brings back; a load waits */
+    int at_place, replaced, sel_before; /* adding a block: its place, what was there (-1: nothing) and its menu */
+    int menu_before;
     float was_value[GP_PARAMS_MAX];
     uint32_t cursor_at;
     int kept, seen;                     /* the preset in the settings, and the one last found in use */
@@ -28,6 +31,8 @@ static struct {
 } s;
 
 static void recall(int n);
+static void add(int place);
+static void step_block(int dir);
 static void open_screen(int screen, int focus);
 static void close_screen(void);
 static void save(void);
@@ -78,6 +83,20 @@ int gp_app_place(int block)
         if (block_at(gp_state.chain, i) == block)
             return i;
     return -1;
+}
+
+int gp_app_ordinal(int block)
+{
+    int menu = gp_fx_menu(block), n = 0, at = 0;
+    for (int i = 0; i < GP_PLACES; i++) {
+        int b = gp_state.chain[i];
+        if (b >= 0 && gp_fx_menu(b) == menu) {
+            n++;
+            if (b == block)
+                at = n;
+        }
+    }
+    return n > 1 ? at : 0;
 }
 
 int gp_app_cost(void)
@@ -177,7 +196,7 @@ static int items(void)
     case GP_HOME:     return HOME_ITEMS;
     case GP_MENU:     return MENU_ITEMS;
     case GP_FULL:     return FULL_ROW + gp_app_rows();
-    case GP_CONTROLS: return gp_app_blocks();
+    case GP_CONTROLS: return gp_app_blocks() ? gp_app_blocks() : 1;
     case GP_SAVE:     return SAVE_ITEMS;
     case GP_GLOBAL:   return GLOBAL_ITEMS;
     case GP_EDIT:     return EDIT_ITEMS;
@@ -266,8 +285,99 @@ static void remember(void)
 
 static void go_models(void)
 {
+    if (!gp_fx_models(gp_state.sel))
+        return;
     remember();
     gp_state.screen = GP_MODELS;
+}
+
+/* the block being added into its place as one of `menu`, on if the DSP has room; 0 = no memory, or no models */
+static int place_new(int menu)
+{
+    int b = gp_state.sel;
+    gp_fx_mute(1);
+    gp_state.chain[s.at_place] = -1;
+    send_order();                       /* out of the audio while it is loaded */
+    gp_state.on[b] = 0;
+    gp_fx_enable(b, 0);
+    int ok = !gp_fx_assign(b, menu) && gp_fx_models(b);
+    if (ok) {
+        gp_state.chain[s.at_place] = b;
+        gp_state.on[b] = gp_app_cost() + gp_fx_cost(b) <= 100;
+        gp_fx_enable(b, gp_state.on[b]);
+        send_order();
+    }
+    gp_fx_mute(0);
+    return ok;
+}
+
+/* the first menu that can be placed, from `menu` on in the direction of `step`, `tries` of them at most */
+static int place_from(int menu, int step, int tries)
+{
+    for (; tries-- > 0 && menu >= 0 && menu < GP_MENUS; menu += step)
+        if (place_new(menu))
+            return 1;
+    return 0;
+}
+
+static void cancel_new(void)
+{
+    int b = gp_state.sel;
+    gp_fx_mute(1);
+    gp_state.chain[s.at_place] = -1;
+    send_order();
+    gp_state.on[b] = 0;
+    gp_fx_enable(b, 0);
+    gp_fx_assign(b, -1);
+    if (s.replaced >= 0 && !gp_fx_assign(b, s.menu_before))
+        gp_state.chain[s.at_place] = b;
+    send_order();
+    gp_fx_mute(0);
+    gp_state.adding = 0;
+    gp_state.sel = s.sel_before;
+}
+
+/* an empty place clicked (or a block that takes no part): a new block of any menu there, starting from the menu of
+   the block selected, so that it is at hand to repeat */
+static void add(int place)
+{
+    int b = gp_state.chain[place];
+    s.replaced = b;
+    s.menu_before = b >= 0 ? gp_fx_menu(b) : -1;
+    for (int c = 0; b < 0 && c < GP_BLOCKS; c++) {
+        int in = 0;
+        for (int i = 0; i < GP_PLACES; i++)
+            in |= gp_state.chain[i] == c;
+        if (!in)
+            b = c;
+    }
+    if (b < 0)
+        return;
+    int menu = gp_fx_menu(gp_state.sel);
+    menu = menu < 0 ? GP_MENU_DST : menu;
+    s.at_place = place;
+    s.sel_before = gp_state.sel;
+    gp_state.sel = b;
+    for (int f = 0; f < 2; f++)
+        gp_state.stomp_blocks[f] &= ~(1 << b);
+    if (!place_from(menu, 1, GP_MENUS) && !place_from(0, 1, GP_MENUS)) {
+        cancel_new();
+        gp_state.full = GP_NO_MEMORY;
+        return;
+    }
+    gp_state.adding = 1;
+    remember();
+    gp_state.screen = GP_MODELS;
+}
+
+/* E1 while adding: the menu of the new block */
+static void next_menu(int steps)
+{
+    int menu = gp_fx_menu(gp_state.sel), step = steps > 0 ? 1 : -1;
+    s.pending = 0;
+    if (!place_from(menu + step, step, GP_MENUS))
+        place_new(menu);                /* none that way: the one it was */
+    remember();
 }
 
 /* E1: the choice made so far stays, and the list is that of another block of the chain */
@@ -289,7 +399,20 @@ static void next_block(int steps)
 /* back to the edit screen; keep: the highlighted model stays, else the former one returns as it was */
 static void leave_models(int keep)
 {
-    if (keep) {
+    if (gp_state.adding && !keep) {
+        s.pending = 0;
+        cancel_new();
+        gp_state.screen = GP_EDIT;
+        gp_state.focus = EDIT_PLACE + s.at_place;
+        gp_state.row = 0;
+        return;
+    }
+    if (gp_state.adding) {
+        load_cursor();
+        gp_state.adding = 0;
+        gp_state.changed = 1;
+        gp_presets_placed(gp_state.sel, 1);
+    } else if (keep) {
         load_cursor();
         if (gp_fx_model(gp_state.sel) != s.was_model) {
             gp_state.changed = 1;
@@ -366,6 +489,9 @@ static void back(void)
     } else if (gp_state.moving) {
         gp_state.moving = 0;
         gp_state.focus = EDIT_PLACE + s.from;
+    } else if (gp_state.screen == GP_EDIT && gp_state.focus >= EDIT_ON && gp_state.focus <= EDIT_NEXT &&
+               gp_app_place(gp_state.sel) >= 0) {
+        gp_state.focus = EDIT_PLACE + gp_app_place(gp_state.sel);      /* from its controls up to the block */
     } else {
         go_home();
     }
@@ -398,35 +524,18 @@ static void delete_picked(void)
     int32_t view[GP_PLACES];
     gp_app_view(view);
     view[gp_state.at] = -1;
-    gp_presets_placed(gp_state.chain[s.from], 0);
+    int b = gp_state.chain[s.from];
+    gp_presets_placed(b, 0);
     gp_state.moving = 0;
     gp_state.focus = EDIT_PLACE + gp_state.at;
     for (int i = 0; i < GP_PLACES; i++)
         gp_state.chain[i] = view[i];
-    chain_changed();
-}
-
-/* an empty place clicked: the first block missing from the chain comes back, one with models before the others */
-static void add(int place)
-{
-    for (int usable = 1; usable >= 0; usable--)
-        for (int c = 0; c < GP_BLOCKS; c++) {
-            int present = 0;
-            for (int i = 0; i < GP_PLACES; i++)
-                present |= gp_state.chain[i] == c;
-            if (present || (gp_fx_models(c) != 0) != usable)
-                continue;
-            if (usable && gp_state.on[c] && gp_app_cost() + gp_fx_cost(c) > 100) {     /* back, but off */
-                gp_state.on[c] = 0;
-                gp_fx_enable(c, 0);
-            }
-            gp_state.chain[place] = c;
-            gp_presets_placed(c, 1);
-            chain_changed();
-            if (usable)
-                select(c);
-            return;
-        }
+    chain_changed();                    /* out of the audio before its memory goes */
+    gp_state.on[b] = 0;
+    gp_fx_enable(b, 0);
+    for (int f = 0; f < 2; f++)
+        gp_state.stomp_blocks[f] &= ~(1 << b);
+    gp_fx_assign(b, -1);
 }
 
 /* preset / stomp, kept as the original keeps it */
@@ -557,7 +666,7 @@ static void click(void)
         if (b >= 0) {
             select(b);
             gp_state.focus = EDIT_MODEL;    /* on to the block's controls */
-        } else if (gp_state.chain[f - EDIT_PLACE] < 0) {
+        } else {
             add(f - EDIT_PLACE);
         }
     } else if (f == EDIT_ON) {
@@ -651,10 +760,208 @@ void gp_app_init(void)
     gp_state = (struct gp_state){ .screen = GP_HOME, .brightness = 100, .a4 = 440 };
     gp_presets_init();
     gp_presets_settings_load();
+    i18n_set((int)gp_state.language);
     gp_app_outputs();
     s.kept = s.seen = gp_state.preset;
     recall(gp_state.preset);
     gp_state.focus = s.home_focus = HOME_PRESET;
+}
+
+/* ---- what the original's editor asks for ----------------------------------------------------------------- */
+
+static int first_of(int menu)
+{
+    for (int i = 0; i < GP_PLACES; i++) {
+        int b = block_at(gp_state.chain, i);
+        if (b >= 0 && gp_fx_menu(b) == menu)
+            return b;
+    }
+    return -1;
+}
+
+/* out of what would not stand the chain or a model changing under it */
+static void settle(void)
+{
+    s.active = 1;
+    gp_state.full = 0;
+    gp_state.moving = 0;
+    if (gp_state.screen == GP_MODELS) {
+        if (gp_state.adding)
+            cancel_new();
+        s.pending = 0;
+    }
+    if (gp_state.screen == GP_MODELS || gp_state.screen == GP_FULL || gp_state.screen == GP_CONTROLS)
+        gp_state.screen = GP_EDIT;
+}
+
+static void settled(void)
+{
+    if (gp_app_place(gp_state.sel) < 0)
+        gp_state.sel = first_block();
+    gp_state.row = 0;
+    if (gp_state.screen == GP_EDIT)
+        gp_state.focus = EDIT_PLACE + gp_app_place(gp_state.sel);
+}
+
+void gp_app_remote_preset(int n)
+{
+    if (n < 0 || n >= GP_PRESETS || n == gp_state.preset)
+        return;
+    settle();
+    recall(n);
+    settled();
+}
+
+void gp_app_remote_on(int menu, int on)
+{
+    int b = first_of(menu);
+    s.active = 1;
+    gp_state.full = 0;
+    if (b >= 0 && gp_state.on[b] != (on != 0))
+        toggle(b);
+}
+
+/* where a block of `menu` comes in: after the last one that goes before it in the original's chain */
+static int place_for(int menu)
+{
+    static const uint8_t rank[GP_MENUS] = { 1, 2, 3, 4, 5, 0, 6, 7, 8, 9, 10, 11 };
+    int from = 0, empty = -1;
+    for (int i = 0; i < GP_PLACES; i++) {
+        int b = gp_state.chain[i];
+        if (b >= 0 && gp_fx_menu(b) >= 0 && rank[gp_fx_menu(b)] < rank[menu])
+            from = i + 1;
+    }
+    for (int i = 0; i < GP_PLACES; i++)
+        if (gp_state.chain[i] < 0 && (empty < 0 || (empty < from && i >= from)))
+            empty = i;
+    return empty;
+}
+
+/* -1 = no place or no memory for it */
+static int remote_add(int menu)
+{
+    int at = place_for(menu), used = 0, b = 0;
+    for (int i = 0; i < GP_PLACES; i++)
+        if (gp_state.chain[i] >= 0)
+            used |= 1 << gp_state.chain[i];
+    while (b < GP_BLOCKS && used >> b & 1)
+        b++;
+    if (at < 0 || b == GP_BLOCKS)
+        return -1;
+    gp_state.on[b] = 0;
+    gp_fx_enable(b, 0);
+    if (gp_fx_assign(b, menu) || !gp_fx_models(b)) {
+        gp_fx_assign(b, -1);
+        return -1;
+    }
+    for (int f = 0; f < 2; f++)
+        gp_state.stomp_blocks[f] &= ~(1 << b);
+    gp_state.chain[at] = b;
+    return b;
+}
+
+static int model_by_id(int b, uint32_t id)
+{
+    int cab = gp_fx_menu(b) == GP_MENU_CAB;
+    for (int i = 0; i < gp_fx_models(b); i++)
+        if ((cab ? gp_fx_cab_id(i) : gp_fx_model_id(b, i)) == id)
+            return i;
+    return -1;
+}
+
+void gp_app_remote_model(int menu, uint32_t id)
+{
+    int b = first_of(menu), m = b < 0 ? -1 : model_by_id(b, id);
+    if (m < 0 && id == GP_NO_EFFECT && (b >= 0 || menu != GP_MENUS - 1)) {  /* VOL's only model has that id */
+        gp_app_remote_on(menu, 0);
+        return;
+    }
+    if (m < 0 && b >= 0)
+        return;                         /* not one of waveod's */
+    if (b >= 0 && m == gp_fx_model(b))
+        return;
+    settle();
+    gp_fx_mute(1);
+    int added = b < 0;
+    if (added)
+        b = remote_add(menu);
+    m = b < 0 ? -1 : model_by_id(b, id);
+    if (b >= 0 && m < 0) {              /* added in vain */
+        gp_state.chain[gp_app_place(b)] = -1;
+        gp_fx_assign(b, -1);
+    } else if (b >= 0) {
+        if (!gp_app_fits(b, m)) {       /* loaded all the same, but off */
+            gp_state.on[b] = 0;
+            gp_fx_enable(b, 0);
+            gp_state.full = 1;
+        }
+        gp_fx_load(b, m);
+        if (added && gp_app_cost() + gp_fx_cost(b) <= 100) {
+            gp_state.on[b] = 1;
+            gp_fx_enable(b, 1);
+        }
+        if (added)
+            gp_presets_placed(b, 1);
+        else
+            gp_presets_new_model(b);
+        gp_state.changed = 1;
+        send_order();
+    }
+    gp_fx_mute(0);
+    settled();
+}
+
+void gp_app_remote_knob(int menu, uint32_t id, int knob, float value)
+{
+    int b = first_of(menu);
+    float before[GP_KNOBS];
+    s.active = 1;
+    if (b < 0 || model_by_id(b, id) != gp_fx_model(b))
+        return;
+    gp_fx_knobs(b, before);
+    gp_state.changed |= gp_fx_set_knob(b, knob, value);
+    gp_presets_turned(b, before);
+}
+
+void gp_app_remote_order(const uint8_t menus[GP_MENUS])
+{
+    int32_t next[GP_PLACES], moved[GP_MENUS];
+    int n = 0, k = 0, same = 1;
+    unsigned seen = 0;
+    for (int i = 0; i < GP_MENUS; i++) {
+        if (menus[i] >= GP_MENUS || seen >> menus[i] & 1)
+            return;
+        seen |= 1u << menus[i];
+        int b = first_of(menus[i]);
+        if (b >= 0)
+            moved[n++] = b;
+    }
+    for (int i = 0; i < GP_PLACES; i++) {
+        int b = block_at(gp_state.chain, i);
+        next[i] = b >= 0 && b == first_of(gp_fx_menu(b)) ? moved[k++] : gp_state.chain[i];
+        same &= next[i] == gp_state.chain[i];
+    }
+    if (same)
+        return;
+    settle();
+    for (int i = 0; i < GP_PLACES; i++)
+        gp_state.chain[i] = next[i];
+    chain_changed();
+    settled();
+}
+
+int gp_app_remote_save(int n, const char *name)
+{
+    if (n < 0 || n >= GP_PRESETS)
+        return -1;
+    settle();
+    int failed = gp_presets_save(n, name);
+    if (!failed) {
+        gp_state.preset = n;
+        gp_state.changed = 0;
+    }
+    settled();
+    return failed;
 }
 
 /* ---- the list, the save screen and the name -------------------------------------------------------------- */
@@ -671,7 +978,7 @@ const char *gp_app_key(int i)
     if (i < 0 || i >= KEY_COUNT)
         return 0;
     if (i >= KEY_DEL)
-        return i == KEY_DEL ? "APAGAR" : "OK";
+        return i == KEY_DEL ? T(MSG_GP150_DELETE) : T(MSG_SYS_ALERT_OK);
     one[0] = keys_text[i];
     return one;
 }
@@ -794,6 +1101,7 @@ static void global_click(void)
         } else {
             gp_state.confirm = 0;
             gp_presets_factory(gp_state.wipe);
+            i18n_set((int)gp_state.language);
             gp_app_outputs();
             if (gp_state.wipe)
                 recall(gp_state.preset);        /* the factory's in its place */
@@ -836,6 +1144,9 @@ static void global_turn(int encoder, int steps)
             while (i < 4 && minutes[i] < gp_state.screen_off)
                 i++;
             gp_state.screen_off = minutes[clamp(i + steps, 0, 4)];
+        } else if (encoder == 3) {
+            gp_state.language = steps > 0 ? LANG_PT_BR : LANG_EN;       /* the two this screen has texts for */
+            i18n_set((int)gp_state.language);
         }
         break;
     case GLOBAL_FEET:
@@ -940,7 +1251,10 @@ void gp_app_turn(int encoder, int steps, uint32_t now_ms)
     }
     if (gp_state.screen == GP_MODELS) {
         if (encoder == 1) {
-            next_block(steps);
+            if (gp_state.adding)
+                next_menu(steps);
+            else
+                next_block(steps);
             return;
         }
         if (encoder == 2) {
@@ -1099,6 +1413,18 @@ static void stomp_press(int foot)
             toggle(b);
 }
 
+void gp_app_cc(int cc, int value)
+{
+    int k = cc - 43;
+    if (k < 0 || k >= gp_app_blocks())
+        return;
+    int b = gp_app_block(k);
+    s.active = 1;
+    gp_state.full = 0;
+    if (gp_state.on[b] != (value >= 64))
+        toggle(b);
+}
+
 static int typing(void)
 {
     return gp_state.screen == GP_LIST || gp_state.screen == GP_SAVE || gp_state.screen == GP_NAME;
@@ -1122,9 +1448,26 @@ void gp_app_foot_a(void)
         assign(0);
     } else if (gp_state.moving) {
         delete_picked();
-    } else if (gp_state.screen == GP_EDIT || gp_state.screen == GP_MODELS || gp_state.screen == GP_FULL) {
+    } else if (gp_state.screen == GP_EDIT) {
+        step_block(-1);                     /* the chain: A the previous block, B the next (E0 on ON switches it) */
+    } else if (gp_state.screen == GP_MODELS || gp_state.screen == GP_FULL) {
         toggle(gp_app_shown());             /* on the models screen: the block being chosen */
     }
+}
+
+/* the block shown goes to the next (dir 1) or previous one of the chain */
+static void step_block(int dir)
+{
+    int under = gp_state.screen == GP_EDIT && focus_block() >= 0;
+    int n = gp_app_blocks();
+    if (!n)
+        return;
+    int k = (rank(gp_app_shown()) + dir + n) % n;
+    select(gp_app_block(k));
+    if (under)                          /* the highlight was on a block: it follows */
+        gp_state.focus = EDIT_PLACE + gp_app_place(gp_state.sel);
+    if (gp_state.screen == GP_FULL && gp_state.focus >= FULL_ROW)
+        gp_state.focus = FULL_ROW;
 }
 
 void gp_app_foot_b(void)
@@ -1149,13 +1492,7 @@ void gp_app_foot_b(void)
     }
     if (gp_state.moving || (gp_state.screen != GP_EDIT && gp_state.screen != GP_FULL))
         return;
-    int under = gp_state.screen == GP_EDIT && focus_block() >= 0;
-    int k = (rank(gp_app_shown()) + 1) % gp_app_blocks();
-    select(gp_app_block(k));
-    if (under)                          /* the highlight was on a block: it follows */
-        gp_state.focus = EDIT_PLACE + gp_app_place(gp_state.sel);
-    if (gp_state.screen == GP_FULL && gp_state.focus >= FULL_ROW)
-        gp_state.focus = FULL_ROW;
+    step_block(1);
 }
 
 int gp_app_foot_hold_ms(int foot)
@@ -1225,7 +1562,9 @@ int gp_app_led(int foot)
         return -1;
     if (gp_state.screen != GP_EDIT && gp_state.screen != GP_MODELS && gp_state.screen != GP_FULL)
         return 0;
-    return gp_state.moving ? gp_app_can_delete() : gp_state.on[gp_app_shown()];
+    if (gp_state.screen == GP_EDIT)
+        return gp_state.moving ? gp_app_can_delete() : 0;   /* A goes to the previous block: lit only to delete */
+    return gp_state.on[gp_app_shown()];
 }
 
 static void open_menu(void)

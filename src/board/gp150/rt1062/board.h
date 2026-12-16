@@ -13,6 +13,7 @@ void system_early_init(void);
 void system_memory_init(void);
 uint32_t system_measure_core_hz(void);
 void system_reset_to_bootloader(void);
+void system_restart(void);              /* into this firmware again */
 
 /* clock.c: core at 600 MHz like the original (FUN_0001BCA4); returns 1 when it had to change the clocks */
 int clock_init(void);

@@ -6,6 +6,7 @@
  *     but B held 1 s there is stomp mode on / off (ui/gp150/gp_app.h);
  *   BT: the Bluetooth radio on / off (bt.c);
  *   GLOBAL: its screen, again to leave;
+ *   BACK held while it is turned on: without the installed effects (vfx.h);
  *   A + B pressed and released within 1 s: the tuner;
  *   footswitch B LED: lit while any key is down; otherwise the codec writes never acknowledged:
  *     off = none, solid = only DAC writes, N short flashes and a pause = N ADC writes (8 at most);
@@ -18,13 +19,18 @@
 #include "model/tuner.h"
 #include "platform/safety.h"
 #include "platform/time.h"
+#include "board/gp150/suite.h"
 #include "ui/gp150/gp_app.h"
+#include "ui/gp150/gp_presets.h"
 #include "ui/gp150/gp_ui.h"
 
 void pins_init(void);
 
 #define POLL_MS 10
 #define METER_MS 50
+#define RESTART_MS 300                  /* for the answer to leave, over Bluetooth too */
+
+extern uint32_t __sdram_bss_start[], __sdram_bss_end[];
 
 static int redraw_whole;
 
@@ -47,7 +53,7 @@ static void hex(char *at, uint32_t v)
 /* what ended the previous run, when it was a crash: cause (platform/safety.h), code address, fault status */
 static const char *crash_text(void)
 {
-    static char line[] = "FALHA 0  PC 00000000  ST 00000000";
+    static char line[] = "FAULT 0  PC 00000000  ST 00000000";
     struct crash_info c;
     if (!safety_last_crash(&c))
         return 0;
@@ -108,6 +114,8 @@ int main(void)
     R32(DMA0_ERQ) = 0;
     safety_boot();
     system_memory_init();
+    for (uint32_t *p = __sdram_bss_start; p < __sdram_bss_end; p++)
+        *p = 0;
     uint32_t hz = system_measure_core_hz();
     if (clock_init())
         hz = system_measure_core_hz();
@@ -117,7 +125,8 @@ int main(void)
 
     pins_init();
     safety_arm();
-    fx_setup();
+    /* a way out of an effect that stops the pedal as it starts: on with BACK held, none of those is there */
+    fx_setup(!(keys_read() & keys_read() & KEY_BACK));
     flexspi_init();                         /* for the preset store (flash.c) */
     controls_init();
     uint32_t vol = controls_volume();
@@ -142,7 +151,7 @@ int main(void)
     safety_feed();
     usb_start();
 
-    uint32_t combo = 0, seen = 0, quiet = 0, last = 0, stable = 0, held = 0, both = 0, bt_key = 0, global_key = 0, status_at = 0, meters_at = 0, pressed_for = 0, pair = 0;
+    uint32_t combo = 0, seen = 0, quiet = 0, last = 0, stable = 0, held = 0, both = 0, bt_key = 0, global_key = 0, status_at = 0, meters_at = 0, leaving = 0, pressed_for = 0, pair = 0;
     for (;;) {
         time_delay_ms(POLL_MS);
         safety_feed();
@@ -156,6 +165,8 @@ int main(void)
         }
 
         bt_poll();
+        for (int cc, value; bt_cc(&cc, &value);)
+            gp_app_cc(cc, value);
 
         int asked = midi_poll();
         if (asked & MIDI_PRESETS)           /* a preset came from the computer */
@@ -163,6 +174,14 @@ int main(void)
         if (asked & MIDI_UPDATE) {          /* the computer is about to write a new firmware */
             time_delay_ms(50);              /* for the ACK to leave */
             update_mode();
+        }
+
+        leaving += suite_restart() ? POLL_MS : 0;
+        if (leaving >= RESTART_MS) {        /* to list the effects the computer wrote */
+            gp_presets_settings_save();
+            usb_stop();
+            audio_stop();
+            system_restart();
         }
 
         uint32_t v = controls_volume();

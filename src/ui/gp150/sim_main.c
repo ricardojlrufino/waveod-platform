@@ -21,6 +21,7 @@
 #include "host/host.h"
 #include "lvgl.h"
 #include "ui/gp150/gp_app.h"
+#include "ui/i18n.h"
 #include "ui/gp150/gp_ui.h"
 #include "platform/flash.h"
 
@@ -87,22 +88,45 @@ static const struct fake fakes[GP_BLOCKS][6] = {
 static const struct gp_param defaults[PARAMS] = {
     { "Gain", 0, 100, 1, 40, 0 }, { "Tone", 0, 100, 1, 70, 0 }, { "Volume", 0, 100, 1, 50, 0 }, { "Trail", 0, 1, 1, 0, 0 },
 };
-static int chosen[GP_BLOCKS] = { [2] = 0 };
+static int chosen[GP_BLOCKS];
+static int menu_of[GP_BLOCKS] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
 static struct gp_param params[GP_BLOCKS][PARAMS];
+
+int gp_fx_menu(int b) { return menu_of[b]; }
+
+int gp_fx_assign(int b, int menu)
+{
+    if (menu != menu_of[b]) {
+        menu_of[b] = menu;
+        chosen[b] = 0;
+        memcpy(params[b], defaults, sizeof defaults);
+    }
+    return 0;
+}
 
 int gp_fx_models(int b)
 {
     int n = 0;
-    while (n < 6 && fakes[b][n].name)
+    while (menu_of[b] >= 0 && n < 6 && fakes[menu_of[b]][n].name)
         n++;
     return n;
 }
 
-const char *gp_fx_model_name(int b, int i) { return fakes[b][i].name; }
-const char *gp_fx_model_type(int b, int i) { return fakes[b][i].type; }
-int gp_fx_model_cost(int b, int i) { return fakes[b][i].cost; }
+const char *gp_fx_model_name(int b, int i) { return fakes[menu_of[b]][i].name; }
+const char *gp_fx_model_type(int b, int i) { return fakes[menu_of[b]][i].type; }
+int gp_fx_model_cost(int b, int i) { return fakes[menu_of[b]][i].cost; }
 int gp_fx_model(int b) { return chosen[b]; }
 uint32_t gp_fx_model_id(int b, int i) { return (uint32_t)(b << 8 | i); }
+
+uint32_t gp_fx_cab_id(int i) { return (uint32_t)i; }
+
+int gp_fx_set_knob(int b, int knob, float value)
+{
+    int changed = knob < PARAMS && params[b][knob].value != value;
+    if (changed)
+        params[b][knob].value = value;
+    return changed;
+}
 
 void gp_fx_knobs(int b, float out[GP_KNOBS])
 {
@@ -117,9 +141,9 @@ void gp_fx_set_knobs(int b, const float in[GP_KNOBS])
 }
 
 void gp_fx_load(int b, int i) { chosen[b] = i; memcpy(params[b], defaults, sizeof defaults); }
-const char *gp_fx_name(int b) { return gp_fx_models(b) ? fakes[b][chosen[b]].name : "Sem modelo"; }
-int gp_fx_cost(int b) { return gp_fx_models(b) ? fakes[b][chosen[b]].cost : 0; }
-int gp_fx_params(int b) { return gp_fx_models(b) ? (b == 11 ? 1 : PARAMS) : 0; }
+const char *gp_fx_name(int b) { return gp_fx_models(b) ? fakes[menu_of[b]][chosen[b]].name : T(MSG_GP150_NO_MODEL); }
+int gp_fx_cost(int b) { return gp_fx_models(b) ? fakes[menu_of[b]][chosen[b]].cost : 0; }
+int gp_fx_params(int b) { return gp_fx_models(b) ? (menu_of[b] == 11 ? 1 : PARAMS) : 0; }
 void gp_fx_param(int b, int k, struct gp_param *out) { *out = params[b][k]; }
 void gp_fx_enable(int b, int on) { (void)b; (void)on; }
 void gp_fx_order(const uint8_t *blocks, int n) { (void)blocks; (void)n; }
@@ -250,6 +274,7 @@ int main(int argc, char **argv)
         } else if (!strcmp(line, "reboot")) {
             budget = -1;
             memset(chosen, 0, sizeof chosen);
+            memset(menu_of, 0xff, sizeof menu_of);
             for (int i = 0; i < GP_BLOCKS; i++)
                 memcpy(params[i], defaults, sizeof defaults);
             gp_app_init();

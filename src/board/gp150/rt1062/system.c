@@ -130,7 +130,7 @@ void cpu_dcache_flush(void)
 }
 
 /* FUN_00030020: caches off (the data written back first), the bootloader's request word, a system reset */
-void system_reset_to_bootloader(void)
+__attribute__((noreturn)) static void reset(int update)
 {
     __asm volatile("cpsid i" ::: "memory");
     dsb();
@@ -142,12 +142,16 @@ void system_reset_to_bootloader(void)
     R32(SCB_ICIALLU) = 0;
     dsb();
     isb();
-    R32(BOOT_REQUEST) = BOOT_REQUEST_UPDATE;
+    R32(BOOT_REQUEST) = update ? BOOT_REQUEST_UPDATE : 0;      /* startup.c left the request there */
     dsb();
     R32(SCB_AIRCR) = 0x05fa0004u | (R32(SCB_AIRCR) & 0x700u);
     dsb();
     for (;;) {}
 }
+
+void system_reset_to_bootloader(void) { reset(1); }
+
+void system_restart(void) { reset(0); }
 
 /*
  * Core clock from the cycle counter against GPT1 running on the 24 MHz crystal (measured before and after

@@ -1,17 +1,18 @@
 /*
  * Minimal GP-150 firmware: code and constants in the ITCM, stack in the DTCM, audio DMA buffers in the first
- * 16 KB of the OCRAM (non-cacheable, qme200/system.c). The windows of the effect modules (fx.c) stay free.
+ * 16 KB of the OCRAM (non-cacheable, qme200/system.c). The memory of the effect modules (fx.c) stays free.
  * LVGL and the screen (code, fonts, icons) run from the SDRAM: the bootloader copies the second image there, as it
  * does with the original's 5 MB one. That code is reachable only after system_memory_init.
  */
 MEMORY
 {
-  ITCM      (rwx) : ORIGIN = 0x00000000, LENGTH = 0x0003e000     /* effect code windows from 0x3e200 */
+  ITCM      (rwx) : ORIGIN = 0x00000000, LENGTH = 0x00020000     /* the effect blocks' code from there (fx.c) */
   OCRAM_DMA (rw)  : ORIGIN = 0x20200000, LENGTH = 0x00004000
   OCRAM     (rw)  : ORIGIN = 0x20258000, LENGTH = 0x00020000     /* after the effect windows */
   USB_RAM   (rw)  : ORIGIN = 0x20278000, LENGTH = 0x00008000     /* non-cacheable (system.c, region 9) */
   SDRAM     (rwx) : ORIGIN = 0x80000000, LENGTH = 0x00200000
-  SDRAM_BSS (rw)  : ORIGIN = 0x80400000, LENGTH = 0x00100000     /* the effect windows start at 0x81600000 */
+  SDRAM_VFX (rw)  : ORIGIN = 0x80200000, LENGTH = 0x00200000     /* the user's effects (vfx.c) */
+  SDRAM_BSS (rw)  : ORIGIN = 0x80400000, LENGTH = 0x00100000     /* the effect blocks' memory from 0x80500000 (fx.c) */
 }
 
 ENTRY(reset_handler)
@@ -40,7 +41,15 @@ SECTIONS
     . = ALIGN(4);
   } > ITCM
 
-  .sdram_bss (NOLOAD) : { *(.sdram_bss) } > SDRAM_BSS
+  .vfx_bss (NOLOAD) : { *(.vfx_bss) } > SDRAM_VFX
+
+  .sdram_bss (NOLOAD) :
+  {
+    __sdram_bss_start = .;
+    *(.sdram_bss)
+    . = ALIGN(4);
+    __sdram_bss_end = .;
+  } > SDRAM_BSS
 
   .dma_buffers (NOLOAD) : { *(.dma_buffers) } > OCRAM_DMA
 

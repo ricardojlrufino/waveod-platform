@@ -1,7 +1,7 @@
 /*******************************************************************************
  * Size: 15 px
  * Bpp: 4
- * Opts: --font /media/ricardo/Work/Testes/Matribox1_WebController/Fw_RevEng/Matribox/waveod/assets/fonts/src/BarlowSemiCondensed-SemiBold.ttf -r 0x20-0x7E,0xA0-0xFF,0x2013,0x2212 --size 15 --bpp 4 --format lvgl --no-compress --lv-include lvgl.h --lv-font-name gp_text_15 -o /media/ricardo/Work/Testes/Matribox1_WebController/Fw_RevEng/Matribox/waveod/src/ui/gp150/fonts/gp_text_15.c
+ * Opts: --font assets/fonts/src/BarlowSemiCondensed-SemiBold.ttf -r 0x20-0x7E,0xA0-0xFF,0x2013,0x2212 --size 15 --bpp 4 --format lvgl --no-compress --lv-include lvgl.h --lv-font-name gp_text_15 -o src/ui/gp150/fonts/gp_text_15.c
  ******************************************************************************/
 
 #ifdef LV_LVGL_H_INCLUDE_SIMPLE

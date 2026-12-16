@@ -1,9 +1,11 @@
 /* See gp_ui.h. Coordinates, colours and sizes are those of the approved drawings. */
 #include "ui/gp150/gp_ui.h"
 #include "ui/gp150/gp_app.h"
+#include "ui/i18n.h"
 #include "ui/images/icons.h"
 #include "ui/theme.h"
 #include "waveod_version.h"
+#include <string.h>
 
 /* The GP-150's own palette: the colours of its approved drawings. waveod's (ui/theme.h) are roles of the theme
    chosen since v0.3, which this screen does not have. */
@@ -60,10 +62,10 @@ LV_FONT_DECLARE(gp_title_27)
 LV_FONT_DECLARE(gp_hero_58)
 
 /* the blocks, in the order of gp_model.h */
-static const struct { const char *tab, *name; uint32_t color; uint8_t icon; } cat[GP_BLOCKS] = {
+static const struct { const char *tab, *name; uint32_t color; uint8_t icon; } cat[GP_MENUS] = {
     { "PRE", "Pre", 0x17D0D8, ICON_DYN }, { "WAH", "Wah", 0xFE93A4, ICON_WAH }, { "DRV", "Drive", 0xFF958D, ICON_DRV },
     { "NS", "NS", 0xF4A25C, ICON_AMP }, { "AMP", "Amp", 0xF4A25C, ICON_AMP }, { "NR", "Gate", 0x17D0D8, ICON_DYN },
-    { "CAB", "Cab", 0xD1B64A, ICON_CAB }, { "EQ", "EQ", 0x80CD82, ICON_EQ }, { "MOD", "Modulação", 0xC4A4FE, ICON_MOD },
+    { "CAB", "Cab", 0xD1B64A, ICON_CAB }, { "EQ", "EQ", 0x80CD82, ICON_EQ }, { "MOD", "Modulation", 0xC4A4FE, ICON_MOD },
     { "DLY", "Delay", 0x73BDFF, ICON_DLY }, { "RVB", "Reverb", 0x36D2BA, ICON_RVB }, { "VOL", "Volume", 0xB5C159, ICON_VOL },
 };
 
@@ -140,6 +142,9 @@ static struct {
     /* on top */
     lv_obj_t *focus, *hold;
 } ui;
+
+static uint8_t built_lang;          /* the language the texts were set in */
+static lv_area_t focus_shown;       /* where the E0 frame is */
 
 /* ---- pieces ---------------------------------------------------------------------------------------------- */
 
@@ -261,6 +266,21 @@ static void show(lv_obj_t *o, int yes)
 
 /* ---- the chain ------------------------------------------------------------------------------------------- */
 
+#define TAG_LEN 8
+
+/* the block's tag, numbered where the chain has several of its menu: "DRV", "DRV 2" */
+static const char *tag_of(char tag[TAG_LEN], int block)
+{
+    int n = gp_app_ordinal(block);
+    if (n)
+        lv_snprintf(tag, TAG_LEN, "%s %d", cat[gp_fx_menu(block)].tab, n);
+    else
+        lv_snprintf(tag, TAG_LEN, "%s", cat[gp_fx_menu(block)].tab);
+    return tag;
+}
+
+static uint32_t color_of(int block) { return cat[gp_fx_menu(block)].color; }
+
 /* what each place holds, as shown; adding: empty places show a plus */
 static void chips_show(struct strip *t, int edit)
 {
@@ -269,13 +289,15 @@ static void chips_show(struct strip *t, int edit)
     for (int j = 0; j < GP_PLACES; j++) {
         int c = view[j], b = c >= 0 && gp_fx_models(c) ? c : -1, lit = b >= 0 && gp_state.on[b];
         lv_obj_t *o = t->chip[j].box, *im = t->chip[j].icon, *text = t->chip[j].text;
-        if (t->chip[j].cat != c) {
-            t->chip[j].cat = c;
-            lv_image_set_src(im, icons_20[c < 0 ? ICON_PLUS : cat[c].icon]);
-            lv_label_set_text(text, c < 0 ? "" : cat[c].tab);
+        int menu = c >= 0 ? gp_fx_menu(c) : -1;
+        if (t->chip[j].cat != menu) {
+            t->chip[j].cat = menu;
+            lv_image_set_src(im, icons_20[menu < 0 ? ICON_PLUS : cat[menu].icon]);
         }
+        char tag[TAG_LEN];
+        set_text(text, menu < 0 ? "" : tag_of(tag, c));
         show(im, c >= 0 || edit);
-        uint32_t color = c < 0 ? C_DIM : cat[c].color, border, fill, ink, word;
+        uint32_t color = menu < 0 ? C_DIM : cat[menu].color, border, fill, ink, word;
         if (edit) {                     /* filled = the selected block, a coloured frame = on */
             int sel = b >= 0 && b == gp_state.sel && !gp_state.moving;
             fill = !sel ? C_BG : lit ? color : C_BORDER_OFF;
@@ -479,6 +501,8 @@ static void edit_create(lv_obj_t *p)
 void gp_ui_create(void)
 {
     lv_obj_t *s = lv_screen_active();
+    built_lang = i18n_lang;
+    focus_shown = (lv_area_t){ 0, 0, 0, 0 };
     lv_obj_set_style_bg_color(s, rgb(C_BG), 0);
     lv_obj_set_style_bg_opa(s, LV_OPA_COVER, 0);
     lv_obj_remove_flag(s, LV_OBJ_FLAG_SCROLLABLE);
@@ -536,7 +560,7 @@ static void models_create(lv_obj_t *p)
         }
     rect(p, 0, 216, GP_UI_W, 1, C_LINE);
     for (int c = 0; c < 3; c++)
-        at(p, column[c].x + 5, 222, &gp_label_11, C_OFF, c == 0 ? "E1 · BLOCO" : c == 1 ? "E2 · TIPO" : "E3 · MODELO");
+        at(p, column[c].x + 5, 222, &gp_label_11, C_OFF, c == 0 ? T(MSG_GP150_E1_BLOCK) : c == 1 ? T(MSG_GP150_E2_TYPE) : T(MSG_GP150_E3_MODEL));
 }
 
 static void presets_create(lv_obj_t *p)
@@ -552,33 +576,33 @@ static void presets_create(lv_obj_t *p)
     rect(p, 0, 216, GP_UI_W, 1, C_LINE);
     at(p, 8, 222, &gp_label_11, C_OFF, "E1 · 10");
     at(p, 112, 222, &gp_label_11, C_OFF, "E2 · 50");
-    at(p, 228, 222, &gp_label_11, C_OFF, "E3 · PRESET");
+    at(p, 228, 222, &gp_label_11, C_OFF, T(MSG_GP150_E3_PRESET));
 }
 
 static void save_create(lv_obj_t *p)
 {
-    ui.save_title = at(p, 8, 8, &gp_label_11, C_LABEL, "SALVAR PRESET");
-    at(p, 8, 42, &gp_label_11, C_OFF, "DESTINO");
+    ui.save_title = at(p, 8, 8, &gp_label_11, C_LABEL, T(MSG_GP150_SAVE_PRESET));
+    at(p, 8, 42, &gp_label_11, C_OFF, T(MSG_GP150_DESTINATION));
     ui.dest = frame(p, 8, 58, 304, 40, C_BORDER_OFF, 4);
     ui.dest_no = at(ui.dest, 10, 4, &gp_value_25, C_ACC, "");
     ui.dest_name = at(ui.dest, 70, 10, &gp_text_15, C_LABEL, "");
-    at(p, 8, 112, &gp_label_11, C_OFF, "NOME");
+    at(p, 8, 112, &gp_label_11, C_OFF, T(MSG_GP150_NAME));
     ui.name_box = frame(p, 8, 128, 304, 40, C_BORDER_OFF, 4);
     ui.name_text = at(ui.name_box, 10, 4, &gp_value_25, C_TEXT, "");
     ui.ok = frame(p, 196, 180, 116, 30, C_ACC, 4);
     lv_obj_set_style_bg_color(ui.ok, rgb(C_ACC), 0);
     lv_obj_set_style_bg_opa(ui.ok, LV_OPA_COVER, 0);
-    in(ui.ok, &gp_bold_16, C_BG, "SALVAR");
+    in(ui.ok, &gp_bold_16, C_BG, T(MSG_GP150_SAVE));
     rect(p, 0, 216, GP_UI_W, 1, C_LINE);
-    at(p, 8, 222, &gp_label_11, C_OFF, "E1 · PRESET");
+    at(p, 8, 222, &gp_label_11, C_OFF, T(MSG_GP150_E1_PRESET));
     at(p, 112, 222, &gp_label_11, C_OFF, "E2 · 10");
-    at(p, 228, 222, &gp_label_11, C_OFF, "SAVE · SALVAR");
+    at(p, 228, 222, &gp_label_11, C_OFF, T(MSG_GP150_KEY_SAVE));
 }
 
 /* the keyboard: rows of GP_KEYS_PER_ROW characters, the two words at the end are wider */
 static void name_create(lv_obj_t *p)
 {
-    at(p, 8, 8, &gp_label_11, C_LABEL, "NOME DO PRESET");
+    at(p, 8, 8, &gp_label_11, C_LABEL, T(MSG_GP150_PRESET_NAME));
     ui.count = at_right(p, 312, 8, &gp_label_11, C_OFF, "");
     frame(p, 8, 40, 304, 40, C_BORDER_OFF, 4);
     ui.typed = at(p, 18, 44, &gp_value_25, C_TEXT, "");
@@ -597,9 +621,9 @@ static void name_create(lv_obj_t *p)
         col += span;
     }
     rect(p, 0, 216, GP_UI_W, 1, C_LINE);
-    at(p, 8, 222, &gp_label_11, C_OFF, "E1 · CURSOR");
-    at(p, 112, 222, &gp_label_11, C_OFF, "E2 · LINHA");
-    at(p, 228, 222, &gp_label_11, C_OFF, "SAVE · OK");
+    at(p, 8, 222, &gp_label_11, C_OFF, T(MSG_GP150_E1_CURSOR));
+    at(p, 112, 222, &gp_label_11, C_OFF, T(MSG_GP150_E2_ROW));
+    at(p, 228, 222, &gp_label_11, C_OFF, T(MSG_GP150_KEY_OK));
 }
 
 /* ---- showing the state ----------------------------------------------------------------------------------- */
@@ -694,25 +718,26 @@ static void home_show(void)
         if (gp_state.on[b] && used < (int)sizeof text - 1)
             used += lv_snprintf(text + used, sizeof text - (size_t)used, "%s%s", used ? " · " : "", gp_fx_name(b));
     }
-    set_text(ui.sub, used ? text : "Nenhum efeito ligado");
+    set_text(ui.sub, used ? text : T(MSG_GP150_NO_EFFECT));
     lv_snprintf(text, sizeof text, "%u ms", (unsigned)gp_status.redraw_ms);
     set_text(ui.bench, text);
-    set_text(ui.warning, gp_status.crash ? gp_status.crash : !gp_status.audio_running ? "ÁUDIO PARADO"
-             : !gp_status.outputs_released ? "SAÍDA MUDA" : gp_state.full ? "SEM DSP" : "");
+    set_text(ui.warning, gp_status.crash ? gp_status.crash : !gp_status.audio_running ? T(MSG_GP150_AUDIO_STOPPED)
+             : !gp_status.outputs_released ? T(MSG_GP150_OUTPUT_MUTED) : gp_state.full ? T(MSG_GP150_NO_DSP) : "");
     lv_obj_set_y(ui.warning, gp_state.stomp ? KNOBS_Y - 13 : 168);
     lv_image_set_src(ui.mode_icon, gp_state.stomp ? &icon_mode_stomp : &icon_mode_preset);
     show(ui.hero, !gp_state.stomp);
     show(ui.stomp, gp_state.stomp);
     if (gp_state.stomp)
         stomp_show();
+    char tag[TAG_LEN];
     for (int k = 0; k < 3; k++)
-        cell_show(&ui.knob[k], sel, k, cat[sel].tab, 1);
+        cell_show(&ui.knob[k], sel, k, gp_fx_menu(sel) < 0 ? "" : tag_of(tag, sel), 1);
 }
 
 static void on_show(lv_obj_t *button, lv_obj_t *text, int block)
 {
     int on = gp_state.on[block];
-    uint32_t color = cat[block].color;
+    uint32_t color = color_of(block);
     set_border(button, color);
     set_bg(button, color);
     set_opa(button, on ? LV_OPA_COVER : LV_OPA_TRANSP);
@@ -730,7 +755,7 @@ static int edit_place(void)
 
 static void edit_show(void)
 {
-    char text[48];
+    char text[96];              /* the hint: two lines */
     int place = edit_place(), block = gp_app_shown(), page = gp_app_row(), pages = gp_app_rows();
     int32_t view[GP_PLACES];
     gp_app_view(view);
@@ -751,15 +776,16 @@ static void edit_show(void)
     bt_show(ui.edit_bt);
     chips_show(&ui.edit_chain, 1);
 
-    set_bg(ui.divider, c >= 0 ? cat[c].color : C_LINE);
+    set_bg(ui.divider, c >= 0 ? color_of(c) : C_LINE);
     show(ui.on, values);
     if (values)
         on_show(ui.on, ui.on_text, block);
-    set_text(ui.tag, c >= 0 ? cat[c].tab : "");
-    set_color(ui.tag, c >= 0 ? cat[c].color : C_DIM);
+    char tag[TAG_LEN];
+    set_text(ui.tag, c >= 0 ? tag_of(tag, c) : "");
+    set_color(ui.tag, c >= 0 ? color_of(c) : C_DIM);
     lv_obj_update_layout(ui.tag);
     int x = 63 + (c >= 0 ? lv_obj_get_width(ui.tag) + 6 : 0);
-    const char *name = values ? gp_fx_name(block) : c < 0 ? "Lugar vazio" : gp_fx_name(c);
+    const char *name = values ? gp_fx_name(block) : c < 0 ? T(MSG_GP150_EMPTY_SLOT) : gp_fx_name(c);
     lv_point_t size;
     lv_text_get_size(&size, name, &gp_text_15, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
     int width = LV_MIN(size.x, 196 - x);
@@ -769,15 +795,18 @@ static void edit_show(void)
     lv_obj_set_x(ui.arrow, x + width + 7);
     show(ui.arrow, values);
     if (gp_state.full)
-        lv_snprintf(text, sizeof text, "SEM DSP");
+        lv_snprintf(text, sizeof text, "%s", T(gp_state.full == GP_NO_MEMORY ? MSG_GP150_NO_MEMORY : MSG_GP150_NO_DSP));
     else
-        lv_snprintf(text, sizeof text, "SÉRIE · %d", place + 1);
+        lv_snprintf(text, sizeof text, T(MSG_GP150_SERIES), place + 1);
     set_text(ui.place, text);
     set_color(ui.place, gp_state.full ? C_CLIP : C_OFF);
 
-    set_text(ui.hint, gp_app_can_delete() ? "Gire E0 para mover, aperte para soltar.\nFootswitch A exclui. BACK cancela."
-             : gp_state.moving ? "Gire E0 para mover, aperte para soltar.\nBACK cancela."
-             : values ? "" : c < 0 ? "Aperte E0 para devolver um bloco." : "Segure E0 para mover.");
+    if (gp_app_can_delete() || gp_state.moving)
+        lv_snprintf(text, sizeof text, "%s\n%s", T(MSG_GP150_HINT_TURN),
+                    T(gp_app_can_delete() ? MSG_GP150_HINT_DELETE : MSG_GP150_HINT_CANCEL));
+    else
+        lv_snprintf(text, sizeof text, "%s", values ? "" : c < 0 ? T(MSG_GP150_HINT_ADD) : T(MSG_GP150_HINT_HOLD));
+    set_text(ui.hint, text);
     show(ui.values, values);
     for (int k = 0; k < 3; k++)
         cell_show(&ui.param[k], block, 3 * page + k, "", 1);
@@ -796,7 +825,7 @@ static void presets_show(void)
 {
     char no[8], name[PRESET_NAME_LEN + 1], text[40];
     int pick = gp_state.pick, first = pick / LIST_PRESETS * LIST_PRESETS;
-    lv_snprintf(text, sizeof text, "PRESETS · %d/%d", pick + 1, GP_PRESETS);
+    lv_snprintf(text, sizeof text, T(MSG_GP150_PRESETS_COUNT), pick + 1, GP_PRESETS);
     set_text(ui.presets_title, text);
     for (int i = 0; i < LIST_PRESETS; i++) {
         int n = first + i, sel = n == pick;
@@ -816,7 +845,7 @@ static void save_show(void)
     set_text(ui.dest_no, no);
     set_text(ui.dest_name, name);
     set_text(ui.name_text, gp_state.name);
-    set_text(ui.save_title, gp_state.save_failed ? "ERRO AO SALVAR: NADA FOI GRAVADO" : "SALVAR PRESET");
+    set_text(ui.save_title, gp_state.save_failed ? T(MSG_GP150_SAVE_FAILED) : T(MSG_GP150_SAVE_PRESET));
     set_color(ui.save_title, gp_state.save_failed ? C_CLIP : C_LABEL);
 }
 
@@ -914,25 +943,47 @@ static void models_show(void)
 {
     char text[64];
     int b = gp_state.sel, n = gp_fx_models(b), cursor = gp_state.cursor, fits = gp_app_fits(b, cursor);
-    uint32_t color = cat[b].color;
+    uint32_t color = color_of(b);
 
-    lv_snprintf(text, sizeof text, "SELECIONAR EFEITO · %s · %d/%d", cat[b].tab, cursor + 1, n);
+    char tag[TAG_LEN];
+    lv_snprintf(text, sizeof text, T(MSG_GP150_SELECT_EFFECT), tag_of(tag, b), cursor + 1, n);
     set_text(ui.list_title, text);
-    lv_snprintf(text, sizeof text, "%sDSP %d/100", fits ? "" : "SEM ", gp_app_cost());
+    lv_snprintf(text, sizeof text, fits ? T(MSG_GP150_DSP_OF) : T(MSG_GP150_DSP_OVER), gp_app_cost());
     set_text(ui.list_cost, text);
     set_color(ui.list_cost, fits ? C_OFF : C_CLIP);
 
-    int blocks = gp_app_blocks(), at_block = 0;
-    for (int k = 0; k < blocks; k++)
-        if (gp_app_block(k) == b)
-            at_block = k;
-    for (int i = 0, k = first_line(at_block, blocks); i < LIST_ROWS; i++, k++) {
-        int id = k < blocks ? gp_app_block(k) : -1;
-        line_show(0, i, id < 0 ? "" : cat[id].name, id >= 0, id == b, color, 0);
-        if (id >= 0 && ui.line[0][i].block != id) {
-            ui.line[0][i].block = id;
-            lv_image_set_src(ui.line[0][i].icon, icons_20[cat[id].icon]);
-            lv_obj_set_style_image_recolor(ui.line[0][i].icon, rgb(cat[id].color), 0);
+    /* the first column: the blocks of the chain; for a new one, the menus it can be of */
+    int list[GP_MENUS > GP_BLOCKS ? GP_MENUS : GP_BLOCKS], rows = 0, at_row = 0;
+    if (gp_state.adding) {
+        for (int m = 0; m < GP_MENUS; m++)
+            if (m != GP_MENU_NS) {
+                if (m == gp_fx_menu(b))
+                    at_row = rows;
+                list[rows++] = m;
+            }
+    } else {
+        for (int k = 0; k < gp_app_blocks(); k++) {
+            if (gp_app_block(k) == b)
+                at_row = rows;
+            list[rows++] = gp_app_block(k);
+        }
+    }
+    for (int i = 0, k = first_line(at_row, rows); i < LIST_ROWS; i++, k++) {
+        int used = k < rows, id = used ? list[k] : -1;
+        int menu = !used ? -1 : gp_state.adding ? id : gp_fx_menu(id);
+        char name[24] = "";
+        if (used) {
+            int ordinal = gp_state.adding ? 0 : gp_app_ordinal(id);
+            if (ordinal)
+                lv_snprintf(name, sizeof name, "%s %d", cat[menu].name, ordinal);
+            else
+                lv_snprintf(name, sizeof name, "%s", cat[menu].name);
+        }
+        line_show(0, i, name, used, k == at_row, color, 0);
+        if (used && ui.line[0][i].block != menu) {
+            ui.line[0][i].block = menu;
+            lv_image_set_src(ui.line[0][i].icon, icons_20[cat[menu].icon]);
+            lv_obj_set_style_image_recolor(ui.line[0][i].icon, rgb(cat[menu].color), 0);
         }
     }
 
@@ -969,6 +1020,11 @@ static void models_show(void)
 
 void gp_ui_show(void)
 {
+    if (built_lang != i18n_lang) {
+        lv_obj_clean(lv_screen_active());
+        memset(&ui, 0, sizeof ui);
+        gp_ui_create();
+    }
     int screen = gp_state.screen;
     show(ui.home, screen == GP_HOME);
     show(ui.edit, screen == GP_EDIT);
@@ -991,12 +1047,11 @@ void gp_ui_show(void)
     more_show(screen);
     meters_show();
 
-    static lv_area_t shown;
     lv_obj_update_layout(ui.edit);      /* the model's frame follows its arrow */
     lv_obj_update_layout(ui.naming);
     lv_area_t a = focus_area();
-    if (a.x1 != shown.x1 || a.y1 != shown.y1 || a.x2 != shown.x2 || a.y2 != shown.y2) {
-        shown = a;
+    if (a.x1 != focus_shown.x1 || a.y1 != focus_shown.y1 || a.x2 != focus_shown.x2 || a.y2 != focus_shown.y2) {
+        focus_shown = a;
         lv_obj_set_pos(ui.focus, a.x1, a.y1);
         lv_obj_set_size(ui.focus, a.x2, a.y2);
         lv_obj_set_pos(ui.hold, a.x1, a.y1 + a.y2 + 2);
@@ -1013,15 +1068,16 @@ static void stomp_show(void)
     for (int f = 0; f < 2; f++) {
         int b = gp_app_stomp_block(f, 0), on = gp_app_stomp_on(f);
         int several = b >= 0 && gp_app_stomp_block(f, 1) >= 0;     /* their tags; one block: its name */
-        uint32_t color = b < 0 ? C_DIM : cat[b].color;
+        uint32_t color = b < 0 ? C_DIM : color_of(b);
+        char tag[TAG_LEN];
         set_border(ui.foot[f].box, on ? color : C_BORDER_OFF);
         set_bg(ui.foot[f].box, on ? C_TRACK : C_BG);
         set_color(ui.foot[f].key, on ? C_TEXT : C_OFF);
-        set_text(ui.foot[f].tag, b < 0 || several ? "" : cat[b].tab);
+        set_text(ui.foot[f].tag, b < 0 || several ? "" : tag_of(tag, b));
         for (int k = 0; k < GP_FOOT_MAX; k++) {
             int m = several ? gp_app_stomp_block(f, k) : -1;
-            set_text(ui.foot[f].member[k], m < 0 ? "" : cat[m].tab);
-            set_color(ui.foot[f].member[k], m >= 0 && gp_state.on[m] ? cat[m].color : C_OFF);
+            set_text(ui.foot[f].member[k], m < 0 ? "" : tag_of(tag, m));
+            set_color(ui.foot[f].member[k], m >= 0 && gp_state.on[m] ? color_of(m) : C_OFF);
         }
         set_color(ui.foot[f].tag, on ? color : C_OFF);
         if (b < 0)
@@ -1040,16 +1096,16 @@ static const struct { int x, y; } tile_at[MENU_ITEMS] = { { 4, 40 }, { 110, 40 }
 
 static void menu_create(lv_obj_t *p)
 {
-    static const char *const names[MENU_ITEMS] = { "CADEIA", "AFINADOR", "PRESETS", "CONTROLES", "GLOBAL" };
+    static const uint16_t names[MENU_ITEMS] = { MSG_GP150_CHAIN, MSG_SHARED_FN_TUNER, MSG_GP150_PRESETS, MSG_GP150_CONTROLS, MSG_GP150_GLOBAL };
     static const lv_image_dsc_t *const images[MENU_ITEMS] = {
         &icon_m_chain, &icon_g_tuner, &icon_g_presets, &icon_g_controls, &icon_m_global };
-    at(p, 8, 8, &gp_label_11, C_LABEL, "MENU");
+    at(p, 8, 8, &gp_label_11, C_LABEL, T(MSG_GP150_MENU));
     for (int i = 0; i < MENU_ITEMS; i++) {
         lv_obj_t *o = frame(p, tile_at[i].x, tile_at[i].y, 100, 94, C_BORDER_OFF, 4);
         ui.tile[i] = o;
         ui.tile_icon[i] = icon(o, images[i], C_LABEL);
         lv_obj_align(ui.tile_icon[i], LV_ALIGN_CENTER, 0, -14);
-        ui.tile_text[i] = label(o, &gp_bold_13, C_TEXT, names[i]);
+        ui.tile_text[i] = label(o, &gp_bold_13, C_TEXT, T(names[i]));
         lv_obj_align(ui.tile_text[i], LV_ALIGN_CENTER, 0, 24);
     }
 }
@@ -1083,7 +1139,7 @@ static void full_create(lv_obj_t *p)
 
 static void controls_create(lv_obj_t *p)
 {
-    at(p, 8, 8, &gp_label_11, C_LABEL, "CONTROLES · PEDAIS DO STOMP (ATÉ 4)");
+    at(p, 8, 8, &gp_label_11, C_LABEL, T(MSG_GP150_CONTROLS_TITLE));
     for (int i = 0; i < GP_PLACES; i++) {
         lv_obj_t *o = frame(p, 3 + (i % 2) * 159, 40 + (i / 2) * 29, 155, 27, C_BORDER_OFF, 3);
         ui.member[i].box = o;
@@ -1100,14 +1156,14 @@ static void controls_create(lv_obj_t *p)
     }
     rect(p, 0, 216, GP_UI_W, 1, C_LINE);
     ui.controls_note = at(p, 8, 222, &gp_label_11, C_OFF, "");
-    at(p, 228, 222, &gp_label_11, C_OFF, "SAVE · GRAVAR");
+    at(p, 228, 222, &gp_label_11, C_OFF, T(MSG_GP150_KEY_STORE));
 }
 
 #define CENT_X(c) (160 + (c) * 3)     /* -50..50 cents across 300 px */
 
 static void tuner_create(lv_obj_t *p)
 {
-    at(p, 8, 8, &gp_label_11, C_LABEL, "AFINADOR");
+    at(p, 8, 8, &gp_label_11, C_LABEL, T(MSG_SHARED_FN_TUNER));
     ui.note = at(p, 0, 48, &gp_hero_58, C_TEXT, "");
     lv_obj_set_width(ui.note, GP_UI_W);
     lv_obj_set_style_text_align(ui.note, LV_TEXT_ALIGN_CENTER, 0);
@@ -1125,7 +1181,7 @@ static void tuner_create(lv_obj_t *p)
     lv_obj_set_style_text_align(ui.reference, LV_TEXT_ALIGN_CENTER, 0);
     rect(p, 0, 216, GP_UI_W, 1, C_LINE);
     at(p, 8, 222, &gp_label_11, C_OFF, "E1 · A4");
-    at(p, 228, 222, &gp_label_11, C_OFF, "BACK · SAIR");
+    at(p, 228, 222, &gp_label_11, C_OFF, T(MSG_GP150_KEY_EXIT));
 }
 
 /* the items in two columns, the values of the highlighted one below */
@@ -1139,20 +1195,20 @@ static void tuner_create(lv_obj_t *p)
 
 static void global_create(lv_obj_t *p)
 {
-    static const char *const names[GLOBAL_ITEMS] = { "SAÍDA", "TEMPO", "TELA", "PEDAIS", "AFINADOR", "BLUETOOTH", "SOBRE", "RESET",
-                                                     "ATUALIZAR" };
+    static const uint16_t names[GLOBAL_ITEMS] = { MSG_GP150_OUTPUT, MSG_GP150_TEMPO, MSG_GP150_DISPLAY, MSG_GP150_FOOTSWITCHES, MSG_SHARED_FN_TUNER,
+        MSG_GP150_BLUETOOTH, MSG_GP150_ABOUT, MSG_GP150_RESET, MSG_GP150_UPDATE };
     static const lv_image_dsc_t *const images[GLOBAL_ITEMS] = {
         &icon_g_io, &icon_g_latency, &icon_g_display, &icon_g_fs, &icon_g_tuner, &icon_g_bt, &icon_g_system, &icon_g_reset, &icon_g_update };
     lv_obj_set_style_bg_color(p, rgb(C_BG), 0);         /* over the meters of the screens below */
     lv_obj_set_style_bg_opa(p, LV_OPA_COVER, 0);
-    at(p, 8, 8, &gp_label_11, C_LABEL, "GLOBAL");
+    at(p, 8, 8, &gp_label_11, C_LABEL, T(MSG_GP150_GLOBAL));
     for (int i = 0; i < GLOBAL_ITEMS; i++) {
         lv_obj_t *o = frame(p, ITEM_X(i), ITEM_Y(i), ITEM_W, ITEM_H, C_BORDER_OFF, 4);
         lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
         ui.item[i] = o;
         ui.item_icon[i] = icon(o, images[i], C_LABEL);
         lv_obj_align(ui.item_icon[i], LV_ALIGN_LEFT_MID, 8, 0);
-        ui.item_text[i] = label(o, &gp_bold_13, C_TEXT, names[i]);
+        ui.item_text[i] = label(o, &gp_bold_13, C_TEXT, T(names[i]));
         lv_obj_align(ui.item_text[i], LV_ALIGN_LEFT_MID, 38, 0);
     }
     rect(p, 0, SET_Y - 3, GP_UI_W, 1, C_LINE);
@@ -1190,9 +1246,10 @@ static void full_show(void)
 {
     int b = gp_state.sel, n = gp_fx_params(b), rows = gp_app_rows(), row = gp_app_row();
     char text[48];
-    lv_snprintf(text, sizeof text, "%s · %s%s", cat[b].tab, gp_fx_name(b), gp_state.full ? " · SEM DSP" : "");
+    char tag[TAG_LEN];
+    lv_snprintf(text, sizeof text, "%s · %s%s%s", tag_of(tag, b), gp_fx_name(b), gp_state.full ? " · " : "", gp_state.full ? T(MSG_GP150_NO_DSP) : "");
     set_text(ui.full_title, text);
-    set_color(ui.full_title, gp_state.full ? C_CLIP : cat[b].color);
+    set_color(ui.full_title, gp_state.full ? C_CLIP : color_of(b));
     on_show(ui.full_on, ui.full_on_text, b);
     for (int r = 0; r < FULL_ROWS; r++) {
         int used = r < rows && 3 * r < n;
@@ -1209,9 +1266,9 @@ static void controls_show(void)
 {
     char note[40];
     if (gp_state.foot_full)
-        lv_snprintf(note, sizeof note, "O PEDAL %c JÁ TEM %d", gp_state.foot_full == 2 ? 'B' : 'A', GP_FOOT_MAX);
+        lv_snprintf(note, sizeof note, T(MSG_GP150_FOOT_FULL), gp_state.foot_full == 2 ? 'B' : 'A', GP_FOOT_MAX);
     else
-        lv_snprintf(note, sizeof note, "PISE A / B: DÁ O BLOCO AO PÉ");
+        lv_snprintf(note, sizeof note, "%s", T(MSG_GP150_FOOT_GIVE));
     set_text(ui.controls_note, note);
     set_color(ui.controls_note, gp_state.foot_full ? C_CLIP : C_LABEL);
     for (int i = 0; i < GP_PLACES; i++) {
@@ -1220,8 +1277,9 @@ static void controls_show(void)
         if (!used)
             continue;
         int b = gp_app_block(i);
-        set_text(ui.member[i].tag, cat[b].tab);
-        set_color(ui.member[i].tag, cat[b].color);
+        char tag[TAG_LEN];
+        set_text(ui.member[i].tag, tag_of(tag, b));
+        set_color(ui.member[i].tag, color_of(b));
         set_text(ui.member[i].name, gp_fx_name(b));
         for (int f = 0; f < 2; f++) {
             int on = gp_state.stomp_blocks[f] >> b & 1;
@@ -1255,7 +1313,7 @@ static void tuner_show(void)
     set_text(ui.hz, valid ? text : "");
     lv_snprintf(text, sizeof text, "%s%d ¢", cents > 0 ? "+" : "", cents);
     set_text(ui.cents, valid ? text : "");
-    lv_snprintf(text, sizeof text, "A4 = %d Hz · MUDO", (int)gp_state.a4);
+    lv_snprintf(text, sizeof text, T(MSG_GP150_A4_MUTED), (int)gp_state.a4);
     set_text(ui.reference, text);
 }
 
@@ -1265,30 +1323,32 @@ static void global_show(void)
     const char *name[3] = { 0, 0, 0 }, *note = "", *more = "";
     switch (gp_state.focus) {
     case GLOBAL_OUTPUT:
-        name[0] = "SAÍDA R";
-        name[1] = "SEM CAB L";
-        name[2] = "SEM CAB R";
-        lv_snprintf(value[0], sizeof value[0], "%s", gp_state.mono_r ? "MONO" : "ESTÉREO");
-        lv_snprintf(value[1], sizeof value[1], "%s", gp_state.no_cab & 1 ? "LIGADO" : "DESL.");
-        lv_snprintf(value[2], sizeof value[2], "%s", gp_state.no_cab & 2 ? "LIGADO" : "DESL.");
+        name[0] = T(MSG_GP150_OUTPUT_R);
+        name[1] = T(MSG_GP150_NO_CAB_L);
+        name[2] = T(MSG_GP150_NO_CAB_R);
+        lv_snprintf(value[0], sizeof value[0], "%s", gp_state.mono_r ? T(MSG_GP150_MONO) : T(MSG_GP150_STEREO));
+        lv_snprintf(value[1], sizeof value[1], "%s", gp_state.no_cab & 1 ? T(MSG_GP150_ENABLED) : T(MSG_GP150_DISABLED));
+        lv_snprintf(value[2], sizeof value[2], "%s", gp_state.no_cab & 2 ? T(MSG_GP150_ENABLED) : T(MSG_GP150_DISABLED));
         break;
     case GLOBAL_TEMPO:
         name[0] = "BPM";
-        name[1] = "CLIQUE";
+        name[1] = T(MSG_GP150_CLICK);
         lv_snprintf(value[0], sizeof value[0], "%d", (int)gp_state.bpm);
         lv_snprintf(value[1], sizeof value[1], "TAP");
         break;
     case GLOBAL_DISPLAY:
-        name[0] = "BRILHO";
-        name[1] = "APAGAR";
+        name[0] = T(MSG_GP150_BRIGHTNESS);
+        name[1] = T(MSG_GP150_SCREEN_OFF);
         lv_snprintf(value[0], sizeof value[0], "%d%%", (int)gp_state.brightness);
         if (gp_state.screen_off)
             lv_snprintf(value[1], sizeof value[1], "%d min", (int)gp_state.screen_off);
         else
-            lv_snprintf(value[1], sizeof value[1], "NUNCA");
+            lv_snprintf(value[1], sizeof value[1], "%s", T(MSG_GP150_NEVER));
+        name[2] = T(MSG_GP150_LANGUAGE);
+        lv_snprintf(value[2], sizeof value[2], "%s", i18n_lang_names[i18n_lang]);
         break;
     case GLOBAL_FEET:
-        name[0] = "MODO";
+        name[0] = T(MSG_SHARED_FN_MODE);
         lv_snprintf(value[0], sizeof value[0], "%s", gp_state.stomp ? "STOMP" : "PRESET");
         break;
     case GLOBAL_TUNER:
@@ -1296,26 +1356,26 @@ static void global_show(void)
         lv_snprintf(value[0], sizeof value[0], "%d Hz", (int)gp_state.a4);
         break;
     case GLOBAL_BT:
-        name[0] = "RÁDIO";
-        lv_snprintf(value[0], sizeof value[0], "%s", gp_state.bt ? "LIGADO" : "DESL.");
+        name[0] = T(MSG_GP150_RADIO);
+        lv_snprintf(value[0], sizeof value[0], "%s", gp_state.bt ? T(MSG_GP150_ENABLED) : T(MSG_GP150_DISABLED));
         break;
     case GLOBAL_ABOUT:
         note = "waveOD " WAVEOD_VERSION " · GP-150";
-        more = "EFEITOS DA BIBLIOTECA DE FÁBRICA DO APARELHO";
+        more = T(MSG_GP150_FACTORY_EFFECTS);
         break;
     case GLOBAL_RESET:
         if (gp_state.confirm) {
-            note = gp_state.wipe ? "APERTE DE NOVO: APAGA OS PRESETS" : "APERTE DE NOVO: ZERA OS AJUSTES";
+            note = gp_state.wipe ? T(MSG_GP150_AGAIN_ERASE) : T(MSG_GP150_AGAIN_RESET);
         } else if (gp_state.done) {
-            note = "FEITO";
+            note = T(MSG_GP150_DONE);
         } else {
-            name[0] = "APAGAR";
-            lv_snprintf(value[0], sizeof value[0], "%s", gp_state.wipe ? "TUDO" : "AJUSTES");
+            name[0] = T(MSG_GP150_ERASE);
+            lv_snprintf(value[0], sizeof value[0], "%s", gp_state.wipe ? T(MSG_GP150_ALL) : T(MSG_GP150_SETTINGS));
         }
         break;
     case GLOBAL_UPDATE:
-        note = gp_state.confirm ? "APERTE DE NOVO PARA REINICIAR" : "CLIQUE DUAS VEZES";
-        more = "PARA GRAVAR UM FIRMWARE NOVO PELO COMPUTADOR";
+        note = gp_state.confirm ? T(MSG_GP150_AGAIN_RESTART) : T(MSG_GP150_CLICK_TWICE);
+        more = T(MSG_GP150_FOR_UPDATE);
         break;
     }
     for (int i = 0; i < GLOBAL_ITEMS; i++) {

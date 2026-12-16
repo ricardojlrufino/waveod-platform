@@ -1,0 +1,35 @@
+/*
+ * VFX: effects installed by the user, in slots of the flash. The container, its parts and the commands are those of the
+ * VFX specification (vfx-guitar-plugin-spec, spec/06 and 08), target gp150, ABI 1, so what installs them into the
+ * original's VFX firmware installs them here. suite.c carries the commands, fx.c lists the effects with the factory's.
+ * What is particular to waveod: docs/gp150/vfx.md.
+ *
+ * What is written shows up at the next start: the effects are copied from the flash once, by vfx_init.
+ */
+#pragma once
+
+#include <stdint.h>
+
+#define VFX_AT      0xd80000u           /* after the presets (gp_presets.h); the original leaves it erased */
+#define VFX_SLOTS   150
+#define VFX_SLOT    0x2000u
+#define VFX_ROOM    7980u               /* the largest container or part of a slot, as the specification's target */
+#define VFX_PARTS   8
+#define VFX_WHOLE   32000u              /* the largest container put together from parts */
+#define VFX_END     (VFX_AT + VFX_SLOTS * VFX_SLOT)
+#define VFX_BLOCKS  9                   /* the specification's, 0 = gate ... 8 = reverb */
+#define VFX_INFO    (24 + 40 * VFX_SLOTS)
+#define VFX_ABOUT   1024                /* room enough for vfx_about */
+
+enum vfx_status { VFX_STORED, VFX_NO_SLOT, VFX_TOO_LARGE, VFX_FORMAT, VFX_CRC, VFX_TARGET, VFX_BLOCK, VFX_FAILED,
+                  VFX_RECORD };
+
+/* before the effects are listed; the flash readable. `load` 0: the slots are read, no effect is taken from them */
+void vfx_init(int load);
+int vfx_count(void);                    /* effects ready to be loaded, no two with the same menu and id */
+const uint8_t *vfx_entry(int i, int *menu);    /* as in the library (tools/gp150/core/library.py), 4-aligned, in RAM */
+int vfx_menu(int block);                /* the menu of one of the specification's blocks, or -1 */
+int vfx_write(int slot, const uint8_t *container, int len);      /* enum vfx_status; slots from 1 */
+void vfx_info(uint8_t out[VFX_INFO]);   /* the answer to 0x1003 */
+/* an entry as the answer to 0x1001 has it, from its identifier on; the length */
+int vfx_about(const uint8_t *entry, int block, uint8_t out[VFX_ABOUT]);
