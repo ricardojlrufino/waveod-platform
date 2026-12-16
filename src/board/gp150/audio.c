@@ -13,9 +13,11 @@
  *
  * USB audio (usb/usb_audio.h; 8-In 6-Out, usb.c): recording 1 / 2 the guitar, 3 / 4 the effect's output, 5 / 6 the
  * final mix (all before the volume), 7 / 8 the USB loop's send, which is the guitar before the effect. Playback 1 / 2
- * join the outputs after the effect, like the RX inputs above; playback 5 / 6, the loop's return, take the guitar's
- * place at the effect's input while the computer streams it (the NAM on a computer, then the pedal's own cabinet,
- * EQ and reverb); without it the guitar goes in as always. The loop's channels are at unity: a plugin sets its level.
+ * join the outputs after the effect, like the RX inputs above; playback 3 (re-amping) joins the guitar at the chain's
+ * input. Playback 5 / 6, the loop's return, are used only by a USB Loop block in the chain (fx.c, audio_loop_insert): at
+ * its place the send is taken and, while the computer streams the return (the NAM on a computer), it replaces the signal,
+ * the pedal's own blocks after it going on as usual. With no USB Loop block the return is ignored and the guitar goes in
+ * as always. The loop's channels are at unity: a plugin sets its level.
  */
 #include "board/gp150/board.h"
 #include "board/gp150/board_v111.h"
@@ -189,8 +191,6 @@ void audio_irq(void)
     static float dc0, dc3, env, gain, fade = 1.0f;
     float io[OUT_W * FRAMES], aux[OUT_W * FRAMES], ext[OUT_W * FRAMES];
     usb_audio_play(usb_play, FRAMES);
-    /* the loop's return at the input, as the guitar's place, unless a USB Loop block in the chain has it */
-    int loop_live = usb_audio_return_live() && !fx_loop_placed();
     for (int i = 0; i < FRAMES; i++) {
         float x0 = (float)in[IN_W * i], x3 = (float)in[IN_W * i + 3];
         dc0 = dc0 * (1.0f - DC_RATE) + x0 * DC_RATE;
@@ -218,10 +218,6 @@ void audio_irq(void)
         r[2] = r[3] = r[4] = r[5] = 0.0f;                                    /* the outputs', below, if running */
         for (int c = 0; c < OUT_W; c++)
             ext[OUT_W * i + c] += u[c] / SCALE;                              /* playback 1 / 2, after the effect */
-        if (loop_live) {                                                     /* the loop's return into the effect */
-            io[2 * i] = aux[2 * i] = u[USB_PLAY_RETURN] / SCALE + reamp;     /* aux too: the gate listens to it */
-            io[2 * i + 1] = aux[2 * i + 1] = u[USB_PLAY_RETURN + 1] / SCALE + reamp;
-        }
         float a = x < 0.0f ? -x : x;
         if (a > peak_in)
             peak_in = a;

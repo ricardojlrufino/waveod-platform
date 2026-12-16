@@ -2137,8 +2137,8 @@ def midi_update(image, sym, check):
         (int(0.25 * 980586112 * math.sin(2 * math.pi * 1000 * n / 48000)),) * 2     # playback 1 / 2 silent aside, 5 / 6 a tone
     host.stream(40, tone)                                   # the playback starts when its ring is 80 frames deep
     looped = rows_of(host.stream(60, tone))
-    check('  the loop\'s return (playback 5 / 6) goes into the effect: its output (recording 3 / 4) follows the tone',
-          rms(looped, 2) > 1000 * max(1, rms(alone, 2)), repr((round(rms(alone, 2)), round(rms(looped, 2)))))
+    check('  with no USB Loop block in the chain the return (playback 5 / 6) is ignored: recording 3 / 4 do not follow the tone',
+          rms(looped, 2) < 3 * max(1, rms(alone, 2)), repr((round(rms(alone, 2)), round(rms(looped, 2)))))
     check('  the send (recording 7 / 8) and the guitar (1 / 2) do not follow the return',
           abs(rms(looped, 6) - rms(alone, 6)) < 0.2 * rms(alone, 6) and rms(looped, 6) == rms(looped, 0),
           repr((round(rms(alone, 6)), round(rms(looped, 6)))))

@@ -28,16 +28,16 @@ goes on through the pedal's own effect.
 | recording 7 / 8 | — | **the loop's send**: the guitar before the effect |
 | playback 1 / 2 | mixed into the outputs after the effect | same |
 | playback 3 | not used | **re-amping**: added to the guitar at the chain's input (the gate and the tuner hear it too), at unity |
-| playback 5 / 6 | — | **the loop's return**: takes the guitar's place at the effect's input while the computer streams it |
+| playback 5 / 6 | — | **the loop's return**: used only by a USB Loop block in the chain; ignored without one |
 
 ## The USB Loop block (where the loop sits in the chain)
 
 The AMP menu lists a model **USB Loop** (type USB, id 0x04ff0001, one knob `Mix` 0..100, default 100). It has no module:
 `fx.c` runs `audio_loop_insert` at the block's place in the chain. The send (recording 7 / 8) is the signal that reaches
-the block; while the computer streams the return (playback 5 / 6), `Mix` of it replaces that signal. With the block on in the chain
-the loop is there and only there; with no USB Loop block on, the loop is at the chain's input as before (the return takes
-the guitar's place, the send is the guitar). The gate (NR) listens to the chain's input (`aux`), which is the return in that
-case, so it opens for the computer's signal.
+the block; while the computer streams the return (playback 5 / 6), `Mix` of it replaces that signal. The loop is there and only there:
+with no USB Loop block on in the chain the return is ignored (the guitar goes into the effect as always) and the send, recording
+7 / 8, is the guitar. The blocks after the USB Loop (a gate among them, which listens to the chain's input, the guitar) go on
+as usual.
 
 Without a return (the computer not playing to the pedal) the guitar goes into the effect as always, so the pedal never
 goes silent without the computer. The loop's channels are at unity gain whatever the computer's volume and mute.

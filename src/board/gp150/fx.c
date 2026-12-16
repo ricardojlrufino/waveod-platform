@@ -138,14 +138,6 @@ static const struct {
 _Static_assert(__builtin_offsetof(__typeof__(loop_entry), text) == 0x64, "loop entry layout");
 static uint8_t is_loop[GP_BLOCKS];              /* the block holds the USB Loop */
 
-int fx_loop_placed(void)
-{
-    for (uint32_t k = 0; k < norder; k++)
-        if (is_loop[order[k]] && enabled[order[k]])
-            return 1;
-    return 0;
-}
-
 static uint32_t id_of(const uint8_t *entry) { return *(const uint32_t *)(entry + 0x34); }
 
 static int from_factory(const uint8_t *entry) { return (uint32_t)(uintptr_t)entry - LIBRARY < 0x200000u; }
