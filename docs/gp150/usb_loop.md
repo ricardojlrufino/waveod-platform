@@ -27,8 +27,17 @@ goes on through the pedal's own effect.
 | recording 5 / 6 | the final mix, before the volume | same |
 | recording 7 / 8 | — | **the loop's send**: the guitar before the effect |
 | playback 1 / 2 | mixed into the outputs after the effect | same |
-| playback 3 | not used (no re-amping yet) | not used |
+| playback 3 | not used | **re-amping**: added to the guitar at the chain's input (the gate and the tuner hear it too), at unity |
 | playback 5 / 6 | — | **the loop's return**: takes the guitar's place at the effect's input while the computer streams it |
+
+## The USB Loop block (where the loop sits in the chain)
+
+The AMP menu lists a model **USB Loop** (type USB, id 0x04ff0001, one knob `Mix` 0..100, default 100). It has no module:
+`fx.c` runs `audio_loop_insert` at the block's place in the chain. The send (recording 7 / 8) is the signal that reaches
+the block; while the computer streams the return (playback 5 / 6), `Mix` of it replaces that signal. With the block on in the chain
+the loop is there and only there; with no USB Loop block on, the loop is at the chain's input as before (the return takes
+the guitar's place, the send is the guitar). The gate (NR) listens to the chain's input (`aux`), which is the return in that
+case, so it opens for the computer's signal.
 
 Without a return (the computer not playing to the pedal) the guitar goes into the effect as always, so the pedal never
 goes silent without the computer. The loop's channels are at unity gain whatever the computer's volume and mute.
@@ -44,6 +53,5 @@ original firmware the same program used `--in 2 --out 1,2`.)
 - On the pedal: the enumeration, the update over MIDI with the new descriptors, the audio, the latency, the load of the
   audio interrupt (the ISO ring is ~14 KB of the OCRAM, 3 KB are left) and the USB interrupt's priority over the audio one.
 - No screen setting for the USB mode (a build constant); the Studio's setting does not reach this build.
-- Playback 3 (re-amp), the loop's `Mix` and phase knobs (the QME-200's USB Loop block) are not in this effect path: one factory effect
-  runs, mono.
+- The loop's phase knob (the QME-200's USB Loop block has `Mix` and phase); the block here has `Mix` only.
 - Going back: flash the base image with `tools/gp150/flash_pedal.py` as before (the bootloader's own USB is untouched).

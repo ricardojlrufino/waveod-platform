@@ -592,7 +592,8 @@ def effects(image, sym, check, png):
         menu = menu_of(b)
         return lists[menu][0 if menu == CAB else i]
 
-    check('every block lists its models', [byte('nmodels', b) for b in range(12)] == [count(b) for b in range(12)],
+    check('every block lists its models', [byte('nmodels', b) for b in range(12)] == [count(b) + (b == 4) for b in range(12)],  # the AMP's USB Loop is the pedal's own
+          
           str([byte('nmodels', b) for b in range(12)]))
     check('  and starts with the one asked for', all(entry_of(b, loaded(b)).id == FIRST[b] for b in FIRST)
           and all(loaded(b) == 0 for b in range(12) if b not in FIRST))
@@ -2141,6 +2142,33 @@ def midi_update(image, sym, check):
     check('  the send (recording 7 / 8) and the guitar (1 / 2) do not follow the return',
           abs(rms(looped, 6) - rms(alone, 6)) < 0.2 * rms(alone, 6) and rms(looped, 6) == rms(looped, 0),
           repr((round(rms(alone, 6)), round(rms(looped, 6)))))
+    full = int(0.25 * 980586112)
+    sine = lambda n: int(full * math.sin(2 * math.pi * 1000 * n / 48000))
+    host.stream(40, lambda n: (0, 0, sine(n), 0, 0, 0))
+    reamped = rows_of(host.stream(60, lambda n: (0, 0, sine(n), 0, 0, 0)))
+    check('  re-amping: a tone on playback 3 goes into the effect with the guitar (recording 3 / 4 follow it)',
+          rms(reamped, 2) > 1000 * max(1, rms(alone, 2)), repr((round(rms(alone, 2)), round(rms(reamped, 2)))))
+    check('  and it is not the loop\'s send: recording 7 / 8 stay the guitar', rms(reamped, 6) == rms(reamped, 0)
+          and rms(reamped, 6) < 10 * max(1, rms(alone, 6)), repr((round(rms(alone, 6)), round(rms(reamped, 6)))))
+    # the USB Loop block in the chain (the AMP menu's model): the send is the chain up to it, the return takes its place
+    mem = lambda name, n: bytes(q.uc.mem_read(sym[name], n))
+    chain = list(mem('order', 12))
+    count = mem('norder', 1)[0]
+    if 11 not in chain[:count]:
+        chain[min(count, 11)] = 11
+        q.uc.mem_write(sym['order'], bytes(chain))
+        q.uc.mem_write(sym['norder'], bytes([min(count + 1, 12)]))
+    q.uc.mem_write(sym['is_loop'] + 11, b'\x01')
+    q.uc.mem_write(sym['enabled'] + 11, b'\x01')
+    q.uc.mem_write(sym['knobs'] + 11 * 60, struct.pack('<f', 100.0))
+    host.stream(40, lambda n: (0, 0, 0, 0, sine(n), sine(n)))
+    placed = rows_of(host.stream(60, lambda n: (0, 0, 0, 0, sine(n), sine(n))))
+    check('  the USB Loop block in the chain: the return (playback 5 / 6) comes out at its place, at the tone\'s level',
+          0.7 * full / 2 ** 0.5 < rms(placed, 2) < 1.3 * full / 2 ** 0.5, repr((round(rms(placed, 2)), round(full / 2 ** 0.5))))
+    check('  its send (recording 7 / 8) is the chain up to it, not the guitar, and does not carry the return',
+          rms(placed, 6) < 0.2 * full and rms(placed, 6) != rms(placed, 0), repr((round(rms(placed, 6)), round(rms(placed, 0)))))
+    q.uc.mem_write(sym['is_loop'] + 11, b'\x00')
+    q.uc.mem_write(sym['enabled'] + 11, b'\x00')
     r = ask(host, b'GP-180')
     check('an update request for another model is acknowledged and ignored', r == (True, True, True) and not q.reset, str(r))
     host.send(bytes.fromhex('f07f000000000000f7'))

@@ -66,6 +66,27 @@ static volatile int tuner_feed, tuner_mute;
 static volatile uint32_t tuner_head;                /* written by the interrupt */
 static uint32_t tuner_tail;                         /* read by the main loop */
 static float tuner_ring[TUNER_RING];
+/* not on the stack, nor in the OCRAM (full): the SDRAM's, zeroed at start-up like the rest of .sdram_bss */
+static __attribute__((section(".sdram_bss"))) float usb_play[USB_PLAY_CHANNELS * FRAMES];
+static __attribute__((section(".sdram_bss"))) float usb_rec[USB_REC_CHANNELS * FRAMES];
+
+/* The USB Loop block (fx.c) at its place in the chain: the send (recording 7 / 8) is what reaches it, and while the
+ * computer streams the return (playback 5 / 6) it takes the signal's place, `mix` of it (0..100, the block's knob). */
+void audio_loop_insert(float *io, int frames, float mix)
+{
+    float m = mix < 0.0f ? 0.0f : mix > 100.0f ? 1.0f : mix / 100.0f;
+    int live = usb_audio_return_live();
+    for (int i = 0; i < frames; i++) {
+        float *r = usb_rec + USB_REC_CHANNELS * i + USB_REC_SEND;
+        r[0] = io[2 * i] * SCALE;
+        r[1] = io[2 * i + 1] * SCALE;
+        if (live) {
+            const float *u = usb_play + USB_PLAY_CHANNELS * i + USB_PLAY_RETURN;
+            io[2 * i] += (u[0] / SCALE - io[2 * i]) * m;
+            io[2 * i + 1] += (u[1] / SCALE - io[2 * i + 1]) * m;
+        }
+    }
+}
 
 void audio_peaks(float *in, float *out)
 {
@@ -167,11 +188,9 @@ void audio_irq(void)
     int32_t *out = tx_buf + half * FRAMES * OUT_W;
     static float dc0, dc3, env, gain, fade = 1.0f;
     float io[OUT_W * FRAMES], aux[OUT_W * FRAMES], ext[OUT_W * FRAMES];
-    /* not on the stack, nor in the OCRAM (full): the SDRAM's, zeroed at start-up like the rest of .sdram_bss */
-    static __attribute__((section(".sdram_bss"))) float usb_play[USB_PLAY_CHANNELS * FRAMES];
-    static __attribute__((section(".sdram_bss"))) float usb_rec[USB_REC_CHANNELS * FRAMES];
     usb_audio_play(usb_play, FRAMES);
-    int loop_live = usb_audio_return_live();
+    /* the loop's return at the input, as the guitar's place, unless a USB Loop block in the chain has it */
+    int loop_live = usb_audio_return_live() && !fx_loop_placed();
     for (int i = 0; i < FRAMES; i++) {
         float x0 = (float)in[IN_W * i], x3 = (float)in[IN_W * i + 3];
         dc0 = dc0 * (1.0f - DC_RATE) + x0 * DC_RATE;
@@ -186,17 +205,22 @@ void audio_irq(void)
         k = k < 0.0f ? 0.0f : k > 1.0f ? 1.0f : k;
         float x = (x3 / GAIN_RATIO * (1.0f - k) + x0 * k) / SCALE;
         io[2 * i] = io[2 * i + 1] = aux[2 * i] = aux[2 * i + 1] = x;
+        const float *u = usb_play + USB_PLAY_CHANNELS * i;
+        float reamp = u[USB_PLAY_REAMP] / SCALE;                             /* playback 3: with the guitar into the chain */
+        io[2 * i] += reamp;
+        io[2 * i + 1] += reamp;
+        aux[2 * i] += reamp;                                                 /* the gate and the tuner hear it too */
+        aux[2 * i + 1] += reamp;
         for (int c = 0; c < OUT_W; c++)
             ext[OUT_W * i + c] = ((float)in[IN_W * i + 3 * c + 1] + (float)in[IN_W * i + 3 * c + 2]) / SCALE;
-        const float *u = usb_play + USB_PLAY_CHANNELS * i;
         float *r = usb_rec + USB_REC_CHANNELS * i;
         r[0] = r[1] = r[USB_REC_SEND] = r[USB_REC_SEND + 1] = x * SCALE;     /* the guitar; the loop's send */
         r[2] = r[3] = r[4] = r[5] = 0.0f;                                    /* the outputs', below, if running */
         for (int c = 0; c < OUT_W; c++)
             ext[OUT_W * i + c] += u[c] / SCALE;                              /* playback 1 / 2, after the effect */
         if (loop_live) {                                                     /* the loop's return into the effect */
-            io[2 * i] = u[USB_PLAY_RETURN] / SCALE;
-            io[2 * i + 1] = u[USB_PLAY_RETURN + 1] / SCALE;
+            io[2 * i] = aux[2 * i] = u[USB_PLAY_RETURN] / SCALE + reamp;     /* aux too: the gate listens to it */
+            io[2 * i + 1] = aux[2 * i + 1] = u[USB_PLAY_RETURN + 1] / SCALE + reamp;
         }
         float a = x < 0.0f ? -x : x;
         if (a > peak_in)
