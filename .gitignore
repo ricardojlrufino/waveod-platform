@@ -14,3 +14,6 @@ work/
 
 # superpowers: specs, plans and sdd ledgers stay local
 docs/superpowers/
+
+# GP-150: files that stay out of git (manufacturer firmware, captures, traces, screenshots)
+.local/

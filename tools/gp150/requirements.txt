@@ -1,0 +1,5 @@
+unicorn==2.1.4
+capstone==5.0.9
+pillow==13.0.0
+numpy==2.5.4
+webui2==2.5.8

@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="utf-8">
+<title>GP-150 waveod (emulado)</title>
+<script src="webui.js"></script>
+<style>
+  body { margin: 0; background: #202020; color: #bbb; font: 13px sans-serif; user-select: none; }
+  /* everything inside is placed in the photo's own pixels, then scaled to the window */
+  #fit { position: relative; margin: auto; }
+  #stage { position: absolute; width: 1200px; height: 812px; transform-origin: 0 0; background: url(PHOTO); }
+  #screen { position: absolute; left: 218px; top: 118px; width: 275px; height: 208px; background: #000; }
+  .hot { position: absolute; border-radius: 50%; cursor: pointer; transform: translate(-50%, -50%); }
+  .hot:hover { box-shadow: 0 0 0 2px #4c8dff88; }
+  .down { background: #4c8dff66; }
+  .knob { cursor: ns-resize; }
+  .knob i { position: absolute; left: calc(50% - 3px); top: 8%; width: 6px; height: 16%; border-radius: 3px;
+            background: #eee; transform-origin: 3px 262%; }
+  .cap { background: radial-gradient(circle, #17181a 0 62%, transparent 66%); }   /* hides the photo's own mark */
+  .led { position: absolute; width: 130px; height: 130px; border-radius: 50%; transform: translate(-50%, -50%);
+         pointer-events: none; }
+  .led.off { background: radial-gradient(circle, transparent 46px, #333 48px, #333 58px, transparent 60px); }
+  .led.on { background: radial-gradient(circle, transparent 44px, #ff4a3a 49px, #ff4a3a 57px, transparent 65px); }
+  #both { position: absolute; left: 354px; top: 690px; transform: translate(-50%, 0); padding: 6px 14px;
+          background: #222; color: #ccc; border: 1px solid #555; border-radius: 4px; cursor: pointer; }
+  #big { position: fixed; right: 12px; bottom: 12px; width: 640px; height: 480px; border: 2px solid #4c8dff;
+         display: none; cursor: pointer; }
+  footer { display: flex; gap: 14px; align-items: center; padding: 8px 12px; flex-wrap: wrap; }
+  #status { color: #9cf; }
+  button { background: #333; color: #ddd; border: 1px solid #555; border-radius: 4px; padding: 4px 10px; }
+</style>
+</head>
+<body>
+<div id="fit"><div id="stage">
+  <canvas id="screen" width="320" height="240"></canvas>
+  <div class="led off" id="ledA" style="left:163px; top:650px"></div>
+  <div class="led off" id="ledB" style="left:546px; top:650px"></div>
+  <button id="both" data-key="ab">A + B</button>
+</div></div>
+<footer>
+  <button id="restart">Reiniciar (F5)</button>
+  <button id="zoom">Ampliar tela (Z)</button>
+  <span id="status">conectando...</span>
+  <span>Knobs: roda ou arrastar. PARA: clique aperta, segurar = toque longo. Teclado: q/w PARA, e/r t/y u/i os três
+  knobs, Enter PARA, Backspace BACK, g GLOBAL, b BT, x EDIT, s SAVE, m DRUM, ← → footswitches, espaço A+B.</span>
+</footer>
+<canvas id="big" width="320" height="240"></canvas>
+<script>
+const stage = document.getElementById('stage'), fit = document.getElementById('fit');
+const $ = id => document.getElementById(id);
+const call = (name, value = '') => webui.call(name, String(value));
+
+function resize() {
+  const k = Math.min(innerWidth / 1200, (innerHeight - document.querySelector('footer').offsetHeight) / 812);
+  stage.style.transform = `scale(${k})`;
+  fit.style.width = 1200 * k + 'px';
+  fit.style.height = 812 * k + 'px';
+}
+addEventListener('resize', resize);
+resize();
+
+function add(cls, x, y, size, title) {
+  const d = document.createElement('div');
+  d.className = 'hot ' + cls;
+  d.title = title;
+  Object.assign(d.style, { left: x + 'px', top: y + 'px', width: size + 'px', height: size + 'px' });
+  stage.appendChild(d);
+  return d;
+}
+
+/* keys and footswitches: the letters are the ones live_waveod.Machine knows */
+const buttons = {};
+function hold(el, key) {
+  buttons[key] = el;
+  el.addEventListener('pointerdown', ev => { el.setPointerCapture(ev.pointerId); down(key); });
+  for (const end of ['pointerup', 'pointercancel']) el.addEventListener(end, () => up(key));
+}
+function down(key) { buttons[key]?.classList.add('down'); call('press', key); }
+function up(key) { buttons[key]?.classList.remove('down'); call('release', key); }
+
+for (const [key, x, y, name] of [['k', 563, 310, 'BACK'], ['G', 634, 310, 'GLOBAL'], ['T', 705, 310, 'BT'],
+                                 ['E', 563, 357, 'EDIT'], ['S', 634, 357, 'SAVE'], ['D', 705, 357, 'DRUM']])
+  hold(add('', x, y, 34, name), key);
+hold(add('', 163, 650, 90, 'footswitch A'), 'a');
+hold(add('', 546, 650, 90, 'footswitch B'), 'b');
+hold($('both'), 'ab');
+
+/* knobs: VOL (MASTER) is a position, the four encoders count detents */
+let vol = 40;
+const knobs = [];
+function mark(el, angle) { el.firstChild.style.transform = `rotate(${angle}deg)`; }
+function turn(e, steps) {
+  knobs[e].angle += 18 * steps;
+  mark(knobs[e].el, knobs[e].angle);
+  call('turn', e + ' ' + steps);
+}
+function volume(steps) {
+  vol = Math.max(0, Math.min(100, vol + 2 * steps));
+  mark(master, -135 + 2.7 * vol);
+  master.title = 'MASTER (VOL) ' + vol;
+  call('volume', vol);
+}
+
+/* drag up = clockwise, 8 px a detent; push: a click without moving presses, holding still keeps it down */
+function knob(el, step, push) {
+  el.appendChild(document.createElement('i'));
+  el.addEventListener('wheel', ev => { ev.preventDefault(); step(ev.deltaY < 0 ? 1 : -1); }, { passive: false });
+  let at = null, moved = false, pressed = false, timer = 0;
+  el.addEventListener('pointerdown', ev => {
+    el.setPointerCapture(ev.pointerId);
+    at = ev.clientY; moved = pressed = false;
+    if (push) timer = setTimeout(() => { pressed = true; down(push); }, 180);
+  });
+  el.addEventListener('pointermove', ev => {
+    if (at === null) return;
+    const steps = Math.trunc((at - ev.clientY) / 8);
+    if (!steps) return;
+    at -= 8 * steps; moved = true; clearTimeout(timer); step(steps);
+  });
+  el.addEventListener('pointerup', () => {
+    clearTimeout(timer);
+    if (pressed) up(push);
+    else if (push && !moved) { down(push); up(push); }
+    at = null;
+  });
+}
+const master = add('knob cap', 152, 180, 72, 'MASTER (VOL)');
+knob(master, volume);
+mark(master, -135 + 2.7 * vol);
+[[598, 180, 92, 'PARA'], [247, 381, 54, 'E1'], [353, 381, 54, 'E2'], [459, 381, 54, 'E3']].forEach(([x, y, size, name], e) => {
+  const el = add('knob', x, y, size, name);
+  knobs.push({ el, angle: 0 });
+  knob(el, steps => turn(e, steps), e ? null : 'p');
+  if (!e) buttons.p = el;
+});
+
+const KEYS = { ArrowLeft: 'a', ArrowRight: 'b', ' ': 'ab', Enter: 'p', Backspace: 'k',
+               g: 'G', b: 'T', x: 'E', s: 'S', m: 'D' };
+const TURNS = { q: [0, -1], w: [0, 1], e: [1, -1], r: [1, 1], t: [2, -1], y: [2, 1], u: [3, -1], i: [3, 1] };
+addEventListener('keydown', ev => {
+  if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+  if (ev.key === 'F5') { ev.preventDefault(); call('restart'); return; }
+  if (ev.key === 'z') { zoom(); return; }
+  if (ev.key in KEYS) { ev.preventDefault(); if (!ev.repeat) down(KEYS[ev.key]); }
+  else if (ev.key in TURNS) turn(...TURNS[ev.key]);
+});
+addEventListener('keyup', ev => { if (ev.key in KEYS) up(KEYS[ev.key]); });
+addEventListener('blur', () => Object.keys(buttons).forEach(up));
+addEventListener('contextmenu', ev => ev.preventDefault());
+
+function zoom() { const b = $('big'); b.style.display = b.style.display === 'block' ? 'none' : 'block'; }
+$('zoom').onclick = ev => { ev.target.blur(); zoom(); };
+$('big').onclick = zoom;
+$('restart').onclick = ev => { ev.target.blur(); call('restart'); };
+
+/* from Python: the panel's RGB565 pixels, then LEDs (bits 0-2 = A, 3-5 = B, clear = lit) and status */
+function screen(raw) {
+  const px = new Uint16Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));
+  const img = new ImageData(320, 240);
+  for (let i = 0; i < px.length; i++) {
+    const v = px[i];
+    img.data.set([(v >> 11) * 255 / 31, (v >> 5 & 63) * 255 / 63, (v & 31) * 255 / 31, 255], 4 * i);
+  }
+  $('screen').getContext('2d').putImageData(img, 0, 0);
+  $('big').getContext('2d').putImageData(img, 0, 0);
+}
+function state(leds, status) {
+  $('ledA').className = 'led ' + ((leds & 0x07) === 0x07 ? 'off' : 'on');
+  $('ledB').className = 'led ' + ((leds & 0x38) === 0x38 ? 'off' : 'on');
+  $('status').textContent = status;
+}
+addEventListener('load', () => {                     // webui.js defines `webui` by then
+  resize();
+  webui.setEventCallback(ev => { if (ev === webui.event.CONNECTED) call('ready'); });
+});
+</script>
+</body>
+</html>
