@@ -12,10 +12,12 @@ trap 'exit 1' INT TERM HUP
 if [ "$1" = panel ]; then                       # the real panel, until Ctrl-C or kill
     shift
     # waveod.conf, changed by the "waveod" command
-    IN=7 OUT=5,6 GANHO=0.3 PERIODOS=3
+    IN=7 OUT=5,6 GANHO=0.3 PERIODOS=3 MOTOR=gp150
     [ -f waveod.conf ] && . ./waveod.conf
-    ./waveod-box --data data --store data/store --nam nam --ir irs --tty /dev/ttyUSB0 \
-        --in "$IN" --out "$OUT" --out-gain "$GANHO" --periods "$PERIODOS" "$@"
+    engine="./waveod-box --data data --store data/store --nam nam --ir irs"
+    # OpenGP150 effects: no module files, and presets of their own
+    [ "$MOTOR" = og ] && engine="./waveod-og --store data/og-store"
+    $engine --tty /dev/ttyUSB0 --in "$IN" --out "$OUT" --out-gain "$GANHO" --periods "$PERIODOS" "$@"
 else
     ./panelcli - -- ./waveod-box --data data --store data/test-store --nam nam --ir irs "$@"
 fi

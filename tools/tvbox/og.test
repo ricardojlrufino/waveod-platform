@@ -1,0 +1,39 @@
+# the OpenGP150 build: start, lists, models and knobs from the panel, save, restart, read back
+# (e4040003 = Brit Stack 800, e4090004 = Tape Echo, e40a0002 = Dynamic Hall)
+ready
+wait 2000
+state
+names 7
+wait 1500
+list 4
+wait 1500
+list 9
+wait 1500
+list 10
+wait 1500
+model 4 e4040003
+knob 4 0 70
+on 4 1
+on 6 1
+model 9 e4090004
+on 9 1
+model 10 e40a0002
+on 10 1
+wait 1000
+expect 4 e4040003 1
+expect 9 e4090004 1
+expect 10 e40a0002 1
+state
+save
+restart
+ready
+wait 2000
+expect 4 e4040003 1
+expect 10 e40a0002 1
+state
+preset 2
+state
+preset 1
+expect 4 e4040003 1
+wait 11000
+state

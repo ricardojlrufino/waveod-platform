@@ -5,10 +5,10 @@ use core::ffi::c_char;
 use opengp150_core as og;
 use og::dsp::DspEngine;
 
-/// The categories offered: NAM and Amp Mix need captures uploaded, Volume is not an effect.
-const CATEGORIES: [(usize, &str); 10] = [
+/// The categories offered: NAM and Amp Mix need captures uploaded.
+const CATEGORIES: [(usize, &str); 11] = [
     (0, "PRE"), (1, "WAH"), (2, "DRIVE"), (4, "AMP"), (5, "GATE"), (6, "CAB"), (7, "EQ"), (8, "MOD"), (9, "DELAY"),
-    (10, "REVERB"),
+    (10, "REVERB"), (11, "VOL"),
 ];
 
 /// (category, model, menu) of effect i
@@ -56,6 +56,7 @@ pub struct Param {
     max: f32,
     step: f32,
     def: f32,
+    unit: i32,                  // 0 none, 1 %, 2 dB, 3 ms, 4 Hz
 }
 
 #[unsafe(no_mangle)]
@@ -89,6 +90,13 @@ pub unsafe extern "C" fn og_param(i: i32, k: i32, out: *mut Param) -> i32 {
         copy(d.name, o.name.as_mut_ptr(), o.name.len());
         (o.min, o.max, o.step) = (d.min, d.max, d.step);
         o.def = defs[d.param_idx as usize];
+        o.unit = match d.unit {
+            og::ParamUnit::Percent => 1,
+            og::ParamUnit::Db | og::ParamUnit::Dbu => 2,
+            og::ParamUnit::Ms => 3,
+            og::ParamUnit::Hz => 4,
+            _ => 0,
+        };
     }
     0
 }
@@ -129,6 +137,12 @@ pub unsafe extern "C" fn og_set(h: *mut Instance, k: i32, value: f32) {
     if let Some(d) = descs(h.cat, h.model).nth(k as usize) {
         h.engine.slots[h.cat].params[d.param_idx as usize] = value.clamp(d.min, d.max);
     }
+}
+
+/// The tempo the time parameters on a note division follow.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn og_tempo(h: *mut Instance, bpm: i32) {
+    unsafe { &mut *h }.engine.tempo_bpm = bpm.clamp(40, 250) as u16;
 }
 
 /// Interleaved stereo in place, any number of frames. Off: the signal passes (delays and reverbs keep their tails).

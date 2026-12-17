@@ -137,3 +137,18 @@ Medido em 2026-12-16 (média por bloco de 64, limite 1333 us; o áudio de saída
 | UK 50JP | 103 us | 64 us |
 | 2 x UK 50JP | 205 us | 131 us |
 | Green OD, UK 50JP, CAB, G-Chorus, Pure, Hall | 339 us | 307 us |
+
+## Versão nativa em 64 bits com os efeitos do OpenGP150
+
+`tools/tvbox/opengp150/build-box.sh` gera `.local/og64/waveod-og` (aarch64): o mesmo app, painel, presets e rotas, com
+os 55 efeitos do OpenGP150 (`src/platform/linux/og_fx.c`) no lugar dos módulos da fábrica. Não usa `library.bin` nem
+`cabs.bin`; dê a ele um `--store` próprio (os ids dos efeitos são outros). O binário é GPL-3.0-only.
+
+    panelcli - -- ./waveod-og --store data/store-og --card none < tools/tvbox/og.test     # na box
+
+Ainda faltam: NAM e IRs do usuário; no painel, esconder o catálogo de fábrica que ele traz embutido (os efeitos do
+OpenGP150 aparecem como instalados, depois dele) e dar nome à caixa e ao volume em uso. O Cab (16 parâmetros) e o EQ
+paramétrico (18) ficam com os últimos no valor padrão: os presets guardam 15.
+
+Na box, o mesmo comando `waveod` alterna os dois motores (guardado em `MOTOR=` no `waveod.conf`): `waveod og` usa o
+`waveod-og` com os presets em `data/og-store`; `waveod gp150` volta ao `waveod-box` com os presets em `data/store`.
