@@ -1,0 +1,35 @@
+# the chain modes: series as stored, parallel and dual, a block to lane B, joints; saved, another preset, restart
+ready
+state
+preset 5
+on 4 1
+state
+route 1 1 4
+expectroute 1 1 4
+state
+cell 2 6
+expectcell 2 6
+joint 3 70
+state
+route 2 1 4
+expectroute 2 1 4
+state
+save
+preset 1
+expectroute 0 1 4
+expectjoint 0 50
+expectjoint 1 100
+state
+preset 5
+expectroute 2 1 4
+expectcell 2 6
+expectjoint 3 70
+restart
+ready
+preset 5
+expectroute 2 1 4
+expectcell 2 6
+state
+route 0 1 4
+expectroute 0 1 4
+state

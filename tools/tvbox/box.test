@@ -1,0 +1,51 @@
+ready
+preset 5
+model 4 07fe7a04
+on 4 1
+on 2 1
+save
+state
+wait 60000
+preset 1
+wait 1000
+preset 5
+wait 1000
+preset 1
+wait 1000
+preset 5
+wait 1000
+preset 1
+wait 1000
+preset 5
+wait 1000
+preset 1
+wait 1000
+preset 5
+wait 1000
+preset 1
+wait 1000
+preset 5
+wait 1000
+preset 1
+wait 1000
+preset 5
+wait 1000
+preset 1
+wait 1000
+preset 5
+wait 1000
+preset 1
+wait 1000
+preset 5
+wait 1000
+preset 1
+wait 1000
+preset 5
+wait 1000
+preset 1
+wait 1000
+preset 5
+wait 1000
+expect 4 07fe7a04 1
+wait 20000
+state

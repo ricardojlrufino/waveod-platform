@@ -1,0 +1,26 @@
+# repeated blocks: a second amp into lane B (block 3, the free one), its own knobs, saved and read back after a
+# restart, removed; a place already taken is refused
+ready
+preset 5
+state
+route 2 0 6
+add 4 11 07fe7a04
+expectblock 3 4 11
+state
+knob 4 0 30
+knob 3 0 70
+save
+restart
+ready
+preset 5
+expectblock 3 4 11
+expectblock 4 4 4
+expectroute 2 0 6
+state
+remove 3
+expectblock 3 -1 -1
+add 4 6 07fe7a04
+expectblock 3 -1 -1
+add 2 11 03000000
+expectblock 3 2 11
+state

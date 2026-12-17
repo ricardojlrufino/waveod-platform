@@ -1,0 +1,57 @@
+ready
+preset 5
+model 4 07fe7a04
+on 4 1
+save
+preset 1
+preset 5
+preset 1
+preset 5
+preset 1
+preset 5
+preset 1
+preset 5
+preset 1
+preset 5
+preset 1
+preset 5
+preset 1
+preset 5
+preset 1
+preset 5
+preset 1
+preset 5
+preset 1
+preset 5
+preset 1
+preset 5
+preset 1
+preset 5
+preset 1
+preset 5
+preset 1
+preset 5
+preset 1
+preset 5
+preset 1
+preset 5
+preset 1
+preset 5
+preset 1
+preset 5
+preset 1
+preset 5
+preset 1
+preset 5
+preset 1
+preset 5
+preset 1
+preset 5
+preset 1
+preset 5
+preset 1
+preset 5
+preset 1
+preset 5
+expect 4 07fe7a04 1
+state

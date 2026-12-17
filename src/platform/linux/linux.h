@@ -1,0 +1,56 @@
+/*
+ * waveOD GP-150 as a Linux process (armhf, the TV box): the pedal's effect loader, presets and editor protocol as
+ * they are, with ALSA for the converters, a file for the flash, a serial port for Bluetooth and no screen.
+ */
+#pragma once
+
+#include <stdint.h>
+
+/* memory.c: the pedal's addresses the effect modules are linked for, with the library (DIR/library.bin) and the
+   cabinets (DIR/cabs.bin) where the flash has them */
+void memory_init(const char *dir);
+
+/* flash.c: the preset store and the VFX slots in a file */
+void flash_open(const char *path);
+uint32_t flash_written_at(void);                /* time_ms of the last write, 0 = none */
+
+/* audio.c: the block of 64 in a real-time thread. card 0 = no sound card: blocks of silence, on the clock */
+struct audio_options { const char *card; int in, out_l, out_r, periods, cpu, rt; float in_gain, out_gain; };
+void audio_open(const struct audio_options *o);
+void audio_begin(void);
+void audio_end(void);
+void audio_late(void);                          /* prints a late block, if there was one */
+void audio_report(void);                        /* blocks, xruns, the worst block, to stdout */
+void audio_mute(int on);
+/* returns once the block being processed, if any, is done: what was taken out of the chain before the call is not
+   touched by the audio after it */
+void audio_sync(void);
+uint32_t audio_blocks(void);
+uint32_t audio_xruns(void);                     /* since start */
+uint32_t audio_cpu(void);       /* the longest block since the last call, % of its time */
+
+/* link.c: the panel over a serial port, as board/gp150/bt_link.h's editor channel */
+void link_open(const char *tty, int baud);
+void link_poll(uint32_t now_ms);
+
+/* nam_block.c: each DIR/x.nam as a model of the AMP menu */
+#define NAM_MENU 4
+void nam_scan(const char *dir);
+const uint8_t *nam_entry(int i);                /* a library entry (tools/gp150/core/library.py), 0 past the last */
+int nam_is(const uint8_t *entry);
+int nam_load(int block, const uint8_t *entry);  /* 0 = it did not load */
+void nam_unload(int block);
+void nam_report(void);
+void nam_process(int block, float *io, const float *knobs, int enabled);
+
+/* ir.c: each DIR/NN-name.wav (48 kHz, mono or the first channel) as a model of the CAB menu, after the factory's
+   cabinets; NN = 1..20, the pedal's "User IR NN", which the original's presets name */
+#define CAB_MENU 6
+void ir_scan(const char *dir);
+/* the entries the computer lists them by: like the CAB engine's (cab: its library entry), with their id and name */
+void ir_describe(const uint8_t *cab);
+int ir_count(void);
+const uint8_t *ir_entry(int i);
+const char *ir_name(int i);
+int ir_slot(int i);                             /* NN */
+uint32_t ir_word(int i);                        /* what CAB IR's Init takes: the response starts 4 bytes after */

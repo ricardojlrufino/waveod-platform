@@ -1,0 +1,19 @@
+ready
+list 6
+list 4
+preset 5
+model 6 0a100004
+expect 6 0a100004 1
+state
+save
+model 6 0a100005
+expect 6 0a100005 1
+save
+restart
+ready
+expect 6 0a100005 1
+preset 1
+state
+preset 5
+expect 6 0a100005 1
+state

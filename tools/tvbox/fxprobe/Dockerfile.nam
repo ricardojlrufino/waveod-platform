@@ -1,0 +1,3 @@
+FROM docker.io/library/debian:trixie
+RUN apt-get update && apt-get install -y --no-install-recommends g++-arm-linux-gnueabihf g++-aarch64-linux-gnu \
+    libstdc++-14-dev-armhf-cross libstdc++-14-dev-arm64-cross libc6-dev-armhf-cross libc6-dev-arm64-cross python3

@@ -1,0 +1,20 @@
+# start, navigate, edit, a NAM model, save, restart, read back (07fe7a04 = MasterOF.nam)
+ready
+state
+names 7
+list 4
+preset 5
+state
+on 2 1
+model 4 07fe7a04
+knob 4 0 60
+on 4 1
+expect 4 07fe7a04 1
+state
+save
+restart
+ready
+expect 4 07fe7a04 1
+state
+preset 1
+state
