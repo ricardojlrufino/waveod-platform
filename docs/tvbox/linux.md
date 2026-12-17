@@ -1,0 +1,121 @@
+# waveod-box: a GP-150 como processo na TV box
+
+Código: `src/platform/linux/` (armhf), painel em `panel/` (cópia do wt32-sc01-waveod, env `cabo`).
+
+## Montar e testar no PC
+
+    tools/tvbox/fxprobe/nambench.sh <linux-gp150/scripts/namhost>   # fontes e objetos do NAM em .local/nam
+    tools/tvbox/build.sh                                            # .local/box/waveod-box
+    tools/tvbox/test.sh                                             # qemu + pedal.c do painel por um pty
+    tools/tvbox/test.sh tools/tvbox/switch.test                     # trocas seguidas com e sem NAM
+    (cd panel && pio run -e cabo)
+
+`.local/probe` (library.bin, cabs.bin) vem de `fxprobe/make_ref.py`: firmware de fábrica, não redistribuir.
+
+## Rodar na box
+
+    waveod-box --data DIR --store ARQUIVO --nam DIR --tty /dev/ttyUSB0
+
+Padrões: `--card GP150 --in 2 --out 1,2 --periods 3 --out-gain 0.3 --cpu 3 --rt 80`. Cada `DIR/x.nam` vira um
+modelo do bloco AMP (só o A2 Lite), com Gain e Volume.
+
+## Provado no PC (qemu, sem placa de som)
+
+- O protocolo de ponta a ponta com o `pedal.c` do painel: ler preset e lista, ligar bloco, carregar NAM, mexer
+  parâmetro, salvar, reiniciar o processo e ler de volta.
+- 50 trocas entre preset com NAM e sem. Antes de `audio_sync()` caía na primeira (bloco liberado com o áudio
+  dentro dele).
+- O painel compila com o transporte pelo cabo.
+
+## Medido na box (kernel 6.18.55-meson64-compat, placa GP150, 2026-12-16)
+
+`tools/tvbox/run-box.sh` para os serviços de áudio, roda o `panelcli` (o `pedal.c` do painel) contra o `waveod-box`
+e religa os serviços. Scripts: `box.test` (~2 min com 20 trocas) e `save.test` (30 gravações).
+
+- Preset "Clean amp" com NAM lite (MasterOF): bloco normal ~0,5 ms, pior 574 us de 1333; 0 xruns.
+- Antes de `PR_SET_THP_DISABLE` havia um bloco de 5 ms (1 xrun) uns 10 s depois do início: CPU 555 us, 1 falta de
+  página. A box tem huge pages em `always`; a atribuição ao `khugepaged` é inferência, o efeito da correção foi medido.
+
+## Painel real
+
+ESP32 gravado (só a aplicação, env `cabo`) a partir da box com `esptool --chip esp32 --no-stub` (o pacote do Debian não
+traz o stub). Conectou pelo cabo e leu o preset 1. Firmware anterior (4 MB, com Wi-Fi e login salvos) em
+`.local/panel-backup/panel-before.bin`; para voltar:
+
+    esptool --chip esp32 --no-stub --port /dev/ttyUSB0 --baud 921600 write_flash 0 panel-before.bin
+
+Na box: `waveod start` / `waveod stop` (religa os serviços).
+
+## Presets do original (.prst)
+
+    python tools/tvbox/prst.py "GP-150 Firmware V1.1.1.bin" .local/presets Backup/*.prst   # venv do fx-studio
+    ./waveod-box --data data --store data/store --import presets/*.wp                      # na box, com ele parado
+
+O número no nome do arquivo é o preset. IR de usuário (CAB) e captura no NS entram desligados. Em 2026-12-16 os 12
+de `Backup/` foram gravados na box; o arquivo anterior está em `data/store.before-import`.
+
+## Ligação com a pedaleira e configuração
+
+Padrão (`tools/tvbox/waveod.conf`): entrada 7 e saídas 5/6, o laço do bloco AMP "USB Loop" (firmware com USB Loop). O
+bloco ligado põe a box no lugar da guitarra; desligado, só a pedaleira toca. Na box, o comando `waveod`
+(`status`, `stop`, `start`, `loop`, `direct`, `gain X`, `periods N`).
+
+`direct` (entrada 2, saídas 1/2) soma a box depois da cadeia da pedaleira: medido em 2026-12-16, a cadeia fica muda
+só com o bloco USB Loop ligado, e o som chega à mistura final ~12 dB abaixo do enviado.
+
+## IRs de usuário no CAB
+
+`--ir DIR`: cada `NN-nome.wav` (48 kHz) é um modelo do CAB, tocado pelo motor de IR da fábrica; `NN` (1..20) é o
+"User IR NN" da pedaleira, que os `.prst` citam. O painel os pede como mais um bloco do protocolo de efeitos (só no
+env `cabo`). Na box: `05-WALK2N.wav` (003) e `06-Justice_IR.wav` (007, escolha do usuário). Testado no PC com
+`tools/tvbox/test.sh tools/tvbox/ir.test`; o som não foi comparado com o da pedaleira.
+
+## XRUN na tela
+
+O `waveod-box` manda `!xruns N` (texto entre os quadros) a cada 500 ms; o painel mostra sob o DSP.
+
+## Não testado
+
+- Cadeia mais cara com NAM (só este preset), 30 min seguidos, latência.
+- A tela do painel com o NAM na lista (e o uso pelo toque).
+- Instalar efeito VFX pelo painel e o reinício que se segue (`execv`).
+- Serviço systemd; Bluetooth no kernel -compat.
+
+## Modos de cadeia (série, paralelo, dual L/R)
+
+Os do waveOD (`model/route.c`, `engine/chain_prog.c`), com as 12 posições da porta como as 2 linhas x 6 células, e
+gravados no preset no formato do waveOD. Pelo cabo, o painel pede a mensagem `T_ROUTE` (0x3090, `struct
+gp_route_view`) e a partir daí os índices do protocolo são blocos, não menus: é o que permite blocos repetidos. Pela
+pedaleira (BLE, Suite) nada muda. Testes: `tools/tvbox/route.test`, `tools/tvbox/blocks.test`,
+`fxprobe DIR route MENU:ID MENU:ID`; telas: `make -C panel/sim BOX=1` e `panel/sim/cadeia.txt`.
+A opção "saída R = cópia de L" anula a segunda linha no dual.
+
+## Gravar o painel pela box no kernel 6.18.55
+
+`panel/tools/flash-box.sh root@IP` (do PC). As escritas longas falhavam porque o `usbsr-web` também abre a
+`/dev/ttyUSB0`, e o `waveod stop` o religa. Com ele parado, 3 escritas seguidas a 921600 passaram, 18 s cada
+(2026-12-16). A reinicialização da box durante uma gravação anterior não foi explicada. Precisa do esptool do
+PlatformIO (tem o stub; o do Debian não).
+
+## NAM Full
+
+No bloco NAM, o parâmetro **Full** (ON/OFF, desligado por padrão, salvo no preset) troca o A2 Lite pelo modelo grande.
+O Full não cabe em 32 bits, então roda no `waveod-nam` (64 bits, núcleo 2, `src/platform/linux/nam_helper.cpp`), que o
+`waveod-box` inicia quando o encontra ao lado dele; sem ele o parâmetro não aparece. Os dois trocam o áudio por
+`/dev/shm/waveod-nam`. Com Full o bloco atrasa 64 amostras (1,33 ms); o áudio espera até 600 us pelo resultado; se não vier, sai o Lite (a emenda estala
+e não conta como xrun)
+(`nam full: N blocks, M late` no `box.log`). Só um bloco por vez toca em Full. `tools/tvbox/build.sh` gera os dois;
+copiar os dois para a box.
+
+Medido em 2026-12-16: `waveod-nam` sozinho no ritmo do áudio, 180 s por núcleo, média 917 us, pior 1047 us de 1333.
+Dentro do `waveod-box`, cerca de 7 min em Full: 4 blocos atrasados, 0 xruns. Não testado: o som (comparação ou escuta),
+a chave no painel real, dual com dois NAM, sessão longa.
+
+**Uma reinicialização sem explicação:** a primeira execução do teste com Full derrubou a box, sem log (perdeu-se o que
+não tinha ido para o disco). As duas seguintes, iguais ou mais longas, passaram.
+
+## Depois que a box reinicia
+
+Ela volta no kernel original, sem 32 bits, e o `waveod` falha com `Exec format error`. Do PC:
+`tools/tvbox/kernel/try.sh root@IP compat` e, na box, `waveod start`.
+
