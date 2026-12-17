@@ -32,9 +32,11 @@ enum { NAME_AT = 52, ORDER_AT = 128, RECORDS_AT = 140, RECORD = 68, CHANGED_AT =
 #define WHOLE_MS    2500                /* ela confirma depois de gravar */
 #define ROUNDS      10
 #ifdef PEDAL_UART
-#define BLOCKS      10                  /* e o CAB: os IRs que o waveod da box tem */
+#define BLOCKS      11                  /* e o CAB (os IRs da box) e o VOL (só na box de catálogo próprio) */
+#define FIRST_OWN   10                  /* daqui em diante, só se a box disser que o catálogo é todo dela */
 #else
 #define BLOCKS      9
+#define FIRST_OWN   BLOCKS
 #endif
 
 struct pedal pedal = { .error = "" };
@@ -56,7 +58,7 @@ static uint32_t turned_at, want_at, asked_at, list_at, heard_at;
 /* gate, pre, wah, drive, amp, eq, mod, delay, reverb: a numeração dos efeitos VFX */
 static const uint8_t menu_of[BLOCKS] = { 5, 0, 1, 2, 4, 7, 8, 9, 10,
 #ifdef PEDAL_UART
-                                         6,
+                                         6, 11,
 #endif
 };
 
@@ -79,6 +81,7 @@ static struct {                         /* os efeitos instalados, lidos um a um 
     int size, used;
     const struct cat_effect *(*list)[SLOTS], *(*found)[SLOTS];       /* por menu */
     int count[CAT_MENUS], nfound[CAT_MENUS];
+    int own;                            /* a box não tem efeitos de fábrica: as listas dela são o catálogo */
     int block, index;                   /* o pedido em curso; block BLOCKS = lidos, -1 = falta começar */
     int waiting, tries;
     uint32_t asked_at;
@@ -440,6 +443,7 @@ static void mine_start(void)
     mine.block = mine.waiting = mine.tries = 0;
     mine.index = 0xffff;                /* só para saber quantos há */
     mine.used = 0;
+    mine.own = 0;
     memset(mine.nfound, 0, sizeof mine.nfound);
     memset(mine.count, 0, sizeof mine.count);           /* a memória deles vai ser usada de novo */
     pedal.effects++;
@@ -520,6 +524,10 @@ static void take_about(const uint8_t *p, int n)
         return;
     int menu = menu_of[mine.block], more;
     mine.waiting = mine.tries = 0;
+    if ((p[1] & 2) && !mine.own) {
+        mine.own = 1;
+        pedal.effects++;
+    }
     if (mine.index == 0xffff) {
         mine.index = get16(p + 4);
         more = mine.index > 0;
@@ -537,19 +545,24 @@ static void take_about(const uint8_t *p, int n)
         return;
     }
     mine.index = 0xffff;
-    if (++mine.block < BLOCKS)
+    if (++mine.block < (mine.own ? BLOCKS : FIRST_OWN))
         return;
+    mine.block = BLOCKS;
     for (int m = 0; m < CAT_MENUS; m++)
         for (int i = mine.nfound[m]; i--; )
             mine.list[m][mine.count[m]++] = mine.found[m][i];
     pedal.effects++;
 }
 
-int pedal_effects(int menu) { return cat_menus[menu].count + mine.count[menu]; }
+static int factory_effects(int menu) { return mine.own ? 0 : cat_menus[menu].count; }
+
+int pedal_own(void) { return mine.own; }
+
+int pedal_effects(int menu) { return factory_effects(menu) + mine.count[menu]; }
 
 const struct cat_effect *pedal_effect_at(int menu, int i)
 {
-    int factory = cat_menus[menu].count;
+    int factory = factory_effects(menu);
     return i < 0 || i >= pedal_effects(menu) ? 0 : i < factory ? &cat_menus[menu].effects[i] : mine.list[menu][i - factory];
 }
 

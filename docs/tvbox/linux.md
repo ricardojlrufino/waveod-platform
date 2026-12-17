@@ -152,3 +152,7 @@ paramétrico (18) ficam com os últimos no valor padrão: os presets guardam 15.
 
 Na box, o mesmo comando `waveod` alterna os dois motores (guardado em `MOTOR=` no `waveod.conf`): `waveod og` usa o
 `waveod-og` com os presets em `data/og-store`; `waveod gp150` volta ao `waveod-box` com os presets em `data/store`.
+
+O painel precisa do firmware desta branch (`panel/tools/flash-box.sh root@IP`): a box avisa que o catálogo é todo dela
+(bit 1 da resposta de cada lista) e o painel esconde a lista embutida da GP-150 e a loja VFX. Com o `waveod-box` o
+painel continua como antes.

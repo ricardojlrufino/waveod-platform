@@ -292,6 +292,12 @@ static void send_about(struct suite *s, uint32_t block, uint32_t index)
     if (block == VFX_BLOCKS)                    /* one more: CAB, for the user IRs (platform/linux/ir.c) */
         menu = 6;
 #endif
+#ifdef WAVEOD_OG
+    if (block == VFX_BLOCKS)                    /* no list of this box is built into the panel: CAB, */
+        menu = 6;
+    if (block == VFX_BLOCKS + 1)                /* and VOL too */
+        menu = 11;
+#endif
     uint8_t *p = begin(s, T_VFX_ABOUT, 8 + VFX_ABOUT);
     const uint8_t *entry = menu < 0 ? 0 : fx_entry(menu, (int)index, &count, &installed);
     p[0] = (uint8_t)block;
@@ -301,6 +307,9 @@ static void send_about(struct suite *s, uint32_t block, uint32_t index)
         p[1] = (uint8_t)installed;
         n += vfx_about(entry, (int)block, p + 8);
     }
+#ifdef WAVEOD_OG
+    p[1] = (uint8_t)(installed | 2);            /* bit 1: these lists are the whole catalogue */
+#endif
     put16(s->object + 10, (uint32_t)n);
     ready(s, HEAD + n);
 }

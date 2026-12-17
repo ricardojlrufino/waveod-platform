@@ -60,6 +60,23 @@ void sim_restart(void)
 }
 const uint8_t *fx_entry(int menu, int index, int *count, int *installed)
 {
+#ifdef WAVEOD_OG                        /* como o waveod-og: três por menu, todos pela lista, com este nome de tipo */
+    static uint8_t own[0x100];
+    int some = cat_menus[menu].count < 3 ? cat_menus[menu].count : 3;
+    *count = some;
+    *installed = 1;
+    if (index < 0 || index >= some)
+        return 0;
+    const struct cat_effect *o = &cat_menus[menu].effects[index];
+    memset(own, 0, sizeof own);
+    put32le(own + 0x34, o->id);
+    put32le(own + 0x38, 0x60);
+    put32le(own + 0x3c, 0x90);
+    own[0x44] = o->cost;
+    strncpy((char *)own + 0x60, o->name, 31);
+    strcpy((char *)own + 0x90, "OpenGP150");
+    return own;
+#endif
     static uint8_t factory[0x100];      /* um de fábrica, sem parâmetros: quem pergunta só quer saber que é de fábrica */
     int n = cat_menus[menu].count;
     put32le(factory + 0x38, 0x60);

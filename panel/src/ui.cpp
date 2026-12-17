@@ -664,7 +664,7 @@ static void listShow() {
   const cat_effect *now = present(modelBlock) ? pedal_effect(modelBlock) : nullptr;
   const int others = pedal_cost() - (now && pedal.on[modelBlock] ? now->cost : 0);
   int n = 0, chosenAt = -1;
-  if (vfxSlot(modelKind)) {                       // o primeiro: a vitrine do site, já neste tipo
+  if (vfxSlot(modelKind) && !pedal_own()) {       // o primeiro: a vitrine do site, já neste tipo
     const VfxItem *all;
     const int total = vfxList(&all);
     int same = 0;
@@ -725,9 +725,9 @@ static void typesShow() {
 }
 
 static void showModels() {
-  if (!cat_menus[modelKind].count) return;
+  if (!pedal_effects(modelKind)) return;
   const cat_effect *e = present(modelBlock) ? pedal_effect(modelBlock) : nullptr;
-  typeShown = e ? e->type : cat_menus[modelKind].effects[0].type;
+  typeShown = e ? e->type : pedal_effect_at(modelKind, 0)->type;
   lv_obj_scroll_to_y(ui.list, 0, LV_ANIM_OFF);
   typesShow();
   listShow();
