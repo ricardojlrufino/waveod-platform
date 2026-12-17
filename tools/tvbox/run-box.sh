@@ -16,7 +16,7 @@ if [ "$1" = panel ]; then                       # the real panel, until Ctrl-C o
     [ -f waveod.conf ] && . ./waveod.conf
     engine="./waveod-box --data data --store data/store --nam nam --ir irs"
     # OpenGP150 effects: no module files, and presets of their own
-    [ "$MOTOR" = og ] && engine="./waveod-og --store data/og-store"
+    [ "$MOTOR" = og ] && engine="./waveod-og --store data/og-store --nam nam"
     $engine --tty /dev/ttyUSB0 --in "$IN" --out "$OUT" --out-gain "$GANHO" --periods "$PERIODOS" "$@"
 else
     ./panelcli - -- ./waveod-box --data data --store data/test-store --nam nam --ir irs "$@"

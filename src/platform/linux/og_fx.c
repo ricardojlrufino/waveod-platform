@@ -1,8 +1,8 @@
 /*
  * The effects of a native build of the box: OpenGP150's (tools/tvbox/opengp150, GPL-3.0-only) behind the interface of
  * ui/gp150/gp_model.h, in place of board/gp150/fx.c and the factory's modules. Its 11 categories are the app's menus
- * in order (NS, the captures, has none yet). Each block is an instance of its own; the panel is told of the effects
- * by records in the factory library's format, made here.
+ * in order. Each block is an instance of its own; the panel is told of the effects by records in the factory
+ * library's format, made here. The NAM captures (nam_block.c) are amps after OpenGP150's.
  *
  * GP_KNOBS is 15 and the screen's list 12: an effect with more parameters keeps the rest at their defaults.
  */
@@ -23,20 +23,23 @@
 #define META        0x34u
 #define BLOCK_US    (1000000u * FX_FRAMES / 48000u)
 
-/* a library entry: what vfx_about and the panel read of one */
+/* a library entry: what vfx_about and the panel read of one. Those of nam_block.c are of the same layout */
+struct meta { uint32_t id, name, type, link; uint16_t cost, nparams; uint32_t params; };
+struct rparam { uint32_t name; float min, max, step, def; uint8_t knob, unused, sync, unit; };
 struct record {
     uint8_t head[META];
-    struct { uint32_t id, name, type, link; uint16_t cost, nparams; uint32_t params; } meta;
+    struct meta meta;
     char name[32], type[12];
-    struct { uint32_t name; float min, max, step, def; uint8_t knob, unused, sync, unit; } param[GP_KNOBS];
+    struct rparam param[GP_KNOBS];
     char param_name[GP_KNOBS][24];
 };
 
 static struct record records[64];
-static int first_of[GP_MENUS], nof[GP_MENUS];
+static int first_of[GP_MENUS], nof[GP_MENUS], nnam;
 static og_instance *inst[GP_BLOCKS];
 static int8_t menu_of[GP_BLOCKS];
 static uint8_t model[GP_BLOCKS], enabled[GP_BLOCKS];
+static uint8_t captured[GP_BLOCKS];             /* the block runs a NAM capture */
 static float knobs[GP_BLOCKS][GP_KNOBS];
 static int bpm = 120;
 static struct path {
@@ -88,15 +91,44 @@ static void make_records(void)
     }
 }
 
-static int entry_of(int b) { return first_of[menu_of[b]] + model[b]; }
+/* model i of a menu: OpenGP150's and, among the amps, the captures after them */
+static const uint8_t *entry_at(int menu, int i)
+{
+    if (i < nof[menu])
+        return (const uint8_t *)&records[first_of[menu] + i];
+    return menu == NAM_MENU ? nam_entry(i - nof[menu]) : 0;
+}
+
+static int models_of(int menu) { return nof[menu] + (menu == NAM_MENU ? nnam : 0); }
+static const uint8_t *entry_of(int b) { return entry_at(menu_of[b], model[b]); }
+
+static struct meta meta_of(const uint8_t *e)
+{
+    struct meta m;
+    memcpy(&m, e + META, sizeof m);
+    return m;
+}
+
+static struct rparam param_of(const uint8_t *e, int k)
+{
+    struct rparam p;
+    memcpy(&p, e + meta_of(e).params + (uint32_t)k * sizeof p, sizeof p);
+    return p;
+}
+
+static const char *text_at(const uint8_t *e, uint32_t at) { return (const char *)e + at; }
 
 /* out of the audio's way and freed */
 static void unload(int b)
 {
     og_instance *old = inst[b];
+    const int nam = captured[b];
     inst[b] = 0;
+    captured[b] = 0;
     audio_sync();
     og_free(old);
+    if (nam)
+        nam_unload(b);
 }
 
 /* a new instance with the block's knobs, run once before the audio sees it: the memory of its delay lines is taken on
@@ -104,10 +136,16 @@ static void unload(int b)
 static void load(int b)
 {
     unload(b);
-    og_instance *h = og_new(entry_of(b));
+    const uint8_t *e = entry_of(b);
+    if (nam_is(e)) {
+        if (nam_load(b, e))
+            __atomic_store_n(&captured[b], 1, __ATOMIC_RELEASE);
+        return;
+    }
+    og_instance *h = og_new(first_of[menu_of[b]] + model[b]);
     if (!h)
         return;
-    for (int k = 0; k < records[entry_of(b)].meta.nparams; k++)
+    for (int k = 0; k < meta_of(e).nparams; k++)
         og_set(h, k, knobs[b][k]);
     og_tempo(h, bpm);
     float silence[2 * FX_FRAMES] = { 0 };
@@ -117,9 +155,9 @@ static void load(int b)
 
 static void defaults(int b)
 {
-    const struct record *r = &records[entry_of(b)];
+    const uint8_t *e = entry_of(b);
     for (int k = 0; k < GP_KNOBS; k++)
-        knobs[b][k] = k < r->meta.nparams ? r->param[k].def : 0.0f;
+        knobs[b][k] = k < meta_of(e).nparams ? param_of(e, k).def : 0.0f;
 }
 
 void fx_setup(int installed)
@@ -127,6 +165,8 @@ void fx_setup(int installed)
     (void)installed;
     vfx_init(0);                /* the panel's questions about installed effects get "none" */
     make_records();
+    while (nam_entry(nnam))         /* scanned before this (main.c) */
+        nnam++;
     memset(menu_of, -1, sizeof menu_of);
 }
 
@@ -140,7 +180,7 @@ int gp_fx_assign(int b, int menu)
     menu_of[b] = (int8_t)(menu < 0 ? -1 : menu);
     model[b] = 0;
     memset(knobs[b], 0, sizeof knobs[b]);
-    if (menu >= 0 && nof[menu]) {
+    if (menu >= 0 && models_of(menu)) {
         defaults(b);
         load(b);
     }
@@ -148,14 +188,22 @@ int gp_fx_assign(int b, int menu)
 }
 
 int gp_fx_menu(int b) { return menu_of[b]; }
-int gp_fx_models(int b) { return menu_of[b] < 0 ? 0 : nof[menu_of[b]]; }
+int gp_fx_models(int b) { return menu_of[b] < 0 ? 0 : models_of(menu_of[b]); }
 int gp_fx_model(int b) { return model[b]; }
-const char *gp_fx_model_name(int b, int i) { return records[first_of[menu_of[b]] + i].name; }
-const char *gp_fx_model_type(int b, int i) { return records[first_of[menu_of[b]] + i].type; }
-int gp_fx_model_cost(int b, int i) { return records[first_of[menu_of[b]] + i].meta.cost; }
+const char *gp_fx_model_name(int b, int i)
+{
+    const uint8_t *e = entry_at(menu_of[b], i);
+    return text_at(e, meta_of(e).name);
+}
+const char *gp_fx_model_type(int b, int i)
+{
+    const uint8_t *e = entry_at(menu_of[b], i);
+    return text_at(e, meta_of(e).type);
+}
+int gp_fx_model_cost(int b, int i) { return meta_of(entry_at(menu_of[b], i)).cost; }
 uint32_t gp_fx_model_id(int b, int i)
 {
-    return menu_of[b] == GP_MENU_CAB ? (uint32_t)i : records[first_of[menu_of[b]] + i].meta.id;
+    return menu_of[b] == GP_MENU_CAB ? (uint32_t)i : meta_of(entry_at(menu_of[b], i)).id;
 }
 uint32_t gp_fx_cab_id(int i)
 {
@@ -177,24 +225,25 @@ int gp_fx_cost(int b) { return gp_fx_models(b) ? gp_fx_model_cost(b, model[b]) :
 
 int gp_fx_params(int b)
 {
-    int n = gp_fx_models(b) ? records[entry_of(b)].meta.nparams : 0;
+    int n = gp_fx_models(b) ? meta_of(entry_of(b)).nparams : 0;
     return n < GP_PARAMS_MAX ? n : GP_PARAMS_MAX;
 }
 
 void gp_fx_param(int b, int k, struct gp_param *out)
 {
-    const struct record *r = &records[entry_of(b)];
-    *out = (struct gp_param){ .name = r->param_name[k], .min = r->param[k].min, .max = r->param[k].max,
-                              .step = r->param[k].step, .value = knobs[b][k] };
+    const uint8_t *e = entry_of(b);
+    const struct rparam p = param_of(e, k);
+    *out = (struct gp_param){ .name = text_at(e, p.name), .min = p.min, .max = p.max, .step = p.step,
+                              .value = knobs[b][k] };
 }
 
-/* the value of parameter k, kept in its range; whether it changed */
+/* the value of parameter k, kept in its range; whether it changed. A capture's knobs are read by nam_process */
 int gp_fx_set_knob(int b, int k, float value)
 {
-    if (!gp_fx_models(b) || k < 0 || k >= records[entry_of(b)].meta.nparams)
+    if (!gp_fx_models(b) || k < 0 || k >= meta_of(entry_of(b)).nparams)
         return 0;
-    const float min = records[entry_of(b)].param[k].min, max = records[entry_of(b)].param[k].max;
-    value = value < min ? min : value > max ? max : value;
+    const struct rparam p = param_of(entry_of(b), k);
+    value = value < p.min ? p.min : value > p.max ? p.max : value;
     if (knobs[b][k] == value)
         return 0;
     knobs[b][k] = value;
@@ -253,9 +302,9 @@ void gp_fx_tempo(int beats)
    only */
 const uint8_t *fx_entry(int menu, int index, int *count, int *installed)
 {
-    *count = menu >= 0 && menu < GP_MENUS ? nof[menu] : 0;
+    *count = menu >= 0 && menu < GP_MENUS ? models_of(menu) : 0;
     *installed = 1;
-    return index >= 0 && index < *count ? (const uint8_t *)&records[first_of[menu] + index] : 0;
+    return index >= 0 && index < *count ? entry_at(menu, index) : 0;
 }
 
 static void run(uint32_t b, float *io)
@@ -263,6 +312,8 @@ static void run(uint32_t b, float *io)
     og_instance *h = __atomic_load_n(&inst[b], __ATOMIC_ACQUIRE);
     if (h)
         og_process(h, io, FX_FRAMES, enabled[b]);
+    else if (__atomic_load_n(&captured[b], __ATOMIC_ACQUIRE))
+        nam_process((int)b, io, knobs[b], enabled[b]);
 }
 
 struct span { const struct path *path; int pos; uint32_t no_cab; };

@@ -153,9 +153,11 @@ int main(int argc, char **argv)
     /* khugepaged collapsing the effects' memory stalls the audio for milliseconds, mlockall or not */
     if (prctl(PR_SET_THP_DISABLE, 1, 0, 0, 0))
         perror("THP");
-#ifdef WAVEOD_OG                        /* the OpenGP150 effects (og_fx.c): no factory library, no captures yet */
-    (void)data, (void)nam, (void)ir;
+#ifdef WAVEOD_OG                        /* the OpenGP150 effects (og_fx.c): no factory library, no user IRs yet */
+    (void)data, (void)ir;
     flash_open(store);
+    if (nam)
+        nam_scan(nam);
 #else
     memory_init(data);
     flash_open(store);
@@ -203,9 +205,7 @@ int main(int argc, char **argv)
         if (now - report_at >= 10000) {
             report_at = now;
             audio_report();
-#ifndef WAVEOD_OG
             nam_report();
-#endif
         }
         usleep(POLL_US);
     }
