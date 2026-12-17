@@ -8,7 +8,8 @@
 #include "ui/gp150/gp_presets.h"
 
 enum { T_VFX_WRITE = 0x1000, T_VFX_ABOUT, T_VFX_RESTART, T_VFX_INFO, T_LIST = 0x1010, T_SAVE = 0x1020, T_HELLO = 0x1070, T_PRESET = 0x3011, T_ON = 0x3031, T_MODEL = 0x3032,
-       T_KNOB = 0x3033, T_ORDER = 0x3034, T_CHANGED = 0x3070 };
+       T_KNOB = 0x3033, T_ORDER = 0x3034, T_CHANGED = 0x3070,
+       T_ROUTE = 0x3090 };       /* ours, not the Suite's: struct gp_route_view */
 enum { OP_WRITE = 0, OP_READ = 3 };
 
 #define HEAD 12
@@ -167,6 +168,13 @@ static void send_preset(struct suite *s, int n)
     memcpy(s->knob, v.knob, sizeof s->knob);
 }
 
+static void send_route(struct suite *s)
+{
+    gp_app_route(&s->route);
+    memcpy(begin(s, T_ROUTE, sizeof s->route), &s->route, sizeof s->route);
+    ready(s, HEAD + (int)sizeof s->route);
+}
+
 /* ---- what is told without being asked ------------------------------------------------------------------- */
 
 static void tell_changed(struct suite *s)
@@ -182,6 +190,14 @@ static void tell_changed(struct suite *s)
 static int tell(struct suite *s)
 {
     struct gp_preset_view v;
+    if (s->blocks) {                    /* first: what the indexes below are */
+        struct gp_route_view route;
+        gp_app_route(&route);
+        if (memcmp(&route, &s->route, sizeof route)) {
+            send_route(s);
+            return 1;
+        }
+    }
     if (s->preset != gp_state.preset) {
         send_preset(s, (int)gp_state.preset);
         return 1;
@@ -272,6 +288,10 @@ static void send_status(struct suite *s, uint32_t tag, uint32_t status, uint32_t
 static void send_about(struct suite *s, uint32_t block, uint32_t index)
 {
     int count = 0, installed = 0, menu = vfx_menu((int)block), n = 8;
+#ifdef WAVEOD_LINUX
+    if (block == VFX_BLOCKS)                    /* one more: CAB, for the user IRs (platform/linux/ir.c) */
+        menu = 6;
+#endif
     uint8_t *p = begin(s, T_VFX_ABOUT, 8 + VFX_ABOUT);
     const uint8_t *entry = menu < 0 ? 0 : fx_entry(menu, (int)index, &count, &installed);
     p[0] = (uint8_t)block;
@@ -287,6 +307,7 @@ static void send_about(struct suite *s, uint32_t block, uint32_t index)
 
 int suite_next(struct suite *s, int max, const uint8_t **part, int *total, int *offset)
 {
+    gp_app_remote_blocks(s->blocks);
     if (s->at >= s->len) {
         if (s->nasked) {
             unsigned tag = s->asked[0].tag, index = s->asked[0].index, more = s->asked[0].more;
@@ -298,6 +319,8 @@ int suite_next(struct suite *s, int max, const uint8_t **part, int *total, int *
                 send_saved(s, (int)index);
             } else if (tag == T_CHANGED) {
                 tell_changed(s);
+            } else if (tag == T_ROUTE) {
+                send_route(s);
             } else if (tag == T_VFX_WRITE || tag == T_VFX_RESTART) {
                 send_status(s, tag, more, index);
                 restart |= tag == T_VFX_RESTART;
@@ -342,7 +365,7 @@ static void ask(struct suite *s, unsigned tag, unsigned index) { ask_more(s, tag
 
 void suite_close(struct suite *s)
 {
-    s->open = s->nasked = s->len = s->at = 0;
+    s->open = s->nasked = s->len = s->at = s->blocks = 0;
 }
 
 /* Each change is written down as done, as the other side will show it: where the pedal did otherwise (no DSP left, a
@@ -355,7 +378,11 @@ static int take_write(struct suite *s, unsigned tag, const uint8_t *p, int n)
     } else if (tag == T_MODEL && n >= 5 && p[4] < GP_MENUS) {
         int m = p[4];
         struct gp_preset_view v;
-        gp_app_remote_model(m, rd32(p));
+        if (s->blocks && n >= 7 && gp_app_place(m) < 0) {
+            gp_app_remote_add(m, p[5], p[6], rd32(p));
+            memset(&s->route, 0xfe, sizeof s->route);   /* told again, refused (place taken, no memory) or not */
+        } else
+            gp_app_remote_model(m, rd32(p));
         gp_app_playing(&v);
         s->id[m] = rd32(p);
         memcpy(s->knob[m], v.knob[m], sizeof s->knob[m]);
@@ -370,6 +397,11 @@ static int take_write(struct suite *s, unsigned tag, const uint8_t *p, int n)
     } else if (tag == T_ORDER && n >= GP_MENUS) {
         memcpy(s->order, p, GP_MENUS);
         gp_app_remote_order(p);
+    } else if (tag == T_ROUTE && n >= (int)sizeof s->route) {
+        struct gp_route_view v;                 /* tell() answers with what was done with it */
+        memcpy(&v, p, sizeof v);
+        s->route = v;
+        gp_app_remote_route(&v);
     } else if (tag == T_SAVE && n >= 4) {
         char name[17];
         uint32_t to = rd32(p);
@@ -400,6 +432,7 @@ int suite_take(struct suite *s, const uint8_t *body, int len)
     const uint8_t *p = body + 8;
     int n = len - 8;
     int known = 1;
+    gp_app_remote_blocks(s->blocks);
     if (!s->open) {                     /* changes count from here, what this message does included */
         struct gp_preset_view v;
         gp_app_playing(&v);
@@ -415,6 +448,8 @@ int suite_take(struct suite *s, const uint8_t *body, int len)
         known = take_write(s, tag, p, n);
     else if (body[0] != OP_READ)
         known = 0;
+    else if (tag == T_ROUTE)
+        ask(s, tag, 0), s->blocks = 1;
     else if (tag == T_LIST || tag == T_HELLO || tag == T_CHANGED || tag == T_VFX_INFO)
         ask(s, tag, 0);
     else if (tag == T_VFX_ABOUT && n >= 4)

@@ -1,6 +1,9 @@
 /* See gp_app.h. */
 #include "ui/gp150/gp_app.h"
 #include "ui/i18n.h"
+#include "engine/chain.h"
+#include "model/route.h"
+#include <string.h>
 
 #define FAST_MS 60                      /* detents closer than this on a range of more than 200 steps */
 #define FAST_STEPS 20
@@ -121,13 +124,36 @@ void gp_app_view(int32_t out[GP_PLACES])
 }
 
 /* the chain changed: tell whoever runs the effects, and keep a selected block that is in it */
+/* the chain as waveod's routing sees it: each block in the cell of its place */
+static struct preset *routed(void)
+{
+    static struct preset p;             /* too large for the stack */
+    struct preset_route *r = &p.route;
+    memset(r, 0, sizeof *r);
+    memset(r->cell, -1, sizeof r->cell);
+    r->mode = (uint8_t)gp_state.route_mode;
+    r->split = (uint8_t)gp_state.split;
+    r->merge = (uint8_t)gp_state.merge;
+    for (int k = 0; k < JOINT_PARAMS; k++)
+        r->joint[k] = (uint8_t)gp_state.joint[k];
+    for (int i = 0; i < GP_PLACES; i++) {
+        int b = block_at(gp_state.chain, i);
+        if (b >= 0)
+            r->cell[b] = (int8_t)i;
+    }
+    route_apply_order(&p);
+    return &p;
+}
+
 static void send_order(void)
 {
+    const struct preset *p = routed();
+    struct chain_prog prog;
     uint8_t order[GP_BLOCKS];
-    int n = gp_app_blocks();
-    for (int k = 0; k < n; k++)
-        order[k] = (uint8_t)gp_app_block(k);
-    gp_fx_order(order, n);
+    for (int k = 0; k < p->count; k++)
+        order[k] = (uint8_t)p->order[k];
+    route_program(p, &prog);
+    gp_fx_order(order, p->count, &prog);
 }
 
 static void chain_changed(void)
@@ -769,8 +795,15 @@ void gp_app_init(void)
 
 /* ---- what the original's editor asks for ----------------------------------------------------------------- */
 
+static int by_block;
+
+void gp_app_remote_blocks(int on) { by_block = on; }
+int gp_app_by_block(void) { return by_block; }
+
 static int first_of(int menu)
 {
+    if (by_block)
+        return menu >= 0 && menu < GP_BLOCKS && gp_app_place(menu) >= 0 ? menu : -1;
     for (int i = 0; i < GP_PLACES; i++) {
         int b = block_at(gp_state.chain, i);
         if (b >= 0 && gp_fx_menu(b) == menu)
@@ -869,11 +902,16 @@ static int model_by_id(int b, uint32_t id)
     return -1;
 }
 
-void gp_app_remote_model(int menu, uint32_t id)
+void gp_app_remote_model(int key, uint32_t id)
 {
-    int b = first_of(menu), m = b < 0 ? -1 : model_by_id(b, id);
+    int b = first_of(key), m = b < 0 ? -1 : model_by_id(b, id), menu = key;
+    if (by_block) {
+        if (b < 0)
+            return;                     /* one is added by gp_app_remote_add */
+        menu = gp_fx_menu(b);
+    }
     if (m < 0 && id == GP_NO_EFFECT && (b >= 0 || menu != GP_MENUS - 1)) {  /* VOL's only model has that id */
-        gp_app_remote_on(menu, 0);
+        gp_app_remote_on(key, 0);
         return;
     }
     if (m < 0 && b >= 0)
@@ -925,6 +963,8 @@ void gp_app_remote_knob(int menu, uint32_t id, int knob, float value)
 
 void gp_app_remote_order(const uint8_t menus[GP_MENUS])
 {
+    if (by_block)
+        return;                         /* the places go with the routing */
     int32_t next[GP_PLACES], moved[GP_MENUS];
     int n = 0, k = 0, same = 1;
     unsigned seen = 0;
@@ -947,6 +987,136 @@ void gp_app_remote_order(const uint8_t menus[GP_MENUS])
     for (int i = 0; i < GP_PLACES; i++)
         gp_state.chain[i] = next[i];
     chain_changed();
+    settled();
+}
+
+void gp_app_route(struct gp_route_view *v)
+{
+    memset(v, 0, sizeof *v);
+    v->mode = (uint8_t)gp_state.route_mode;
+    v->split = (uint8_t)gp_state.split;
+    v->merge = (uint8_t)gp_state.merge;
+    for (int k = 0; k < JOINT_PARAMS; k++)
+        v->joint[k] = (uint8_t)gp_state.joint[k];
+    for (int b = 0; b < GP_BLOCKS; b++) {
+        int at = gp_app_place(b);
+        v->cell[b] = at < 0 ? 0xff : (uint8_t)at;
+        v->menu[b] = at < 0 ? 0xff : (uint8_t)gp_fx_menu(b);
+    }
+}
+
+int gp_app_path(uint8_t order[GP_BLOCKS])
+{
+    const struct preset *p = routed();
+    for (int k = 0; k < p->count; k++)
+        order[k] = (uint8_t)p->order[k];
+    return p->count;
+}
+
+static void forget_feet(int b)
+{
+    for (int f = 0; f < 2; f++)
+        gp_state.stomp_blocks[f] &= ~(1 << b);
+}
+
+void gp_app_remote_route(const struct gp_route_view *v)
+{
+    int32_t next[GP_PLACES];
+    unsigned gone = 0;
+    if (v->mode >= ROUTE_MODES)
+        return;
+    for (int i = 0; i < GP_PLACES; i++)
+        next[i] = gp_state.chain[i];
+    for (int b = 0; b < GP_BLOCKS; b++) {       /* out of their places first: two may swap */
+        int at = gp_app_place(b);
+        if (at >= 0)
+            next[at] = -1;
+    }
+    for (int b = 0; b < GP_BLOCKS; b++) {
+        if (gp_app_place(b) < 0)
+            continue;                           /* not added here */
+        if (v->cell[b] >= GP_PLACES) {
+            gone |= 1u << b;
+            continue;
+        }
+        if (block_at(next, v->cell[b]) >= 0)
+            return;                             /* a place taken by two */
+        next[v->cell[b]] = b;
+    }
+    int moves = 0;
+    for (int i = 0; i < GP_PLACES; i++)
+        moves |= block_at(next, i) != block_at(gp_state.chain, i);
+
+    /* split and merge kept in range as waveod does */
+    struct preset *p = routed();
+    p->route.mode = ROUTE_SERIAL;
+    route_set(p, v->mode, v->split, v->merge);
+    int split = p->route.split, merge = p->route.merge;
+    int relink = v->mode != gp_state.route_mode ||
+                 (v->mode != ROUTE_SERIAL && (split != gp_state.split || merge != gp_state.merge));
+    int mix = 0;
+    for (int k = 0; k < JOINT_PARAMS; k++)
+        mix |= (v->joint[k] > 100 ? 100 : v->joint[k]) != gp_state.joint[k];
+    if (!moves && !relink && !mix)
+        return;
+    settle();
+    gp_state.route_mode = v->mode;
+    if (v->mode != ROUTE_SERIAL) {
+        gp_state.split = split;
+        gp_state.merge = merge;
+    }
+    for (int k = 0; k < JOINT_PARAMS; k++)
+        gp_state.joint[k] = v->joint[k] > 100 ? 100 : v->joint[k];
+    for (int i = 0; i < GP_PLACES; i++)
+        gp_state.chain[i] = next[i];
+    if (moves || relink) {
+        chain_changed();
+        for (int b = 0; b < GP_BLOCKS; b++) {   /* out of the audio by now */
+            if (!(gone >> b & 1))
+                continue;
+            gp_state.on[b] = 0;
+            gp_fx_enable(b, 0);
+            gp_fx_assign(b, -1);
+            forget_feet(b);
+        }
+    } else {                                    /* a level: the steps are swapped whole, no fade */
+        gp_state.changed = 1;
+        send_order();
+    }
+    settled();
+}
+
+void gp_app_remote_add(int b, int menu, int cell, uint32_t id)
+{
+    if (b < 0 || b >= GP_BLOCKS || menu < 0 || menu >= GP_MENUS || cell < 0 || cell >= GP_PLACES ||
+        gp_app_place(b) >= 0 || block_at(gp_state.chain, cell) >= 0)
+        return;
+    settle();
+    gp_fx_mute(1);
+    for (int i = 0; i < GP_PLACES; i++)
+        if (gp_state.chain[i] == b)
+            gp_state.chain[i] = -1;             /* a place it took without a model */
+    send_order();
+    gp_state.on[b] = 0;
+    gp_fx_enable(b, 0);
+    int m = !gp_fx_assign(b, menu) && gp_fx_models(b) ? model_by_id(b, id) : -1;
+    if (m < 0) {
+        gp_fx_assign(b, -1);                    /* no memory, or not one of waveod's: the panel reads it gone */
+    } else {
+        forget_feet(b);
+        gp_state.chain[cell] = b;
+        if (!gp_app_fits(b, m))
+            gp_state.full = 1;
+        gp_fx_load(b, m);
+        if (gp_app_cost() + gp_fx_cost(b) <= 100) {
+            gp_state.on[b] = 1;
+            gp_fx_enable(b, 1);
+        }
+        gp_presets_placed(b, 1);
+        gp_state.changed = 1;
+        send_order();
+    }
+    gp_fx_mute(0);
     settled();
 }
 

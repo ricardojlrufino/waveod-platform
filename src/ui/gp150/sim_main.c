@@ -146,7 +146,7 @@ int gp_fx_cost(int b) { return gp_fx_models(b) ? fakes[menu_of[b]][chosen[b]].co
 int gp_fx_params(int b) { return gp_fx_models(b) ? (menu_of[b] == 11 ? 1 : PARAMS) : 0; }
 void gp_fx_param(int b, int k, struct gp_param *out) { *out = params[b][k]; }
 void gp_fx_enable(int b, int on) { (void)b; (void)on; }
-void gp_fx_order(const uint8_t *blocks, int n) { (void)blocks; (void)n; }
+void gp_fx_order(const uint8_t *blocks, int n, const struct chain_prog *prog) { (void)blocks; (void)n; (void)prog; }
 void gp_fx_set(int b, int k, float value) { params[b][k].value = value; }
 void gp_fx_outputs(int mono_r, int no_cab) { (void)mono_r; (void)no_cab; }
 void gp_fx_tempo(int bpm) { (void)bpm; }

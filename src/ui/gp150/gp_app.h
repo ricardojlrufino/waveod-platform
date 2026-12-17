@@ -126,6 +126,9 @@ struct gp_state {
     int32_t bpm;                        /* of the preset */
     int32_t language;                   /* enum i18n_lang; kept with the settings */
     int32_t adding;                     /* models screen: the block being chosen is new */
+    /* of the preset: the routing, waveod's (model/route.h). The places are its cells: 0..5 row 1, 6..11 row 2 */
+    int32_t route_mode, split, merge;
+    int32_t joint[6];                   /* enum route_joint */
 };
 
 struct gp_status {                      /* filled by the platform */
@@ -184,6 +187,21 @@ void gp_app_remote_model(int menu, uint32_t id);                /* a block is ad
 void gp_app_remote_knob(int menu, uint32_t id, int knob, float value);  /* id: the effect it is meant for */
 void gp_app_remote_order(const uint8_t menus[GP_MENUS]);        /* repeated blocks keep their places */
 int gp_app_remote_save(int n, const char *name);                /* 0 = written; n is then the preset in use */
+/* The routing and the blocks, as the panel sees them: bytes only */
+struct gp_route_view {
+    uint8_t mode, split, merge, zero;
+    uint8_t joint[6], zero2[2];
+    uint8_t cell[GP_BLOCKS];            /* by block: 0..11; 0xff = not in the chain */
+    uint8_t menu[GP_BLOCKS];            /* by block; 0xff = not in the chain */
+};
+void gp_app_route(struct gp_route_view *v);
+void gp_app_remote_route(const struct gp_route_view *v);        /* by block: moved, or removed (cell 0xff) */
+/* Who asked for the routing speaks of blocks, not of menus: the `menu` of the calls above is then a block, and so
+   are the indexes of gp_app_playing's view (its order is the path) */
+void gp_app_remote_blocks(int on);
+int gp_app_by_block(void);
+int gp_app_path(uint8_t order[GP_BLOCKS]);                      /* the blocks as the audio runs them */
+void gp_app_remote_add(int block, int menu, int cell, uint32_t id);     /* a free block into an empty place */
 int gp_app_cost(void);                                          /* DSP cost of the chain */
 int gp_app_ordinal(int block);                                  /* 1.. among several of its menu, 0 if the only */
 int gp_app_fits(int block, int model);                          /* the chain with it stays within the DSP */

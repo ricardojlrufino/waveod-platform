@@ -17,9 +17,18 @@
 #include "board/gp150/vfx.h"
 #include "board/gp150/windows.h"
 #include "platform/safety.h"
+#include "engine/chain.h"
 #include "engine/module_call.h"
 #include "ui/gp150/gp_app.h"
 #include "ui/i18n.h"
+#ifdef WAVEOD_LINUX
+#include "platform/linux/linux.h"
+static uint8_t native[GP_BLOCKS];               /* the block runs a NAM capture (platform/linux/nam_block.c) */
+static int factory_cabs;                        /* the CAB models from here on are user IRs (platform/linux/ir.c) */
+#define USER_IR(menu, i) ((menu) == MENU_CAB && (i) >= factory_cabs)
+#else
+#define USER_IR(menu, i) 0
+#endif
 
 #define LIBRARY     0x60800000u
 #define CABS        0x609c0000u         /* records of 0x48 bytes from 0x58, responses of 0x2000 from 0x1000 */
@@ -69,7 +78,12 @@ static uint8_t enabled[GP_BLOCKS];
 static uint32_t process_at[GP_BLOCKS];          /* 0 = not loaded: the audio passes it by */
 static const uint8_t *shown[GP_BLOCKS][GP_PARAMS_MAX];    /* parameter records on the screen */
 static uint8_t nshown[GP_BLOCKS];
-static volatile uint8_t order[GP_BLOCKS], norder;
+/* the chain the audio runs: written whole into the one not in use, then switched */
+static struct path {
+    uint8_t n, order[GP_BLOCKS];
+    struct chain_prog prog;             /* the routing's steps over `order`; prog.n = 0: in series */
+} paths[2];
+static volatile uint8_t path_cur;
 static volatile uint32_t peak;
 static volatile uint8_t no_cab;                 /* bit 0 = output L, bit 1 = R without the cabinet */
 
@@ -140,6 +154,10 @@ static void find_models(int menu)
         if (of == menu && !known)
             add_model(menu, entry);
     }
+#ifdef WAVEOD_LINUX
+    for (int i = 0; menu == NAM_MENU && nam_entry(i); i++)
+        add_model(menu, nam_entry(i));
+#endif
     for (int k = 0; k < nmodels[menu]; k++)
         if (first_id[menu] && id_of(models[menu][k]) == first_id[menu])
             first[menu] = (uint8_t)k;
@@ -148,6 +166,13 @@ static void find_models(int menu)
 /* for the computer: the factory's in the order of the list, then the user's */
 const uint8_t *fx_entry(int menu, int index, int *count, int *installed)
 {
+#ifdef WAVEOD_LINUX
+    if (menu == MENU_CAB) {                     /* the user IRs are what was installed there */
+        *count = ir_count();
+        *installed = 1;
+        return ir_entry(index);
+    }
+#endif
     *count = menu == MENU_CAB ? 0 : nmodels[menu];
     for (*installed = 0; *installed < 2; ++*installed)
         for (int k = 0; k < *count; k++)
@@ -172,10 +197,33 @@ static void find_cabs(void)
             cab_name[n][i] = name[i];
     }
     nmodels[MENU_CAB] = (uint8_t)n;
+#ifdef WAVEOD_LINUX
+    factory_cabs = n;
+    if (n) {
+        ir_describe(models[MENU_CAB][0]);
+        nmodels[MENU_CAB] = (uint8_t)(n + ir_count());
+    }
+#endif
 }
 
 static const uint8_t *entry_in(int menu, int i) { return models[menu][menu == MENU_CAB ? 0 : i]; }
 static const uint8_t *entry_of(int b, int i) { return entry_in(menu_of[b], i); }
+
+#ifdef WAVEOD_LINUX
+/* A Linux process (tools/tvbox): the library is a file mapped at LIBRARY, the cycle counter is the clock at the
+   pedal's 600 MHz, and the caches of the code just written have to be told (the pedal's barriers do not do that) */
+#include <time.h>
+static void flash_whole_chip(void) {}
+static uint32_t cycles(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (uint32_t)(((uint64_t)t.tv_sec * 1000000000u + (uint64_t)t.tv_nsec) * 3u / 5u);
+}
+#define CODE_WRITTEN(at, n) __builtin___clear_cache((char *)(uintptr_t)(at), (char *)(uintptr_t)((at) + (n)))
+#else
+static uint32_t cycles(void) { return W32(DWT_CYCCNT); }
+#define CODE_WRITTEN(at, n) ((void)0)
 
 /* the code runs from RAM: nothing reads the flash while the controller is changed */
 static void flash_whole_chip(void)
@@ -187,6 +235,7 @@ static void flash_whole_chip(void)
     while (W32(FLEXSPI_MCR0) & 1u) {}
     __asm volatile("dsb\n isb");
 }
+#endif
 
 /* the model's parameter records, and its default values */
 static void defaults(int b)
@@ -257,11 +306,23 @@ static int load(int b)
 {
     process_at[b] = 0;                          /* the audio interrupt leaves the windows alone */
     __asm volatile("dsb");
+#ifdef WAVEOD_LINUX
+    audio_sync();
+    native[b] = 0;
+    nam_unload(b);
+#endif
     int menu = menu_of[b];
     if (menu < 0 || !nmodels[menu])
         return 0;
     const struct window *w = &window[menu];
     const uint8_t *entry = entry_of(b, model[b]);
+#ifdef WAVEOD_LINUX
+    if (nam_is(entry)) {
+        native[b] = 1;
+        process_at[b] = (uint32_t)nam_load(b, entry);       /* only says it is loaded: run() calls nam_process */
+        return 0;
+    }
+#endif
     const uint32_t *e = (const uint32_t *)entry;
     uint32_t total = e[1], code_off = e[2], code_size = e[3], init = e[7], process = e[8];
     uint32_t const_size = total - code_off - code_size;
@@ -273,6 +334,11 @@ static int load(int b)
     words_zero(iram, w->iram_size);
     words_zero(sram, w->sram_size);
     bytes_copy(code, entry + code_off, code_size);
+    /* the state a module keeps after its code: without this it starts with the previous model's (AMP Z38 CL sounds
+       different for it, tools/tvbox/fxprobe) */
+    uint32_t tail = (code_size + 3u) & ~3u;
+    if (tail < w->code_cap)
+        words_zero(code + tail, w->code_cap - tail);
     bytes_copy(sram, entry + code_off + code_size, const_size);
     if (code != w->code || iram != w->iram || sram != w->sram) {
         const struct reloc_region r[RELOC_REGIONS] = { { w->code, w->code_cap, code }, { w->iram, w->iram_size, iram },
@@ -284,12 +350,17 @@ static int load(int b)
         if (reloc_movs(to, entry + code_off, code_size, r))
             return -1;
     }
+    CODE_WRITTEN(code, code_size);
     __asm volatile("dsb\n isb");
 
     beat_ms[b][0] = tempo_ms;
     uint32_t *second = beat_ms[b];
     if (menu == MENU_CAB) {
         cab_word[b] = CABS + 0x1000u + 0x2000u * ((uint32_t)model[b] + 1u) - 4u;
+#ifdef WAVEOD_LINUX
+        if (USER_IR(menu, model[b]))
+            cab_word[b] = ir_word(model[b] - factory_cabs);
+#endif
         second = &cab_word[b];
     }
     module_call_init(init - w->code + code, knobs[b], second);
@@ -307,6 +378,11 @@ int gp_fx_assign(int b, int menu)
         return 0;
     process_at[b] = 0;
     __asm volatile("dsb");
+#ifdef WAVEOD_LINUX
+    audio_sync();
+    native[b] = 0;
+    nam_unload(b);
+#endif
     menu_of[b] = -1;
     nshown[b] = 0;
     for (int i = 0; i < GP_KNOBS; i++)
@@ -350,14 +426,16 @@ void fx_setup(int installed)
     __asm volatile("vmsr fpscr, %0" :: "r"(FPSCR_APP));
 }
 
-void gp_fx_order(const uint8_t *blocks, int n)
+void gp_fx_order(const uint8_t *blocks, int n, const struct chain_prog *prog)
 {
-    norder = 0;
-    __asm volatile("dmb");
+    int next = path_cur ^ 1;
+    struct path *p = &paths[next];
+    p->n = (uint8_t)n;
     for (int k = 0; k < n; k++)
-        order[k] = blocks[k];
+        p->order[k] = blocks[k];
+    p->prog = *prog;
     __asm volatile("dmb");
-    norder = (uint8_t)n;
+    path_cur = (uint8_t)next;
 }
 
 int gp_fx_models(int b) { return menu_of[b] < 0 ? 0 : nmodels[menu_of[b]]; }
@@ -366,6 +444,10 @@ int gp_fx_model(int b) { return model[b]; }
 
 static const char *name_in(int menu, int i)
 {
+#ifdef WAVEOD_LINUX
+    if (USER_IR(menu, i))
+        return ir_name(i - factory_cabs);
+#endif
     return menu == MENU_CAB ? cab_name[i] : entry_text(models[menu][i], 1);
 }
 
@@ -373,6 +455,8 @@ const char *gp_fx_model_name(int b, int i) { return name_in(menu_of[b], i); }
 
 const char *gp_fx_model_type(int b, int i)
 {
+    if (USER_IR(menu_of[b], i))
+        return "User IR";
     if (menu_of[b] == MENU_CAB)                 /* 30 guitar cabinets, then the acoustic bodies */
         return i < 30 ? T(MSG_SETTINGS_IN_GUITAR) : T(MSG_GP150_ACOUSTIC);
     const char *type = entry_text(models[menu_of[b]][i], 2);
@@ -382,11 +466,19 @@ const char *gp_fx_model_type(int b, int i)
 /* the cabinets share CAB IR's id: theirs is the position in the bank */
 uint32_t gp_fx_model_id(int b, int i)
 {
+#ifdef WAVEOD_LINUX
+    if (USER_IR(menu_of[b], i))                 /* by its number: stays when others come and go */
+        return 0x100u + (uint32_t)ir_slot(i - factory_cabs);
+#endif
     return menu_of[b] == MENU_CAB ? (uint32_t)i : id_of(models[menu_of[b]][i]);
 }
 
 uint32_t gp_fx_cab_id(int i)
 {
+#ifdef WAVEOD_LINUX
+    if (i >= factory_cabs && i < nmodels[MENU_CAB])
+        return 0x0a100000u + (uint32_t)ir_slot(i - factory_cabs) - 1u;
+#endif
     const uint8_t *r = (const uint8_t *)(uintptr_t)(CABS + 0x58u + 0x48u * (uint32_t)i);
     return i >= 0 && i < nmodels[MENU_CAB] ? *(const uint32_t *)(r + 4) : 0;
 }
@@ -416,6 +508,9 @@ void gp_fx_load(int b, int i)
         return;
     process_at[b] = 0;
     __asm volatile("dsb");
+#ifdef WAVEOD_LINUX
+    audio_sync();                               /* before the knobs change under the block in progress */
+#endif
     model[b] = (uint8_t)i;
     defaults(b);
     load(b);
@@ -528,23 +623,63 @@ void gp_fx_tempo(int bpm)
 
 static void run(uint32_t b, float *io, float *aux)
 {
+#ifdef WAVEOD_LINUX
+    if (process_at[b] && native[b]) {
+        nam_process((int)b, io, knobs[b], enabled[b]);
+        return;
+    }
+#endif
     if (process_at[b])
         module_call_process(process_at[b], io, FX_FRAMES, knobs[b], aux, &enabled[b], beat_ms[b], extra[b]);
 }
 
+/* a run of blocks of a lane: a cabinet in it leaves the side without cabinets as it was */
+struct span {
+    const struct path *path;
+    int pos;
+    uint32_t no_cab;
+};
+
+static void run_span(void *ctx, int n, float *io, float *aux)
+{
+    struct span *s = ctx;
+    for (int end = s->pos + n; s->pos < end && s->pos < s->path->n; s->pos++) {
+        uint32_t b = s->path->order[s->pos];
+        if (menu_of[b] != MENU_CAB || !s->no_cab) {
+            run(b, io, aux);
+        } else if (s->no_cab != 3u) {
+            uint32_t dry = s->no_cab - 1u;      /* the channel kept: 0 = L, 1 = R */
+            float keep[FX_FRAMES];
+            for (int f = 0; f < FX_FRAMES; f++)
+                keep[f] = io[2 * f + dry];
+            run(b, io, aux);
+            for (int f = 0; f < FX_FRAMES; f++)
+                io[2 * f + dry] = keep[f];
+        }
+    }
+}
+
 /* in the audio interrupt: FX_FRAMES stereo frames, in place; aux holds the input of the chain.
    With an output without the cabinet, as the original (0x1e770 and 0x1e7a6): the cabinets leave their places and run
-   after the whole chain for the other output only, so that the mono effects behind them cannot undo the split */
+   after the whole chain for the other output only, so that the mono effects behind them cannot undo the split.
+   With lanes (engine/chain_prog.c) each cabinet runs in its place, as waveod */
 void fx_process(float *io, float *aux)
 {
-    uint32_t n = norder, t = W32(DWT_CYCCNT), off = no_cab;
+    const struct path *p = &paths[path_cur];
+    uint32_t n = p->n, t = cycles(), off = no_cab;
     int cab = 0;
-    for (uint32_t k = 0; k < n; k++) {
-        uint32_t b = order[k];
-        if (menu_of[b] == MENU_CAB && off)
-            cab = 1;
-        else
-            run(b, io, aux);
+    if (p->prog.n) {
+        struct span s = { p, 0, off };
+        static float *none[3];                  /* no FX loop nor AUX IN here: the plain modes use neither */
+        chain_prog_run(&p->prog, io, aux, none, FX_FRAMES, run_span, &s);
+    } else {
+        for (uint32_t k = 0; k < n; k++) {
+            uint32_t b = p->order[k];
+            if (menu_of[b] == MENU_CAB && off)
+                cab = 1;
+            else
+                run(b, io, aux);
+        }
     }
     if (cab && off != 3u) {
         uint32_t dry = off - 1u;                /* the channel kept: 0 = L, 1 = R */
@@ -552,12 +687,12 @@ void fx_process(float *io, float *aux)
         for (int f = 0; f < FX_FRAMES; f++)
             keep[f] = io[2 * f + dry];
         for (uint32_t k = 0; k < n; k++)
-            if (menu_of[order[k]] == MENU_CAB)
-                run(order[k], io, aux);
+            if (menu_of[p->order[k]] == MENU_CAB)
+                run(p->order[k], io, aux);
         for (int f = 0; f < FX_FRAMES; f++)
             io[2 * f + dry] = keep[f];
     }
-    t = W32(DWT_CYCCNT) - t;
+    t = cycles() - t;
     if (t > peak)
         peak = t;
 }

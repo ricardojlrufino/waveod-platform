@@ -9,6 +9,7 @@
 
 #include <stdint.h>
 #include "board/gp150/vfx.h"
+#include "ui/gp150/gp_app.h"        /* struct gp_route_view */
 #include "ui/gp150/gp_model.h"
 
 #define SUITE_PRESETS 200               /* as many as the Suite knows */
@@ -27,6 +28,8 @@ struct suite {                          /* one for each transport */
     uint8_t order[GP_MENUS], on[GP_MENUS];
     uint32_t id[GP_MENUS];
     float knob[GP_MENUS][GP_KNOBS];
+    int blocks;                         /* it asked for the routing once: it speaks of blocks (the Suite never does) */
+    struct gp_route_view route;
 };
 
 void suite_close(struct suite *s);      /* nobody there any more */

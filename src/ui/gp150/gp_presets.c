@@ -143,10 +143,24 @@ void gp_presets_scene(int n)
 
 /* ---- the store ------------------------------------------------------------------------------------------- */
 
+static void route_take(const struct preset_route *r)
+{
+    gp_state.route_mode = r->mode;          /* the decoder refuses an unknown one */
+    gp_state.split = r->split;
+    gp_state.merge = r->merge;
+    for (int k = 0; k < JOINT_PARAMS; k++)
+        gp_state.joint[k] = r->joint[k];
+}
+
 static void snapshot(struct preset *p, const char *name)
 {
     preset_clear(p, name);
     p->bpm = (uint16_t)gp_state.bpm;
+    p->route.mode = (uint8_t)gp_state.route_mode;
+    p->route.split = (uint8_t)gp_state.split;
+    p->route.merge = (uint8_t)gp_state.merge;
+    for (int k = 0; k < JOINT_PARAMS; k++)
+        p->route.joint[k] = (uint8_t)gp_state.joint[k];
     for (int place = 0; place < GP_PLACES; place++) {
         int b = gp_state.chain[place];
         if (b < 0)
@@ -316,15 +330,20 @@ void gp_app_playing(struct gp_preset_view *v)
     unsigned seen = 0;
     int n = 0;
     view_start(v);
-    for (int place = 0; place < GP_PLACES; place++) {
-        int b = (int)gp_state.chain[place], m = b < 0 ? -1 : gp_fx_menu(b);
-        if (m < 0 || seen >> m & 1 || !gp_fx_models(b))
+    uint8_t path[GP_BLOCKS];
+    int blocks = gp_app_by_block(), count = blocks ? gp_app_path(path) : GP_PLACES;
+    for (int place = 0; place < count; place++) {
+        int b = blocks ? path[place] : (int)gp_state.chain[place], m = b < 0 ? -1 : gp_fx_menu(b);
+        if (m < 0 || !gp_fx_models(b))
             continue;
-        seen |= 1u << m;
-        v->order[n++] = (uint8_t)m;
-        v->on[m] = gp_state.on[b] != 0;
-        v->id[m] = m == GP_MENU_CAB ? gp_fx_cab_id(gp_fx_model(b)) : gp_fx_model_id(b, gp_fx_model(b));
-        gp_fx_knobs(b, v->knob[m]);
+        int i = blocks ? b : m;                 /* by block, or the first of its menu */
+        if (seen >> i & 1)
+            continue;
+        seen |= 1u << i;
+        v->order[n++] = (uint8_t)i;
+        v->on[i] = gp_state.on[b] != 0;
+        v->id[i] = m == GP_MENU_CAB ? gp_fx_cab_id(gp_fx_model(b)) : gp_fx_model_id(b, gp_fx_model(b));
+        gp_fx_knobs(b, v->knob[i]);
     }
     view_end(v, n, seen);
 }
@@ -414,6 +433,7 @@ void gp_presets_recall(int n)
         unsaved(n, &work);
     gp_state.bpm = work.bpm >= GP_BPM_MIN && work.bpm <= GP_BPM_MAX ? work.bpm : 120;
     gp_fx_tempo((int)gp_state.bpm);
+    route_take(&work.route);
     for (int place = 0; place < GP_PLACES; place++)
         gp_state.chain[place] = -1;
     for (int k = 0; k < work.count; k++) {
@@ -494,6 +514,8 @@ void gp_presets_init(void)
     blocks_become(want);
     gp_state.sel = 2;
     gp_state.scene = 0;
+    preset_clear(&work, "");
+    route_take(&work.route);            /* waveod's defaults, not zeros: a level of 0 would mute a lane */
     snapshot(&base, T(MSG_MENU_LOOP_EMPTY));
     wvs_open();
     writable = ours();

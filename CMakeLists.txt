@@ -22,7 +22,7 @@ endif()
 
 # the GP-150's screen: the same sources on the pedal and in its simulator
 file(GLOB GP150_UI_SOURCES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/ui/gp150/fonts/*.c")
-list(APPEND GP150_UI_SOURCES src/ui/gp150/gp_ui.c src/ui/gp150/gp_app.c src/ui/gp150/gp_presets.c src/ui/images/icons.c
+list(APPEND GP150_UI_SOURCES src/model/route.c src/model/route_prog.c src/ui/gp150/gp_ui.c src/ui/gp150/gp_app.c src/ui/gp150/gp_presets.c src/ui/images/icons.c
      src/ui/i18n.c src/ui/i18n_msgs.c
      src/fw/preset_format.c src/fw/preset_default.c src/fw/preset_controls.c
      src/fw/wv_store.c src/fw/wv_preset.c src/fw/crc32.c)
@@ -108,6 +108,7 @@ if(WAVEOD_FW)
         src/board/gp150/lcd.c src/board/gp150/display.c src/board/gp150/fx.c src/board/gp150/reloc.c src/board/gp150/controls.c
         src/board/gp150/flash.c src/board/qme200/flexspi.c src/board/qme200/fmt.c
         src/board/gp150/bt.c src/board/gp150/bt_link.c src/board/gp150/bt_suite.c
+        src/engine/chain_prog.c
         src/board/gp150/usb.c src/board/gp150/midi_in.c src/board/gp150/suite.c src/board/gp150/vfx.c src/board/qme200/usb_dcd.c src/usb/usb_midi.c
         ${GP150_UI_SOURCES} src/model/tuner.c src/dsp/pitch.c src/dsp/polytune.c src/dsp/rfft.c src/board/qme200/libm.c
         src/board/gp150/main.c src/board/gp150/rt1062/system.c src/board/gp150/rt1062/clock.c src/board/gp150/rt1062/time.c

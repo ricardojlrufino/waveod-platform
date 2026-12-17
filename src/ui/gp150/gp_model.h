@@ -48,7 +48,9 @@ void gp_fx_knobs(int block, float out[GP_KNOBS]);               /* all the modul
 void gp_fx_set_knobs(int block, const float in[GP_KNOBS]);
 
 void gp_fx_enable(int block, int on);           /* the module does its own bypass */
-void gp_fx_order(const uint8_t *blocks, int n); /* the blocks in the chain, first to last */
+struct chain_prog;
+/* the blocks in the chain in path order, and the routing's steps over them (engine/chain.h; n = 0: in series) */
+void gp_fx_order(const uint8_t *blocks, int n, const struct chain_prog *prog);
 void gp_fx_mute(int on);                        /* the output faded out around a change */
 /* mono_r: output R is a copy of L; no_cab: bit 0 = output L, bit 1 = output R without the cabinet */
 void gp_fx_outputs(int mono_r, int no_cab);
