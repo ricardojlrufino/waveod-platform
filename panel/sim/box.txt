@@ -1,0 +1,19 @@
+wait 3000
+tap 346 71
+wait 100
+usbloop
+wait 200
+shot b1-botao
+tap 366 181
+wait 500
+shot b2-box
+drag 120 206 160 206
+wait 200
+tap 204 129
+wait 200
+shot b3-mudou
+tap 410 290
+wait 300
+tap 36 22
+wait 300
+shot b4-volta

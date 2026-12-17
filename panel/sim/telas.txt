@@ -1,0 +1,37 @@
+# as telas, uma a uma
+link 0
+wait 100
+shot 00-procurando
+link 1
+wait 3000
+state
+shot 01-edicao
+tap 276 71
+wait 400
+shot 02-amp
+tap 205 181
+wait 300
+shot 03-efeitos
+tap 36 22
+wait 200
+tap 437 181
+wait 200
+shot 04-todos
+tap 36 22
+wait 100
+tap 100 260
+wait 200
+shot 05-ajuste
+tap 419 66
+wait 100
+carry 206 71 90 120
+wait 1500
+shot 06-movido
+state
+tap 130 22
+wait 200
+shot 07-presets
+tap 36 22
+tap 390 22
+wait 100
+shot 08-salvar

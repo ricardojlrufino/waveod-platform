@@ -1,0 +1,30 @@
+// Os efeitos VFX publicados no marketplace, como a vitrine os mostra. Sem rede: só os dados e a leitura da resposta.
+#pragma once
+#include <stddef.h>
+#include <stdint.h>
+
+#include <string>
+
+struct VfxItem {
+  char id[65], file[40];        // published/<id>/v<version>/<file>
+  char cover[40];               // a imagem, na mesma pasta; "" = não tem
+  uint32_t fxid;                // o número do efeito na pedaleira
+  char name[40], author[40];
+  char desc[900];
+  float price;          // R$; 0 = grátis
+  uint8_t menu;         // como em catalog.h
+  uint8_t dsp, version;
+};
+static constexpr int VFX_MAX = 200;
+
+const char *vfxSlot(int menu);          // o nome do tipo no site; nullptr = o site não tem esse tipo
+
+// Uma página da resposta do Firestore: acrescenta os da GP-150 em items[n...]. Devolve o novo total, -1 = não é uma
+// lista. token recebe o da página seguinte, vazio na última.
+int vfxParse(const char *json, VfxItem *items, int n, char *token, int tokenMax);
+void vfxText(char *to, size_t max, const char *from);      // só as letras que as fontes têm
+std::string vfxField(const char *json, const char *name);
+
+// O container para a GP-150 dentro de um arquivo .vfx: o tamanho, 0 = não há.
+int vfxBox(const char *json, uint8_t *box, int max);
+void vfxSort(VfxItem *items, int n);    // por nome

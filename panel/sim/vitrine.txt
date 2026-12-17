@@ -1,0 +1,48 @@
+# a vitrine: VFX_JSON=resposta.json sim PASTA < vitrine.txt
+wait 3000
+tap 205 181
+wait 300
+shot s1-lista
+tap 300 70
+wait 300
+shot s2-semwifi
+tap 240 194
+wait 200
+wait 700
+shot s3-redes
+tap 200 75
+wait 300
+shot s4-senha
+# teclado: "12345678"
+tap 24 130
+wait 50
+tap 22 130
+tap 62 130
+tap 102 130
+tap 143 130
+tap 183 130
+tap 223 130
+tap 264 130
+tap 303 130
+wait 100
+shot s5-digitada
+tap 442 290
+wait 300
+shot s6-conectando
+wait 1500
+shot s7-drv
+tap 200 112
+wait 200
+shot s8-detalhe
+tap 424 40
+tap 404 64
+wait 200
+shot s9-dly
+tap 27 64
+wait 100
+shot t0-todos
+tap 36 22
+wait 100
+shot t1-volta
+tap 36 22
+state

@@ -1,0 +1,86 @@
+# edição com perda de pacotes: no fim de cada parte a tela e a pedaleira têm de estar iguais
+wait 3000
+state
+lose 5
+# amp: escolhe, abre a lista, 3o efeito
+tap 346 71
+tap 205 181
+wait 100
+tap 300 170
+wait 1500
+shot e1-amp
+tap 36 22
+tap 40 181
+wait 1500
+state
+# arrasta o ganho, depois toque e + segurado
+drag 100 260 190 260
+drag 100 260 20 260
+wait 1500
+state
+tap 100 260
+hold 410 124 2500
+shot e2-fino
+tap 439 62
+wait 1500
+state
+# delay: primeiro parâmetro de sync, pela grade inteira
+tap 206 124
+tap 40 181
+tap 437 181
+wait 100
+shot e3-delay
+tap 240 180
+tap 80 180
+wait 2000
+shot e4-delay
+drag 240 90 280 90
+tap 400 90
+tap 366 124
+tap 426 66
+wait 1500
+state
+tap 36 22
+wait 1500
+state
+# mudanças na pedaleira
+on 8 1
+knob 2 0 77
+wait 1500
+state
+preset 3
+wait 3500
+state
+shot e5-preset3
+# leva blocos para os dois lados
+carry 60 71 420 71
+wait 1500
+carry 206 124 66 71
+wait 1500
+state
+# outro preset pela lista, e salvar
+tap 130 22
+tap 100 130
+wait 3500
+state
+tap 40 181
+wait 600
+tap 390 22
+tap 330 222
+wait 2500
+state
+shot e6-salvo
+# DSP: liga amp e cab pesados até recusar
+tap 346 71
+tap 40 181
+tap 416 71
+tap 40 181
+wait 1500
+state
+# cai e volta
+link 0
+wait 500
+link 1
+lose 0
+wait 3000
+state

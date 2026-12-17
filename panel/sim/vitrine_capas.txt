@@ -1,0 +1,12 @@
+wait 4000
+tap 205 181
+wait 300
+tap 300 70
+wait 300
+tap 240 194
+wait 900
+tap 200 125
+wait 2500
+tap 27 64
+wait 2000
+shot grade

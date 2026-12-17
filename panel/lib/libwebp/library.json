@@ -1,0 +1,1 @@
+{ "name": "libwebp", "version": "1.4.0", "description": "Só o decodificador do libwebp (BSD, veja COPYING)", "build": { "flags": ["-O2", "-I$PROJECT_DIR/lib/libwebp"], "srcDir": "src", "includeDir": "src" } }

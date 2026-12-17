@@ -1,0 +1,36 @@
+# os modos de cadeia na TV box (compilar com BOX=1): telas para conferir
+wait 3000
+state
+shot c1-serie
+tap 16 71
+wait 300
+shot c2-roteamento
+tap 311 181
+wait 500
+shot c3-paralelo
+drag 100 260 150 260
+wait 800
+tap 436 260
+wait 800
+shot c4-merge
+tap 421 181
+wait 500
+shot c5-dual
+# um segundo AMP na célula vazia da linha 2
+tap 416 124
+wait 300
+shot c6-tipos
+tap 397 106
+wait 500
+shot c7-efeitos
+tap 300 170
+wait 1500
+tap 36 22
+wait 800
+shot c8-dois-amps
+state
+# leva o bloco para a lixeira
+carry 416 124 300 250
+wait 1500
+shot c9-removido
+state

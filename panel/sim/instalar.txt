@@ -1,0 +1,63 @@
+# instalar um efeito da vitrine: VFX_JSON=resposta.json VFX_FILE=efeito.vfx sim PASTA < instalar.txt
+wait 4000
+tap 205 181
+wait 300
+tap 300 70
+wait 300
+# rede e senha
+tap 240 194
+wait 900
+tap 200 75
+wait 300
+tap 24 130
+wait 50
+tap 22 130
+tap 62 130
+tap 102 130
+tap 143 130
+tap 183 130
+tap 223 130
+tap 264 130
+tap 303 130
+tap 442 290
+wait 2000
+# o primeiro, em detalhe, e INSTALAR: pede a conta
+tap 200 112
+wait 200
+shot i1-detalhe
+tap 386 276
+wait 800
+shot i2-codigo
+wait 900
+shot i3-baixando
+wait 2100
+shot i4-enviando
+wait 20000
+shot i5-gravado
+tap 386 276
+wait 1000
+shot i6-reiniciando
+wait 9000
+shot i7-instalado
+tap 424 40
+wait 200
+shot i8-lista
+tap 36 22
+wait 200
+tap 205 181
+wait 300
+# o tipo dele é o último da esquerda; escolhe e mexe num parâmetro
+drag 80 290 80 60
+wait 300
+shot i9-efeitos
+tap 80 290
+wait 200
+tap 300 118
+wait 1500
+shot j0-escolhido
+tap 36 22
+wait 300
+drag 100 260 190 260
+wait 800
+shot j1-edicao
+state

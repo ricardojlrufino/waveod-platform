@@ -1,0 +1,52 @@
+# blocos que faltam na cadeia, e o limite de DSP
+wait 3000
+remove 4
+remove 9
+remove 11
+wait 1500
+state
+shot v1-faltam
+# o lugar vazio do amp (o 9o): escolhe um Hi Gain
+tap 206 124
+wait 200
+shot v2-novo
+tap 80 162
+tap 300 70
+wait 1500
+state
+tap 36 22
+shot v3-posto
+# o volume, o último
+tap 346 124
+wait 200
+tap 300 70
+wait 1500
+tap 36 22
+state
+shot v4-volume
+# reverb Freeze (30) e o que mais houver, até passar
+on 6 1
+on 0 1
+on 8 1
+on 5 1
+wait 1000
+tap 276 71
+tap 205 181
+tap 80 70
+tap 300 208
+wait 1000
+tap 36 22
+state
+shot v5
+# liga tudo até a pedaleira e a tela recusarem
+tap 276 124
+tap 80 208
+tap 300 70
+wait 1000
+tap 36 22
+tap 136 71
+tap 205 181
+tap 80 300
+shot v6
+tap 36 22
+state
