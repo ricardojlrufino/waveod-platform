@@ -278,10 +278,12 @@ static inline float clip_pow(float x, float L, float k)
 }
 
 /* the anti-aliasing FIR: 40 taps, symmetric (tap k = tap 39 - k), the pairs summed in the original's order */
+#ifndef AMP_FIR_OWN            /* a model with its own taps defines AMP_FIR before this header */
 static const float AMP_FIR[20] = {
     -0.0011f, -0.0007f, 0.0001f, 0.0015f, 0.0032f, 0.0048f, 0.0053f, 0.0034f, -0.0016f, -0.0092f,
     -0.0175f, -0.0233f, -0.0227f, -0.0123f, 0.0097f, 0.0421f, 0.0807f, 0.1193f, 0.1504f, 0.1678f,
 };
+#endif
 static const uint8_t AMP_FIR_ORDER[20] = { 0, 1, 2, 3, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4 };
 /* the order of the Calif Star CL and Calif Bass */
 static const uint8_t AMP_FIR_ORDER2[20] = { 0, 2, 1, 3, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4 };

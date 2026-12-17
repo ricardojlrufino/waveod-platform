@@ -107,6 +107,8 @@ e não conta como xrun)
 (`nam full: N blocks, M late` no `box.log`). Só um bloco por vez toca em Full. `tools/tvbox/build.sh` gera os dois;
 copiar os dois para a box.
 
+Os 9 dão a saída do módulo bit a bit no PC (qemu); só o UK 50JP foi medido na box.
+
 Medido em 2026-12-16: `waveod-nam` sozinho no ritmo do áudio, 180 s por núcleo, média 917 us, pior 1047 us de 1333.
 Dentro do `waveod-box`, cerca de 7 min em Full: 4 blocos atrasados, 0 xruns. Não testado: o som (comparação ou escuta),
 a chave no painel real, dual com dois NAM, sessão longa.
@@ -119,3 +121,19 @@ não tinha ido para o disco). As duas seguintes, iguais ou mais longas, passaram
 Ela volta no kernel original, sem 32 bits, e o `waveod` falha com `Exec format error`. Do PC:
 `tools/tvbox/kernel/try.sh root@IP compat` e, na box, `waveod start`.
 
+
+## Efeitos em C (nativos)
+
+Um efeito portado (`src/blocks/gp150`, hoje os 9 AMPs **UK**: 45, 45+, 45JP, 50, 50+, 50JP, SLP, 800 e 900) roda no lugar do módulo de fábrica; `WAVEOD_NATIVE=0`
+no ambiente volta ao módulo. `tools/tvbox/native/build.sh <code.bin>` confere o C contra o módulo bit a bit (qemu) e
+`tools/tvbox/native/measure.sh root@IP` mede na box, no ritmo do áudio, depois de `tools/tvbox/fxprobe/build.sh`.
+
+Os 9 dão a saída do módulo bit a bit no PC (qemu); só o UK 50JP foi medido na box.
+
+Medido em 2026-12-16 (média por bloco de 64, limite 1333 us; o áudio de saída saiu idêntico nos dois):
+
+| Cadeia | Módulo | C |
+|---|---|---|
+| UK 50JP | 103 us | 64 us |
+| 2 x UK 50JP | 205 us | 131 us |
+| Green OD, UK 50JP, CAB, G-Chorus, Pure, Hall | 339 us | 307 us |

@@ -184,6 +184,7 @@ static int chain(int n, char **spec)
     static uint32_t took[BLOCKS_TIMED];
     uint64_t sum = 0;
     int late = 0;
+    uint32_t hash = 2166136261u;                /* of the audio out: two runs of a chain compare by it */
     struct timespec next;
     clock_gettime(CLOCK_MONOTONIC, &next);
     /* one block each 64 / 48000 s, as the audio asks for them: a FIFO thread that never waits is throttled by the
@@ -196,6 +197,8 @@ static int chain(int n, char **spec)
         fx_process(io, aux);
         took[k] = (cycles() - t) / 600u;        /* us */
         sum += took[k];
+        for (const uint8_t *q = (const uint8_t *)io; q < (const uint8_t *)(io + 2 * FX_FRAMES); q++)
+            hash = (hash ^ *q) * 16777619u;
         late += took[k] > 1333;
         next.tv_nsec += 1333333;
         if (next.tv_nsec >= 1000000000)
@@ -205,6 +208,7 @@ static int chain(int n, char **spec)
     qsort(took, BLOCKS_TIMED, 4, by_value);
     printf("us per block of 64 (1333): mean %u, median %u, p99.9 %u, worst %u, %d over the block\n", (unsigned)(sum / BLOCKS_TIMED),
            took[BLOCKS_TIMED / 2], took[BLOCKS_TIMED - 15], took[BLOCKS_TIMED - 1], late);
+    printf("audio hash %08x\n", (unsigned)hash);
     return 0;
 }
 

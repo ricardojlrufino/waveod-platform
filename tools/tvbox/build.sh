@@ -19,6 +19,11 @@ for f in board/gp150/fx board/gp150/reloc board/gp150/vfx board/gp150/suite boar
          model/route model/route_prog engine/chain_prog; do
     $cc -std=gnu11 -O2 $arch -mthumb $def $inc -Wall -Wno-unused-function -c src/$f.c -o $obj/$(basename $f).o
 done
+# the effects in C: every fused product written out (tools/tvbox/native checks them against the modules)
+for f in src/blocks/gp150/*.c; do
+    $cc -std=gnu11 -O3 -ffp-contract=off -fno-math-errno $arch -mthumb -Isrc -Wall -Wno-unknown-pragmas -Wno-unused \
+        -c $f -o $obj/$(basename $f .c).o
+done
 n=.local/nam
 $cxx -Ofast -std=c++20 -DNAM_SAMPLE_FLOAT -DNAM_ENABLE_A2_FAST -DNDEBUG $arch -I$n/core -I$n/core/Dependencies/eigen \
     -I$n/core/Dependencies/nlohmann -Isrc/platform/linux -c src/platform/linux/nam.cpp -o $obj/nam.o

@@ -23,6 +23,12 @@
 #include "ui/i18n.h"
 #ifdef WAVEOD_LINUX
 #include "platform/linux/linux.h"
+#include "blocks/gp150/gp150.h"
+#include <stdio.h>
+#include <stdlib.h>
+#define PORT_ROOM 8192u                         /* bytes of state a block may take */
+static const struct gp150_fx *ported[GP_BLOCKS];        /* the C port the block runs instead of the module */
+static uint8_t ported_state[GP_BLOCKS][PORT_ROOM] __attribute__((aligned(16)));
 static uint8_t native[GP_BLOCKS];               /* the block runs a NAM capture (platform/linux/nam_block.c) */
 static int factory_cabs;                        /* the CAB models from here on are user IRs (platform/linux/ir.c) */
 #define USER_IR(menu, i) ((menu) == MENU_CAB && (i) >= factory_cabs)
@@ -309,6 +315,7 @@ static int load(int b)
 #ifdef WAVEOD_LINUX
     audio_sync();
     native[b] = 0;
+    ported[b] = NULL;
     nam_unload(b);
 #endif
     int menu = menu_of[b];
@@ -364,6 +371,18 @@ static int load(int b)
         second = &cab_word[b];
     }
     module_call_init(init - w->code + code, knobs[b], second);
+#ifdef WAVEOD_LINUX
+    /* effects with a C port (blocks/gp150); WAVEOD_NATIVE=0 keeps the modules */
+    const char *off = getenv("WAVEOD_NATIVE");
+    for (int i = 0; i < GP150_PORTS && !(off && *off == '0'); i++) {
+        const struct gp150_fx *fx = gp150_ports[i];
+        if (fx->id != id_of(entry) || fx->size > PORT_ROOM)
+            continue;
+        fx->init(ported_state[b], knobs[b]);
+        ported[b] = fx;
+        printf("native: %s in block %d\n", fx->name, b);
+    }
+#endif
     __asm volatile("dsb");
     process_at[b] = process - w->code + code;
     safety_feed();                              /* a delay line is megabytes to clear */
@@ -381,6 +400,7 @@ int gp_fx_assign(int b, int menu)
 #ifdef WAVEOD_LINUX
     audio_sync();
     native[b] = 0;
+    ported[b] = NULL;
     nam_unload(b);
 #endif
     menu_of[b] = -1;
@@ -626,6 +646,10 @@ static void run(uint32_t b, float *io, float *aux)
 #ifdef WAVEOD_LINUX
     if (process_at[b] && native[b]) {
         nam_process((int)b, io, knobs[b], enabled[b]);
+        return;
+    }
+    if (process_at[b] && ported[b]) {
+        ported[b]->process(ported_state[b], io, FX_FRAMES, knobs[b], enabled[b]);
         return;
     }
 #endif
