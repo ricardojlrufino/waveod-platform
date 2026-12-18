@@ -102,13 +102,37 @@ int gp_app_ordinal(int block)
     return n > 1 ? at : 0;
 }
 
-int gp_app_cost(void)
+/* The chain's DSP with `block` on at `cost` (block -1: as it is). waveod-og runs the two lanes of a parallel or dual
+   routing on two cores: what counts is what both share plus the heavier lane. */
+static int cost_with(int block, int cost)
 {
+#ifdef WAVEOD_OG
+    int a = 0, b = 0, both = 0;
+    for (int i = 0; i < GP_PLACES; i++) {
+        const int k = block_at(gp_state.chain, i);
+        if (k < 0 || (k != block && !gp_state.on[k]))
+            continue;
+        const int c = k == block ? cost : gp_fx_cost(k), col = i % ROUTE_COLS;
+        if (gp_state.route_mode == ROUTE_SERIAL || (i < ROUTE_COLS && col < gp_state.split) ||
+            (i < ROUTE_COLS && gp_state.route_mode == ROUTE_PARALLEL && col >= gp_state.merge))
+            both += c;
+        else if (i < ROUTE_COLS)
+            a += c;
+        else
+            b += c;
+    }
+    return both + (a > b ? a : b);
+#else
     int sum = 0;
-    for (int k = 0; k < gp_app_blocks(); k++)
-        sum += gp_state.on[gp_app_block(k)] ? gp_fx_cost(gp_app_block(k)) : 0;
+    for (int k = 0; k < gp_app_blocks(); k++) {
+        const int b = gp_app_block(k);
+        sum += b == block ? cost : gp_state.on[b] ? gp_fx_cost(b) : 0;
+    }
     return sum;
+#endif
 }
+
+int gp_app_cost(void) { return cost_with(-1, 0); }
 
 void gp_app_view(int32_t out[GP_PLACES])
 {
@@ -175,7 +199,7 @@ static void select(int block)
 
 static void toggle(int block)
 {
-    if (!gp_state.on[block] && gp_app_cost() + gp_fx_cost(block) > 100) {
+    if (!gp_state.on[block] && cost_with(block, gp_fx_cost(block)) > 100) {
         gp_state.full = 1;
         return;
     }
@@ -273,7 +297,7 @@ static void go_edit(int block)
 
 int gp_app_fits(int block, int m)
 {
-    return !gp_state.on[block] || gp_app_cost() - gp_fx_cost(block) + gp_fx_model_cost(block, m) <= 100;
+    return !gp_state.on[block] || cost_with(block, gp_fx_model_cost(block, m)) <= 100;
 }
 
 static void load_values(int block, int m, const float *value)
@@ -329,7 +353,7 @@ static int place_new(int menu)
     int ok = !gp_fx_assign(b, menu) && gp_fx_models(b);
     if (ok) {
         gp_state.chain[s.at_place] = b;
-        gp_state.on[b] = gp_app_cost() + gp_fx_cost(b) <= 100;
+        gp_state.on[b] = cost_with(b, gp_fx_cost(b)) <= 100;
         gp_fx_enable(b, gp_state.on[b]);
         send_order();
     }
@@ -934,7 +958,7 @@ void gp_app_remote_model(int key, uint32_t id)
             gp_state.full = 1;
         }
         gp_fx_load(b, m);
-        if (added && gp_app_cost() + gp_fx_cost(b) <= 100) {
+        if (added && cost_with(b, gp_fx_cost(b)) <= 100) {
             gp_state.on[b] = 1;
             gp_fx_enable(b, 1);
         }
@@ -1069,6 +1093,15 @@ void gp_app_remote_route(const struct gp_route_view *v)
         gp_state.joint[k] = v->joint[k] > 100 ? 100 : v->joint[k];
     for (int i = 0; i < GP_PLACES; i++)
         gp_state.chain[i] = next[i];
+    /* a row's blocks brought together may no longer fit a core: the last ones go off, or the audio would stop */
+    for (int i = GP_PLACES - 1; i >= 0 && gp_app_cost() > 100; i--) {
+        const int b = block_at(gp_state.chain, i);
+        if (b >= 0 && gp_state.on[b]) {
+            gp_state.on[b] = 0;
+            gp_fx_enable(b, 0);
+            gp_state.full = 1;
+        }
+    }
     if (moves || relink) {
         chain_changed();
         for (int b = 0; b < GP_BLOCKS; b++) {   /* out of the audio by now */
@@ -1108,7 +1141,7 @@ void gp_app_remote_add(int b, int menu, int cell, uint32_t id)
         if (!gp_app_fits(b, m))
             gp_state.full = 1;
         gp_fx_load(b, m);
-        if (gp_app_cost() + gp_fx_cost(b) <= 100) {
+        if (cost_with(b, gp_fx_cost(b)) <= 100) {
             gp_state.on[b] = 1;
             gp_fx_enable(b, 1);
         }

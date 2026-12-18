@@ -28,15 +28,31 @@ static void to_out(float *out, const float *x, float g, int n, int *wrote)
     *wrote = 1;
 }
 
+/* The run that can go beside step k's: the next one on another strand, with only the first strand's ends between.
+   0 = none. */
+static int beside(const struct chain_prog *pg, int k)
+{
+    const struct chain_op *first = &pg->op[k];
+    for (int j = k + 1; j < pg->n && j < CHAIN_OPS; j++) {
+        const struct chain_op *op = &pg->op[j];
+        if (op->kind == COP_RUN)
+            return first->n && op->n && op->a != first->a && op->a < CHAIN_STRANDS ? j : 0;
+        if ((op->kind != COP_OUT && op->kind != COP_SND) || op->a != first->a)
+            return 0;
+    }
+    return 0;
+}
+
 /* Every strand in a buffer of its own, `io` kept as the guitar input until the end, when it takes what went to
    the outputs. A strand's blocks key on the input it started from. */
-void chain_prog_run(const struct chain_prog *pg, float *io, float *aux, float **extra, int frames,
-                    chain_span_fn span, void *ctx)
+void chain_prog_run_forked(const struct chain_prog *pg, float *io, float *aux, float **extra, int frames,
+                           chain_span_fn span, chain_fork_fn fork, void *ctx)
 {
     static float lane[CHAIN_STRANDS][2 * AUDIO_FRAMES], out[2 * AUDIO_FRAMES];
     int n = 2 * (frames < AUDIO_FRAMES ? frames : AUDIO_FRAMES), wrote[2] = { 0, 0 };
     /* with the FX return feeding a row of its own, the guitar's rows key on the guitar alone */
     float *key_in = pg->sources & (1u << CSRC_RTN) ? io : aux, *key[CHAIN_STRANDS] = { key_in, key_in, key_in };
+    int done = 0;                           /* a run already made, beside an earlier one */
     for (int k = 0; k < pg->n && k < CHAIN_OPS; k++) {
         const struct chain_op *op = &pg->op[k];
         if (op->a >= CHAIN_STRANDS || op->b >= CHAIN_STRANDS)
@@ -54,9 +70,19 @@ void chain_prog_run(const struct chain_prog *pg, float *io, float *aux, float **
                     a[i] = src[i] * g[0];
             break;
         }
-        case COP_RUN:
-            span(ctx, op->n, a, key[op->a]);
+        case COP_RUN: {
+            if (done && k == done)
+                break;
+            const int j = fork ? beside(pg, k) : 0;
+            if (j) {
+                const struct chain_op *o = &pg->op[j];
+                fork(ctx, op->n, a, key[op->a], o->n, lane[o->a], key[o->a]);
+                done = j;
+            } else {
+                span(ctx, op->n, a, key[op->a]);
+            }
             break;
+        }
         case COP_TAP:
             for (int i = 0; i < n; i++) {
                 float x = a[i];
@@ -94,4 +120,10 @@ void chain_prog_run(const struct chain_prog *pg, float *io, float *aux, float **
         else
             for (int i = side; i < n; i += 2)
                 io[i] = 0.0f;
+}
+
+void chain_prog_run(const struct chain_prog *pg, float *io, float *aux, float **extra, int frames,
+                    chain_span_fn span, void *ctx)
+{
+    chain_prog_run_forked(pg, io, aux, extra, frames, span, 0, ctx);
 }

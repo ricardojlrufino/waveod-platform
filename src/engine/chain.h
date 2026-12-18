@@ -125,6 +125,13 @@ typedef void (*chain_span_fn)(void *ctx, int n, float *io, float *aux);
 void chain_prog_run(const struct chain_prog *pg, float *io, float *aux, float **extra, int frames,
                     chain_span_fn span, void *ctx);
 
+/* The same, for a host with a second core: where two strands run one after the other with nothing between them that
+   needs both (the lanes of a parallel or dual routing), `fork` gets the two runs at once. The first n1 chain
+   positions are strand 1's, the n2 after them strand 2's. */
+typedef void (*chain_fork_fn)(void *ctx, int n1, float *io1, float *aux1, int n2, float *io2, float *aux2);
+void chain_prog_run_forked(const struct chain_prog *pg, float *io, float *aux, float **extra, int frames,
+                           chain_span_fn span, chain_fork_fn fork, void *ctx);
+
 static inline const struct chain_prog *chain_prog(const struct chain *c)
 {
     return &c->prog[c->prog_cur & 1];

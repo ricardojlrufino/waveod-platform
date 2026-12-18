@@ -6,11 +6,17 @@
  *
  * GP_KNOBS is 15 and the screen's list 12: an effect with more parameters keeps the rest at their defaults.
  */
+#define _GNU_SOURCE
+#include <linux/futex.h>
+#include <pthread.h>
+#include <sched.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/syscall.h>
 #include <time.h>
+#include <unistd.h>
 #include "board/gp150/board.h"
 #include "board/gp150/vfx.h"
 #include "engine/chain.h"
@@ -160,11 +166,14 @@ static void defaults(int b)
         knobs[b][k] = k < meta_of(e).nparams ? param_of(e, k).def : 0.0f;
 }
 
+static void lane_start(void);
+
 void fx_setup(int installed)
 {
     (void)installed;
     vfx_init(0);                /* the panel's questions about installed effects get "none" */
     make_records();
+    lane_start();
     while (nam_entry(nnam))         /* scanned before this (main.c) */
         nnam++;
     memset(menu_of, -1, sizeof menu_of);
@@ -318,13 +327,18 @@ static void run(uint32_t b, float *io)
 
 struct span { const struct path *path; int pos; uint32_t no_cab; };
 
-/* a run of blocks of a lane: a cabinet in it leaves the side without cabinets as it was */
-static void run_span(void *ctx, int n, float *io, float *aux)
+static void flush_to_zero(void)
 {
-    struct span *s = ctx;
-    (void)aux;
-    for (int end = s->pos + n; s->pos < end && s->pos < s->path->n; s->pos++) {
-        uint32_t b = s->path->order[s->pos];
+#ifdef __aarch64__
+    __builtin_aarch64_set_fpcr(__builtin_aarch64_get_fpcr() | 1u << 24);
+#endif
+}
+
+/* a run of blocks of a lane: a cabinet in it leaves the side without cabinets as it was */
+static void run_range(const struct span *s, int pos, int n, float *io)
+{
+    for (int end = pos + n; pos < end && pos < s->path->n; pos++) {
+        uint32_t b = s->path->order[pos];
         if (menu_of[b] != GP_MENU_CAB || !s->no_cab) {
             run(b, io);
         } else if (s->no_cab != 3u) {
@@ -339,6 +353,137 @@ static void run_span(void *ctx, int n, float *io, float *aux)
     }
 }
 
+static void run_span(void *ctx, int n, float *io, float *aux)
+{
+    struct span *s = ctx;
+    (void)aux;
+    run_range(s, s->pos, n, io);
+    s->pos += n;
+}
+
+/* The second core: it takes the other lane of a block while the audio thread runs the first one, and is waited for
+   before the block goes on. USB interrupts are on CPU 0 and the audio on 3. */
+#define LANE_CPU 2
+#define LANE_RT  80
+static struct {
+    uint32_t sent, done;            /* jobs given and finished */
+    struct span span;
+    int pos, n;
+    float *io;
+    int ready;
+} other;
+
+static void *lane_loop(void *unused)
+{
+    uint32_t seen = 0;
+    (void)unused;
+    flush_to_zero();
+    for (;;) {
+        uint32_t sent = __atomic_load_n(&other.sent, __ATOMIC_ACQUIRE);
+        if (sent == seen) {
+            syscall(SYS_futex, &other.sent, FUTEX_WAIT_PRIVATE, seen, 0, 0, 0);
+            continue;
+        }
+        seen = sent;
+        run_range(&other.span, other.pos, other.n, other.io);
+        __atomic_store_n(&other.done, sent, __ATOMIC_RELEASE);
+    }
+    return 0;
+}
+
+static void lane_start(void)
+{
+    pthread_t t;
+    pthread_attr_t a;
+    struct sched_param p = { .sched_priority = LANE_RT };
+    cpu_set_t cpu;
+    pthread_attr_init(&a);
+    CPU_ZERO(&cpu);
+    CPU_SET(LANE_CPU, &cpu);
+    pthread_attr_setaffinity_np(&a, sizeof cpu, &cpu);
+    pthread_attr_setinheritsched(&a, PTHREAD_EXPLICIT_SCHED);
+    pthread_attr_setschedpolicy(&a, SCHED_FIFO);
+    pthread_attr_setschedparam(&a, &p);
+    other.ready = !pthread_create(&t, &a, lane_loop, 0);
+    pthread_attr_destroy(&a);
+    if (!other.ready)
+        fprintf(stderr, "og: no real-time thread on CPU %d, the lanes run one after the other\n", LANE_CPU);
+}
+
+/* A lane whose Full amps answer a block late is matched by holding the other one back as long, or the two would
+   comb where they are mixed */
+#define HOLD_MAX 2
+static void hold(const struct span *s, int pos1, int n1, float *io1, int n2, float *io2)
+{
+    static float line[HOLD_MAX][2 * FX_FRAMES];
+    static int held, at, side;
+    int d1 = 0, d2 = 0;
+    for (int k = pos1; k < pos1 + n1 + n2 && k < s->path->n; k++) {
+        const int b = s->path->order[k];
+        if (__atomic_load_n(&captured[b], __ATOMIC_ACQUIRE))
+            *(k < pos1 + n1 ? &d1 : &d2) += nam_delay(b);
+    }
+    int need = d1 < d2 ? d2 - d1 : d1 - d2, which = d1 < d2;
+    need = need > HOLD_MAX ? HOLD_MAX : need;
+    if (need != held || which != side) {
+        memset(line, 0, sizeof line);
+        held = need;
+        side = which;
+        at = 0;
+    }
+    if (!need)
+        return;
+    float *io = which ? io1 : io2;
+    for (int i = 0; i < 2 * FX_FRAMES; i++) {
+        const float x = line[at][i];
+        line[at][i] = io[i];
+        io[i] = x;
+    }
+    at = (at + 1) % need;
+}
+
+/* one Full a lane: the first that is on */
+static void one_full(const struct span *s, int pos, int n)
+{
+    for (int k = pos, had = 0; k < pos + n && k < s->path->n; k++) {
+        const int b = s->path->order[k];
+        if (__atomic_load_n(&captured[b], __ATOMIC_ACQUIRE) && enabled[b] && knobs[b][2] >= 0.5f) {
+            nam_keep_lite(b, had);
+            had = 1;
+        }
+    }
+}
+
+static void run_fork(void *ctx, int n1, float *io1, float *aux1, int n2, float *io2, float *aux2)
+{
+    struct span *s = ctx;
+    (void)aux1, (void)aux2;
+    const int from = s->pos;
+    one_full(s, from, n1);
+    one_full(s, from + n1, n2);
+    if (!other.ready) {
+        run_span(ctx, n1, io1, aux1);
+        run_span(ctx, n2, io2, aux2);
+        hold(s, from, n1, io1, n2, io2);
+        return;
+    }
+    other.span = *s;
+    other.pos = s->pos + n1;
+    other.n = n2;
+    other.io = io2;
+    const uint32_t job = other.sent + 1;
+    __atomic_store_n(&other.sent, job, __ATOMIC_RELEASE);
+    syscall(SYS_futex, &other.sent, FUTEX_WAKE_PRIVATE, 1, 0, 0, 0);
+    run_range(s, s->pos, n1, io1);
+    while (__atomic_load_n(&other.done, __ATOMIC_ACQUIRE) != job) {
+#ifdef __aarch64__
+        __asm__ volatile("yield");
+#endif
+    }
+    s->pos += n1 + n2;
+    hold(s, from, n1, io1, n2, io2);
+}
+
 static uint32_t micros(void)
 {
     struct timespec t;
@@ -350,16 +495,16 @@ static uint32_t micros(void)
    after the chain, for the other one */
 void fx_process(float *io, float *aux)
 {
-#ifdef __aarch64__
-    __builtin_aarch64_set_fpcr(__builtin_aarch64_get_fpcr() | 1u << 24);       /* flush to zero */
-#endif
+    flush_to_zero();
     const struct path *p = &paths[path_cur];
     const uint32_t n = p->n, t = micros(), off = no_cab;
     int cab = 0;
+    for (int b = 0; b < GP_BLOCKS; b++)
+        nam_keep_lite(b, 0);
     if (p->prog.n) {
         struct span s = { p, 0, off };
         static float *none[3];
-        chain_prog_run(&p->prog, io, aux, none, FX_FRAMES, run_span, &s);
+        chain_prog_run_forked(&p->prog, io, aux, none, FX_FRAMES, run_span, run_fork, &s);
     } else {
         for (uint32_t k = 0; k < n; k++) {
             uint32_t b = p->order[k];

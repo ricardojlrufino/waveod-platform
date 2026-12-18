@@ -6,10 +6,13 @@
  * -18 dB of loudness, as the NAM plugin does. With waveod-nam beside this program there is a third one, the switch
  * Full: that process runs the full model (nam_shared.h), and the small one stands in while it has no result.
  */
+#define _GNU_SOURCE
 #include <dirent.h>
 #include <fcntl.h>
 #include <linux/futex.h>
 #include <math.h>
+#include <pthread.h>
+#include <sched.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -36,7 +39,7 @@
 
 static struct { uint8_t entry[ENTRY]; char path[512]; } models[MODELS];
 static int count;
-static struct { void *net; float out; int of; } running[GP_BLOCKS];
+static struct { void *net, *big; float out; int of; } running[GP_BLOCKS];   /* big: A2 Full (waveod-og) */
 static struct nam_shared *shared;       /* 0 = no waveod-nam */
 static int full_block = -1;             /* one core for it: one block at a time plays Full, the others Lite */
 static uint32_t full_blocks, full_missed, full_waited, full_wait_max;
@@ -119,7 +122,11 @@ static void make_entry(uint8_t *e, const char *name)
     put32(e + META + 8, text(e, &at, "NAM", 8));
     put32(e + META + 0x0c, 0xffffffffu);        /* no default cabinet */
     put16(e + META + 0x10, COST);
+#ifdef WAVEOD_OG
+    int params = 3;                             /* Full runs in this process */
+#else
     int params = shared ? 3 : 2;
+#endif
     put16(e + META + 0x12, (uint32_t)params);
     put32(e + META + 0x14, PARAMS);
     static const char *const names[3] = { "Gain", "Volume", "Full" };
@@ -133,6 +140,135 @@ static void make_entry(uint8_t *e, const char *name)
         p[20] = (uint8_t)k;
     }
 }
+
+#ifdef WAVEOD_OG
+/* A2 Full does not fit the block beside anything else: each Full amp runs on a core of its own and gives its result
+   one block later. PIPES of them; one more, and a second one in the same lane (og_fx.c), plays Lite: run in the chain
+   it stops the card. */
+#define PIPES        2
+#define PIPE_RT      79
+#define PIPE_WAIT_US 1200            /* from asking for a result to giving it up */
+static const int pipe_cpu[PIPES] = { 1, 0 };            /* the audio is on 3, the other lane on 2 */
+static struct pipe {
+    int owner;                      /* block + 1, 0 = free */
+    uint32_t sent, done;            /* jobs given and finished */
+    void *net;
+    float in[2][FRAMES], out[2][FRAMES];
+    int primed;                     /* job `sent` is the block before of this owner */
+    int ready;
+} pipes[PIPES];
+static uint8_t lite_only[GP_BLOCKS];
+static uint32_t pipe_blocks, pipe_missed;
+
+static void *pipe_loop(void *arg)
+{
+    struct pipe *p = arg;
+    uint32_t seen = 0;
+#ifdef __aarch64__
+    __builtin_aarch64_set_fpcr(__builtin_aarch64_get_fpcr() | 1u << 24);       /* flush to zero */
+#endif
+    for (;;) {
+        uint32_t sent = __atomic_load_n(&p->sent, __ATOMIC_ACQUIRE);
+        if (sent == seen) {
+            syscall(SYS_futex, &p->sent, FUTEX_WAIT_PRIVATE, seen, 0, 0, 0);
+            continue;
+        }
+        seen = sent;
+        nam_run(p->net, p->in[sent & 1], p->out[sent & 1], FRAMES);
+        __atomic_store_n(&p->done, sent, __ATOMIC_RELEASE);
+    }
+    return 0;
+}
+
+static void pipes_start(void)
+{
+    for (int i = 0; i < PIPES; i++) {
+        pthread_t t;
+        pthread_attr_t a;
+        struct sched_param prio = { .sched_priority = PIPE_RT };
+        cpu_set_t cpu;
+        pthread_attr_init(&a);
+        CPU_ZERO(&cpu);
+        CPU_SET(pipe_cpu[i], &cpu);
+        pthread_attr_setaffinity_np(&a, sizeof cpu, &cpu);
+        pthread_attr_setinheritsched(&a, PTHREAD_EXPLICIT_SCHED);
+        pthread_attr_setschedpolicy(&a, SCHED_FIFO);
+        pthread_attr_setschedparam(&a, &prio);
+        pipes[i].ready = !pthread_create(&t, &a, pipe_loop, &pipes[i]);
+        pthread_attr_destroy(&a);
+        if (!pipes[i].ready)
+            fprintf(stderr, "nam: no real-time thread on CPU %d, its Full amp stays in the chain\n", pipe_cpu[i]);
+    }
+}
+
+static uint32_t pipe_now(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (uint32_t)(t.tv_sec * 1000000u + t.tv_nsec / 1000u);
+}
+
+/* whether job `job` is done, waiting for it a while */
+static int pipe_wait(struct pipe *p, uint32_t job)
+{
+    for (const uint32_t t = pipe_now(); __atomic_load_n(&p->done, __ATOMIC_ACQUIRE) != job;) {
+        if (pipe_now() - t > PIPE_WAIT_US)
+            return 0;
+#ifdef __aarch64__
+        __asm__ volatile("yield");
+#endif
+    }
+    return 1;
+}
+
+static struct pipe *pipe_of(int b)
+{
+    for (int i = 0; i < PIPES; i++)
+        if (__atomic_load_n(&pipes[i].owner, __ATOMIC_ACQUIRE) == b + 1)
+            return &pipes[i];
+    return 0;
+}
+
+static void pipe_free(int b)
+{
+    struct pipe *p = pipe_of(b);
+    if (p) {
+        p->primed = 0;
+        __atomic_store_n(&p->owner, 0, __ATOMIC_RELEASE);
+    }
+}
+
+int nam_delay(int b) { return pipe_of(b) != 0; }
+
+void nam_keep_lite(int b, int on) { lite_only[b] = (uint8_t)on; }
+
+/* hands `in` to the block's core and takes the block before into mono (silence when there is none). 0 = no core */
+static int pipe_process(int b, void *net, const float *in, float *mono)
+{
+    struct pipe *p = pipe_of(b);
+    for (int i = 0; !p && i < PIPES; i++)       /* two lanes may ask at once */
+        if (pipes[i].ready && __sync_bool_compare_and_swap(&pipes[i].owner, 0, b + 1))
+            p = &pipes[i];
+    if (!p)
+        return 0;
+    memset(mono, 0, FRAMES * sizeof *mono);
+    pipe_blocks++;
+    if (!pipe_wait(p, p->sent)) {               /* still on an old job: this block is lost */
+        pipe_missed++;
+        p->primed = 0;
+        return 1;
+    }
+    if (p->primed)
+        memcpy(mono, p->out[p->sent & 1], sizeof p->out[0]);
+    const uint32_t job = p->sent + 1;
+    p->net = net;
+    memcpy(p->in[job & 1], in, sizeof p->in[0]);
+    p->primed = 1;
+    __atomic_store_n(&p->sent, job, __ATOMIC_RELEASE);
+    syscall(SYS_futex, &p->sent, FUTEX_WAKE_PRIVATE, 1, 0, 0, 0);
+    return 1;
+}
+#endif
 
 static int by_name(const void *a, const void *b) { return strcmp(a, b); }
 
@@ -151,8 +287,13 @@ void nam_scan(const char *dir)
             strcpy(found[n++], f->d_name);
     }
     closedir(d);
+#ifdef WAVEOD_OG
+    if (n)
+        pipes_start();
+#else
     if (n)
         full_start();
+#endif
     qsort(found, (size_t)n, sizeof found[0], by_name);
     for (int i = 0; i < n; i++) {
         snprintf(models[count].path, sizeof models[0].path, "%s/%s", dir, found[i]);
@@ -182,9 +323,19 @@ void nam_unload(int b)
         full_block = -1;
         full_last = 0;
     }
+#ifdef WAVEOD_OG
+    for (int i = 0; i < PIPES; i++)         /* a core may still have the network, its pipe given up or not */
+        if (running[b].big && pipes[i].net == running[b].big)
+            while (!pipe_wait(&pipes[i], pipes[i].sent))
+                ;
+    pipe_free(b);
+#endif
     if (running[b].net)
         nam_close(running[b].net);
     running[b].net = 0;
+    if (running[b].big)
+        nam_close(running[b].big);
+    running[b].big = 0;
 }
 
 int nam_load(int b, const uint8_t *entry)
@@ -193,6 +344,9 @@ int nam_load(int b, const uint8_t *entry)
     nam_unload(b);
     if (i < 0 || !(running[b].net = nam_open(models[i].path, 0.0, FRAMES, 48000.0)))
         return 0;
+#ifdef WAVEOD_OG                /* both sizes, so that the Full switch changes without loading */
+    running[b].big = nam_open(models[i].path, 1.0, FRAMES, 48000.0);
+#endif
     double loudness = nam_loudness(running[b].net);
     running[b].of = i;
     running[b].out = loudness < 1e8 ? powf(10.0f, (float)(-18.0 - loudness) / 20.0f) : 1.0f;
@@ -259,6 +413,13 @@ static int full_process(int b, const float *in, float *mono)
 
 void nam_report(void)
 {
+#ifdef WAVEOD_OG
+    static uint32_t piped;
+    if (pipe_blocks != piped) {
+        piped = pipe_blocks;
+        printf("nam full: %u blocks on their own cores, %u late (silent)\n", (unsigned)pipe_blocks, (unsigned)pipe_missed);
+    }
+#endif
     static uint32_t told;
     if (full_blocks != told) {
         told = full_blocks;
@@ -267,6 +428,27 @@ void nam_report(void)
     }
 }
 
+#ifdef WAVEOD_OG
+/* an amp: mono in (left), the same out on both. Each block has its own networks, so two lanes may run two at once
+   on two cores (og_fx.c) */
+void nam_process(int b, float *io, const float *knobs, int enabled)
+{
+    const int full = enabled && !lite_only[b] && knobs[2] >= 0.5f && running[b].big;
+    if (!full)
+        pipe_free(b);
+    if (!enabled || !running[b].net)
+        return;
+    float mono[FRAMES], in[FRAMES], gain = gain_of(knobs[0]), out = gain_of(knobs[1]) * running[b].out;
+    for (int f = 0; f < FRAMES; f++)
+        in[f] = io[2 * f] * gain;
+    if (!(full && pipe_process(b, running[b].big, in, mono)))
+        nam_run(running[b].net, in, mono, FRAMES);
+    for (int f = 0; f < FRAMES; f++) {
+        float v = mono[f] * out;
+        io[2 * f] = io[2 * f + 1] = isfinite(v) ? v : 0.0f;
+    }
+}
+#else
 /* an amp: mono in (left), the same out on both */
 void nam_process(int b, float *io, const float *knobs, int enabled)
 {
@@ -289,3 +471,4 @@ void nam_process(int b, float *io, const float *knobs, int enabled)
         io[2 * f] = io[2 * f + 1] = isfinite(v) ? v : 0.0f;
     }
 }
+#endif
