@@ -166,6 +166,12 @@ class Host:
             self._take(3, bytes(packets[i:i + 512]))
         self.p.run(30, self.sym)
 
+    def channel(self, status, a, b=0):
+        """one control or program change as its USB MIDI event packet, then time for the main loop"""
+        self.p.run(1, self.sym)
+        self._take(3, bytes((status >> 4, status, a, b)))
+        self.p.run(60, self.sym)
+
     def receive(self):
         while not self.p.reset and 19 in self.c.primed:     # endpoint 0x83
             data = self._take(19)

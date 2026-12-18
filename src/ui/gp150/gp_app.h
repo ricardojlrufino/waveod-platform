@@ -36,6 +36,9 @@
  *     change it; BACK returns;
  *   tuner: also A and B pressed together and released within 1 s (held 1 s is still the update mode). The output
  *     is muted; E1 moves the A4 reference; BACK, E0 or a footswitch leaves;
+ *   MIDI (menu): the control changes linked, the preset's (P) then the global ones (G), and + to add one; a click opens
+ *     the link: E0 goes through its lines, E1..E3 change the one highlighted (E2 ten at a time); LEARN takes the next
+ *     CC received, DELETE removes it. The preset's are saved with it (SAVE), the global ones on leaving;
  *   CONTROLS: E0 goes through the blocks of the chain; footswitch A / B gives the block to that foot or takes it
  *     away (a click goes through none, A, B, both); SAVE stores it with the preset;
  *   the tempo is the preset's: GLOBAL > TEMPO (E1; a click of E0 on it taps), and in stomp mode a footswitch with no
@@ -70,7 +73,7 @@
 #define GP_KEYS_PER_ROW 13
 
 enum gp_screen { GP_HOME, GP_EDIT, GP_MODELS, GP_LIST, GP_SAVE, GP_NAME, GP_MENU, GP_FULL, GP_CONTROLS, GP_TUNER,
-                 GP_GLOBAL };
+                 GP_GLOBAL, GP_MIDI, GP_LINK };
 
 /* focus: the highlighted item of the current screen */
 enum { HOME_MENU, HOME_MODE, HOME_PRESET, HOME_SCENE, HOME_FOOT_A, HOME_FOOT_B,     /* the feet: stomp mode */
@@ -80,7 +83,7 @@ enum { HOME_MENU, HOME_MODE, HOME_PRESET, HOME_SCENE, HOME_FOOT_A, HOME_FOOT_B, 
 enum { EDIT_PLACE, EDIT_ON = EDIT_PLACE + GP_PLACES, EDIT_MODEL, EDIT_FULL, EDIT_PREV, EDIT_NEXT, EDIT_MENU,
        EDIT_HOME, EDIT_NAME, EDIT_SCENE, EDIT_ITEMS };
 enum { SAVE_DEST, SAVE_NAME, SAVE_OK, SAVE_ITEMS };
-enum { MENU_CHAIN, MENU_TUNER, MENU_PRESETS, MENU_CONTROLS, MENU_GLOBAL, MENU_ITEMS };
+enum { MENU_CHAIN, MENU_TUNER, MENU_PRESETS, MENU_CONTROLS, MENU_GLOBAL, MENU_MIDI, MENU_ITEMS };
 enum { FULL_ON, FULL_ROW };             /* then FULL_ROW + n: the rows of values */
 enum { GLOBAL_OUTPUT, GLOBAL_TEMPO, GLOBAL_DISPLAY, GLOBAL_FEET, GLOBAL_TUNER, GLOBAL_BT, GLOBAL_ABOUT, GLOBAL_RESET, GLOBAL_UPDATE,
        GLOBAL_ITEMS };
@@ -126,6 +129,9 @@ struct gp_state {
     int32_t bpm;                        /* of the preset */
     int32_t language;                   /* enum i18n_lang; kept with the settings */
     int32_t adding;                     /* models screen: the block being chosen is new */
+    int32_t link;                       /* link editor: the line of the list being edited (gp_midi.h) */
+    int32_t learning;                   /* link editor: the next CC received becomes the link's */
+    int32_t links_full;                 /* MIDI list: there is no room for another */
 };
 
 struct gp_status {                      /* filled by the platform */
@@ -157,8 +163,11 @@ void gp_app_preset(int step);                                   /* -1 / +1, arou
 void gp_app_foot_hold(int foot);
 int gp_app_foot_hold_ms(int foot);
 void gp_app_foot_both(void);
-/* a MIDI control change: 43..54 = the 1st..12th block of the chain off (< 64) / on, as in waveod */
+/* a MIDI control change: what its links say (gp_midi.h), else its fixed meaning as in waveod: 24 / 25 preset down /
+   up, 30 scene, 31 footswitches (0 preset, 1 stomp, else the other), 43..54 the 1st..12th block of the chain off
+   (< 64) / on, 58 tuner, 69 tempo (40 + value, the high bits in 68), 70 tap */
 void gp_app_cc(int cc, int value);
+void gp_app_program(int n);             /* a MIDI program change: preset n (from 0) */
 void gp_app_bt(void);                   /* the BT key */
 void gp_app_global(void);               /* the GLOBAL key: its screen, again to leave */
 int gp_app_led(int foot);               /* 1 = lit, 0 = dark; -1 = the screen has nothing to say with it */

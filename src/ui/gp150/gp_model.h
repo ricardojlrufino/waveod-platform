@@ -41,6 +41,7 @@ int gp_fx_cost(int block);
 int gp_fx_params(int block);
 void gp_fx_param(int block, int k, struct gp_param *out);
 int gp_fx_turn(int block, int k, int steps);    /* kept in range and on its steps; whether it changed */
+int gp_fx_param_knob(int block, int k);         /* the place of parameter k in gp_fx_knobs */
 void gp_fx_set(int block, int k, float value);  /* a value as gp_fx_param gave it */
 /* the parameter at place `knob` of gp_fx_knobs, kept in range; whether it changed */
 int gp_fx_set_knob(int block, int knob, float value);

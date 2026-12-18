@@ -1,6 +1,7 @@
 /* See gp_ui.h. Coordinates, colours and sizes are those of the approved drawings. */
 #include "ui/gp150/gp_ui.h"
 #include "ui/gp150/gp_app.h"
+#include "ui/gp150/gp_midi.h"
 #include "ui/i18n.h"
 #include "ui/images/icons.h"
 #include "ui/theme.h"
@@ -139,6 +140,9 @@ static struct {
     lv_obj_t *note, *sharp, *octave, *needle, *hz, *cents, *reference;
     lv_obj_t *item[GLOBAL_ITEMS], *item_text[GLOBAL_ITEMS], *item_icon[GLOBAL_ITEMS];
     lv_obj_t *set_box[3], *set_name[3], *set_value[3], *set_note, *set_more;
+    lv_obj_t *midi, *linked, *midi_note;
+    struct { lv_obj_t *box, *cc, *text, *scope; } midi_line[GP_LINK_SHOWN];
+    struct { lv_obj_t *box, *name, *value; } field[LINK_FIELDS];
     /* on top */
     lv_obj_t *focus, *hold;
 } ui;
@@ -1092,20 +1096,20 @@ static void stomp_show(void)
     }
 }
 
-static const struct { int x, y; } tile_at[MENU_ITEMS] = { { 4, 40 }, { 110, 40 }, { 216, 40 }, { 4, 138 }, { 110, 138 } };
+static const struct { int x, y; } tile_at[MENU_ITEMS] = { { 4, 40 }, { 110, 40 }, { 216, 40 }, { 4, 138 }, { 110, 138 }, { 216, 138 } };
 
 static void menu_create(lv_obj_t *p)
 {
-    static const uint16_t names[MENU_ITEMS] = { MSG_GP150_CHAIN, MSG_SHARED_FN_TUNER, MSG_GP150_PRESETS, MSG_GP150_CONTROLS, MSG_GP150_GLOBAL };
+    static const uint16_t names[MENU_ITEMS] = { MSG_GP150_CHAIN, MSG_SHARED_FN_TUNER, MSG_GP150_PRESETS, MSG_GP150_CONTROLS, MSG_GP150_GLOBAL, 0 };
     static const lv_image_dsc_t *const images[MENU_ITEMS] = {
-        &icon_m_chain, &icon_g_tuner, &icon_g_presets, &icon_g_controls, &icon_m_global };
+        &icon_m_chain, &icon_g_tuner, &icon_g_presets, &icon_g_controls, &icon_m_global, &icon_g_io };
     at(p, 8, 8, &gp_label_11, C_LABEL, T(MSG_GP150_MENU));
     for (int i = 0; i < MENU_ITEMS; i++) {
         lv_obj_t *o = frame(p, tile_at[i].x, tile_at[i].y, 100, 94, C_BORDER_OFF, 4);
         ui.tile[i] = o;
         ui.tile_icon[i] = icon(o, images[i], C_LABEL);
         lv_obj_align(ui.tile_icon[i], LV_ALIGN_CENTER, 0, -14);
-        ui.tile_text[i] = label(o, &gp_bold_13, C_TEXT, T(names[i]));
+        ui.tile_text[i] = label(o, &gp_bold_13, C_TEXT, i == MENU_MIDI ? "MIDI" : T(names[i]));
         lv_obj_align(ui.tile_text[i], LV_ALIGN_CENTER, 0, 24);
     }
 }
@@ -1233,6 +1237,173 @@ static lv_obj_t *screen_box(lv_obj_t *s)
     return box(s, 0, 0, GP_UI_W, GP_UI_H);
 }
 
+/* ---- MIDI: the links and the editor of one --------------------------------------------------------------- */
+
+#define MIDI_Y 32
+#define MIDI_H 26
+#define FIELD_Y 32
+#define FIELD_H 22
+
+static void midi_create(lv_obj_t *p)
+{
+    lv_obj_set_style_bg_color(p, rgb(C_BG), 0);         /* over the meters of the screens below */
+    lv_obj_set_style_bg_opa(p, LV_OPA_COVER, 0);
+    at(p, 8, 8, &gp_label_11, C_LABEL, T(MSG_GP150_MIDI_TITLE));
+    for (int i = 0; i < GP_LINK_SHOWN; i++) {
+        lv_obj_t *o = frame(p, 3, MIDI_Y + i * MIDI_H, 314, MIDI_H - 2, C_BORDER_OFF, 3);
+        ui.midi_line[i].box = o;
+        ui.midi_line[i].cc = at(o, 6, 4, &gp_bold_13, C_ACC, "");
+        ui.midi_line[i].text = at(o, 62, 4, &gp_body_13, C_TEXT, "");
+        lv_label_set_long_mode(ui.midi_line[i].text, LV_LABEL_LONG_DOT);
+        lv_obj_set_size(ui.midi_line[i].text, 228, 16);
+        ui.midi_line[i].scope = at(o, 298, 5, &gp_label_11, C_LABEL, "");
+    }
+    rect(p, 0, 216, GP_UI_W, 1, C_LINE);
+    ui.midi_note = at(p, 8, 222, &gp_label_11, C_OFF, "");
+}
+
+static void linked_create(lv_obj_t *p)
+{
+    lv_obj_set_style_bg_color(p, rgb(C_BG), 0);         /* over the meters of the screens below */
+    lv_obj_set_style_bg_opa(p, LV_OPA_COVER, 0);
+    at(p, 8, 8, &gp_label_11, C_LABEL, T(MSG_GP150_LINK_TITLE));
+    for (int i = 0; i < LINK_FIELDS; i++) {
+        lv_obj_t *o = frame(p, 3, FIELD_Y + i * FIELD_H, 314, FIELD_H - 1, C_BORDER_OFF, 3);
+        ui.field[i].box = o;
+        ui.field[i].name = at(o, 6, 4, &gp_label_11, C_LABEL, "");
+        ui.field[i].value = at(o, 112, 2, &gp_body_13, C_TEXT, "");
+        lv_label_set_long_mode(ui.field[i].value, LV_LABEL_LONG_DOT);
+        lv_obj_set_size(ui.field[i].value, 196, 16);
+    }
+}
+
+static const char *fn_name(int fn)
+{
+    return fn == FSF_PRESET_DOWN ? T(MSG_GP150_PRESET_DOWN) : fn == FSF_PRESET_UP ? T(MSG_GP150_PRESET_UP) :
+           fn == FSF_TAP ? T(MSG_GP150_TAP_TEMPO) : fn == FSF_TUNER ? T(MSG_SHARED_FN_TUNER) :
+           fn == FSF_MODE ? T(MSG_GP150_PRESET_STOMP) : "-";
+}
+
+static const char *act_name(int act)
+{
+    static const uint16_t names[ACT_COUNT] = { MSG_GP150_ACT_BLOCK, MSG_GP150_ACT_BLOCK_INV, MSG_GP150_ACT_PARAM,
+                                               MSG_GP150_ACT_FN, MSG_GP150_ACT_SCENE, MSG_GP150_ACT_NONE };
+    return T(names[act]);
+}
+
+/* what the link acts on, "-" = a block that is not in the chain */
+static void target_text(char *to, size_t n, const struct control *l)
+{
+    char tag[TAG_LEN];
+    if (l->action == CA_FN) {
+        lv_snprintf(to, n, "%s", fn_name(l->arg));
+    } else if (l->action == CA_SCENE) {
+        if (l->arg == SCENE_NEXT || l->arg == SCENE_PREV)
+            lv_snprintf(to, n, "%s", l->arg == SCENE_NEXT ? T(MSG_GP150_SCENE_NEXT) : T(MSG_GP150_SCENE_PREV));
+        else
+            lv_snprintf(to, n, "%c", 'A' + l->arg % GP_SCENES);
+    } else if (l->slot >= 0 && l->slot < GP_BLOCKS && gp_app_place(l->slot) >= 0) {
+        lv_snprintf(to, n, "%s · %s", tag_of(tag, l->slot), gp_fx_name(l->slot));
+    } else {
+        lv_snprintf(to, n, "-");
+    }
+}
+
+/* the parameter's name, and a value of it as the link holds it */
+static void param_text(char *name, size_t n, char *value, size_t nv, const struct control *l, float v)
+{
+    int k = gp_midi_param(l);
+    lv_snprintf(name, n, "-");
+    lv_snprintf(value, nv, "-");
+    if (k < 0)
+        return;
+    struct gp_param p;
+    gp_fx_param(l->slot, k, &p);
+    lv_snprintf(name, n, "%s", p.name);
+    p.value = v;
+    value_text(value, nv, &p);
+}
+
+static void link_text(char *to, size_t n, const struct control *l)
+{
+    char target[48], name[24], value[12], tag[TAG_LEN];
+    if (l->action == CA_NOTHING) {
+        lv_snprintf(to, n, "%s", T(MSG_GP150_ACT_NONE));
+    } else if (l->action == CA_PARAM && gp_midi_param(l) >= 0) {
+        param_text(name, sizeof name, value, sizeof value, l, l->off);
+        lv_snprintf(to, n, "%s · %s", tag_of(tag, l->slot), name);
+    } else {
+        target_text(target, sizeof target, l);
+        lv_snprintf(to, n, "%s%s", l->action == CA_SCENE ? "> " : "", target);
+    }
+}
+
+static void midi_show(void)
+{
+    int n = gp_midi_items(), first = gp_state.focus - (GP_LINK_SHOWN - 1);
+    first = first < 0 ? 0 : first;
+    for (int i = 0; i < GP_LINK_SHOWN; i++) {
+        int at_line = first + i, global = 0;
+        show(ui.midi_line[i].box, at_line < n);
+        if (at_line >= n)
+            continue;
+        const struct control *l = gp_midi_link(at_line, &global);
+        char cc[12] = "", text[72] = "";
+        if (l) {
+            lv_snprintf(cc, sizeof cc, "CC %d", l->key - CK_MIDI);
+            link_text(text, sizeof text, l);
+        } else {
+            lv_snprintf(text, sizeof text, "%s", T(MSG_GP150_MIDI_ADD));
+        }
+        set_text(ui.midi_line[i].cc, cc);
+        set_text(ui.midi_line[i].text, text);
+        set_text(ui.midi_line[i].scope, l ? global ? "G" : "P" : "");
+    }
+    set_text(ui.midi_note, gp_state.links_full ? T(MSG_GP150_MIDI_FULL) : T(MSG_GP150_MIDI_NOTE));
+    set_color(ui.midi_note, gp_state.links_full ? C_CLIP : C_LABEL);
+}
+
+static void linked_show(void)
+{
+    static const uint16_t names[LINK_FIELDS] = { 0, MSG_GP150_LINK_SCOPE, MSG_GP150_LINK_ACTION, MSG_GP150_LINK_TARGET,
+                                                 MSG_GP150_LINK_PARAM, MSG_GP150_LINK_MIN, MSG_GP150_LINK_MAX, 0, 0 };
+    int global = 0;
+    const struct control *l = gp_midi_link(gp_state.link, &global);
+    uint8_t fields[LINK_FIELDS];
+    int n = l ? gp_midi_fields(l, fields) : 0;
+    for (int i = 0; i < LINK_FIELDS; i++) {
+        show(ui.field[i].box, i < n);
+        if (i >= n)
+            continue;
+        int f = fields[i];
+        char value[72] = "", param[24], low[12];
+        uint32_t ink = C_TEXT;
+        if (f == LINK_CC)
+            lv_snprintf(value, sizeof value, "%d", l->key - CK_MIDI);
+        else if (f == LINK_SCOPE)
+            lv_snprintf(value, sizeof value, "%s", global ? T(MSG_GP150_SCOPE_GLOBAL) : T(MSG_GP150_SCOPE_PRESET));
+        else if (f == LINK_ACTION)
+            lv_snprintf(value, sizeof value, "%s", act_name(gp_midi_act(l)));
+        else if (f == LINK_TARGET)
+            target_text(value, sizeof value, l);
+        else if (f == LINK_PARAM)
+            param_text(value, sizeof value, low, sizeof low, l, l->off);
+        else if (f == LINK_MIN || f == LINK_MAX)
+            param_text(param, sizeof param, value, sizeof value, l, f == LINK_MIN ? l->off : l->on);
+        else if (f == LINK_LEARN)
+            lv_snprintf(value, sizeof value, "%s", gp_state.learning ? T(MSG_GP150_LINK_WAITING) : T(MSG_GP150_LINK_LEARN));
+        else
+            lv_snprintf(value, sizeof value, "%s", T(MSG_GP150_LINK_DELETE));
+        if (f == LINK_LEARN)
+            ink = gp_state.learning ? C_TUNED : C_ACC;
+        else if (f == LINK_DELETE)
+            ink = C_CLIP;
+        set_text(ui.field[i].name, f == LINK_CC ? "CC" : names[f] ? T(names[f]) : "");
+        set_text(ui.field[i].value, value);
+        set_color(ui.field[i].value, ink);
+    }
+}
+
 static void more_create(lv_obj_t *s)
 {
     menu_create(ui.menu = screen_box(s));
@@ -1240,6 +1411,8 @@ static void more_create(lv_obj_t *s)
     controls_create(ui.controls = screen_box(s));
     tuner_create(ui.tuner = screen_box(s));
     global_create(ui.global = screen_box(s));
+    midi_create(ui.midi = screen_box(s));
+    linked_create(ui.linked = screen_box(s));
 }
 
 static void full_show(void)
@@ -1404,6 +1577,8 @@ static void more_show(int screen)
     show(ui.controls, screen == GP_CONTROLS);
     show(ui.tuner, screen == GP_TUNER);
     show(ui.global, screen == GP_GLOBAL);
+    show(ui.midi, screen == GP_MIDI);
+    show(ui.linked, screen == GP_LINK);
     if (screen == GP_MENU)
         for (int i = 0; i < MENU_ITEMS; i++) {
             uint32_t ink = i == gp_state.focus ? C_ACC : C_LABEL;
@@ -1418,6 +1593,10 @@ static void more_show(int screen)
         tuner_show();
     else if (screen == GP_GLOBAL)
         global_show();
+    else if (screen == GP_MIDI)
+        midi_show();
+    else if (screen == GP_LINK)
+        linked_show();
 }
 
 /* x, y, width, height, as focus_area */
@@ -1430,5 +1609,9 @@ static lv_area_t more_focus(int screen, int f)
                             : (lv_area_t){ 1, FULL_Y + (f - FULL_ROW) * FULL_H, 318, FULL_H - 2 };
     if (screen == GP_CONTROLS)
         return (lv_area_t){ 2 + (f % 2) * 159, 39 + (f / 2) * 29, 157, 29 };
+    if (screen == GP_MIDI)
+        return (lv_area_t){ 1, MIDI_Y - 1 + (f < GP_LINK_SHOWN ? f : GP_LINK_SHOWN - 1) * MIDI_H, 318, MIDI_H };
+    if (screen == GP_LINK)
+        return (lv_area_t){ 1, FIELD_Y - 1 + f * FIELD_H, 318, FIELD_H + 1 };
     return (lv_area_t){ ITEM_X(f) - 2, ITEM_Y(f) - 2, ITEM_W + 4, ITEM_H + 4 };
 }

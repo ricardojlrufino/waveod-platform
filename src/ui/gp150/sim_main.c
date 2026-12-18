@@ -147,6 +147,7 @@ int gp_fx_params(int b) { return gp_fx_models(b) ? (menu_of[b] == 11 ? 1 : PARAM
 void gp_fx_param(int b, int k, struct gp_param *out) { *out = params[b][k]; }
 void gp_fx_enable(int b, int on) { (void)b; (void)on; }
 void gp_fx_order(const uint8_t *blocks, int n) { (void)blocks; (void)n; }
+int gp_fx_param_knob(int b, int k) { (void)b; return k; }
 void gp_fx_set(int b, int k, float value) { params[b][k].value = value; }
 void gp_fx_outputs(int mono_r, int no_cab) { (void)mono_r; (void)no_cab; }
 void gp_fx_tempo(int bpm) { (void)bpm; }

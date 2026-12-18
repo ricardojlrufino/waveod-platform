@@ -485,6 +485,8 @@ void gp_fx_param(int b, int k, struct gp_param *out)
     }
 }
 
+int gp_fx_param_knob(int b, int k) { return shown[b][k][20]; }
+
 /* the sync switch at record was turned: its value starts at a quarter note, or goes back to the model's default */
 static void sync_switched(int b, const uint8_t *record)
 {

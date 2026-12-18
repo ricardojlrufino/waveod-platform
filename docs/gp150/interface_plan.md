@@ -44,6 +44,16 @@ This replaces the earlier exclusion of the EXP / FS jack; MIDI over BLE beyond w
 | 6 | NAM / SnapTone and IR upload | captures in NS, user IRs in CAB, sent from the computer | `src/nam/`, `fw/ir_store.c` |
 | 7 | Looper | | `engine/looper.c` |
 
+**Done (2026-12-17)**
+
+- **1. USB audio:** branch merged; emulator checks pass; on the pedal the card enumerates (6 out / 8 in, 48 kHz),
+  records, and the next update over MIDI is the proof left for the update path. **To check by ear:** recording, playback,
+  the loop and the DSP load. **Left:** the Dry / Wet setting of USB L / R (the original's has to be read first).
+- **2. MIDI control:** menu > MIDI (`ui/gp150/gp_midi.c`): links per preset (saved with it) and global (record 3 of the
+  store's map), block on / off (also inverted), parameter with its two ends, function, scene, nothing; learn; program
+  change loads a preset; CC over USB and BLE. Emulator and simulator only; **to check on the pedal** with a controller.
+  The footswitches stay on the CONTROLS screen; long press and momentary links are not offered.
+
 **waveOD base: v0.5.0** (since `s21`, 2026-12-13; before v0.2.1; the owner saw `s21` work on the pedal). Branch
 `feature/device-gp150-v050` (merge `ec7dba1`); the old branch `feature/device-gp150` (v0.2.1, `37b6c7f`) stays in
 history only. What the port changed:

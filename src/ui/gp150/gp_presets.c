@@ -7,6 +7,7 @@
 #include "fw/wv_store.h"
 #include "platform/flash.h"
 #include "ui/gp150/gp_app.h"
+#include "ui/gp150/gp_midi.h"
 #include "ui/i18n.h"
 
 _Static_assert(SCENE_COUNT == GP_SCENES, "the screen shows A..D");
@@ -33,6 +34,9 @@ static const struct { const char *name; uint16_t on; uint8_t sel; } factory[] = 
 #define SETTINGS_KEY 2
 #define SETTINGS_LEN 10
 #define SETTINGS_OLD 5
+#define MIDI_KEY 3                      /* the global MIDI table: a control table chunk (fw/wv_preset.h) */
+#define MIDI_BYTES 512
+static struct preset_controls table;    /* too large for the stack */
 
 /* the factory chain, the NR first: each block of the menu of its number (no NS, which has no model), one place free */
 static const int8_t start_chain[GP_PLACES] = { 5, 0, 1, 2, 4, 6, 7, 8, 9, 10, 11, -1 };
@@ -167,6 +171,7 @@ static void snapshot(struct preset *p, const char *name)
         for (int b = 0; b < GP_BLOCKS; b++)
             p->ctrl[foot][b] = (uint8_t)(gp_state.stomp_blocks[foot] >> b & 1);
     preset_controls_legacy(p, &p->controls);
+    gp_midi_give(&p->controls, &gp_links_preset);
     for (int k = 0; k < QUICK_KNOBS; k++) {     /* the home screen's: the first three of the selected block */
         p->qk_target[k] = (int8_t)gp_state.sel;
         p->qk_param[k] = (int8_t)k;
@@ -191,6 +196,30 @@ static void unsaved(int n, struct preset *p)
     memset(p->ctrl, 0, sizeof p->ctrl);         /* the footswitches: the default */
     preset_controls_legacy(p, &p->controls);
     preset_scenes_reset(p);
+}
+
+void gp_presets_midi_load(void)
+{
+    unsigned len;
+    const uint8_t *r = wvs_get(WVS_MAP, MIDI_KEY, &len);
+    gp_links_global.n = 0;
+    if (r && !wvp_decode_controls(r, len, &table))
+        gp_midi_take(&gp_links_global, &table);
+}
+
+void gp_presets_midi_save(void)
+{
+    uint8_t now[MIDI_BYTES];
+    preset_clear(&work, "");
+    table = work.controls;
+    table.count = 0;
+    gp_midi_give(&table, &gp_links_global);
+    int n = wvp_encode_controls(&table, now, sizeof now);
+    unsigned len = 0;
+    const uint8_t *r = wvs_get(WVS_MAP, MIDI_KEY, &len);
+    if (n < 0 || !writable || (r && len == (unsigned)n && !memcmp(r, now, len)) || (!r && !gp_links_global.n))
+        return;
+    wvs_put(WVS_MAP, MIDI_KEY, now, (unsigned)n);
 }
 
 static int write(int n, const uint8_t *bytes, int len)
@@ -246,6 +275,8 @@ void gp_presets_factory(int presets)
     gp_state.stomp = gp_state.bt = gp_state.screen_off = 0;
     gp_state.mono_r = gp_state.no_cab = 0;
     gp_state.language = LANG_EN;
+    gp_links_global.n = 0;
+    gp_presets_midi_save();
     if (!presets || !writable)
         return;
     for (int n = 0; n < PRESET_COUNT; n++) {    /* an empty record over each: as never saved */
@@ -412,6 +443,7 @@ void gp_presets_recall(int n)
     const uint8_t *r = stored(n, &len);
     if (!r || wvp_decode(r, len, &work))
         unsaved(n, &work);
+    gp_midi_take(&gp_links_preset, &work.controls);
     gp_state.bpm = work.bpm >= GP_BPM_MIN && work.bpm <= GP_BPM_MAX ? work.bpm : 120;
     gp_fx_tempo((int)gp_state.bpm);
     for (int place = 0; place < GP_PLACES; place++)
@@ -497,4 +529,5 @@ void gp_presets_init(void)
     snapshot(&base, T(MSG_MENU_LOOP_EMPTY));
     wvs_open();
     writable = ours();
+    gp_presets_midi_load();
 }

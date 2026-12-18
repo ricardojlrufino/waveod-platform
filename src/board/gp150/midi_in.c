@@ -160,6 +160,23 @@ static int frame_done(void)
     return r;
 }
 
+/* control and program changes, on any channel (running status too); other messages are passed over */
+static void channel_byte(uint8_t b)
+{
+    static uint8_t status, data, have;
+    if (b >= 0x80) {
+        status = b < 0xf0 ? b : 0;
+        have = 0;
+    } else if ((status & 0xf0) == 0xc0) {
+        gp_app_program(b);
+    } else if ((status & 0xf0) == 0xb0) {
+        if (have)
+            gp_app_cc(data, b);
+        data = b;
+        have = !have;
+    }
+}
+
 int midi_poll(void)
 {
     uint8_t in[64];
@@ -171,10 +188,13 @@ int midi_poll(void)
             uint8_t b = in[i];
             if (b >= 0xf8)                  /* real time bytes may come in the middle of anything */
                 continue;
-            if (b == 0xf0)
+            if (b == 0xf0) {
+                channel_byte(b);
                 frame_len = 0;
-            else if (!frame_len)
+            } else if (!frame_len) {
+                channel_byte(b);
                 continue;
+            }
             if (frame_len == FRAME_MAX) {
                 frame_len = 0;
                 continue;

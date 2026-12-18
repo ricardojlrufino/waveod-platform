@@ -44,6 +44,10 @@ void gp_presets_settings_save(void);
    the presets goes too. */
 void gp_presets_factory(int presets);
 
+/* The global MIDI table (gp_midi.h): read at start, written when it differs. */
+void gp_presets_midi_load(void);
+void gp_presets_midi_save(void);
+
 /* Scenes. */
 void gp_presets_scene(int scene);                               /* keep the one in use, play this one */
 void gp_presets_turned(int block, const float before[PRESET_KNOBS]);    /* after a value changed */

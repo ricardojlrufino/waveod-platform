@@ -2240,6 +2240,48 @@ def midi_presets(image, sym, check):
               str({os.path.basename(f)[:3]: r for f, r in zip(files, reports) if r}))
 
 
+def midi_control(image, sym, check):
+    """control and program changes over USB: their fixed meanings, and the preset's links (gp_midi.h) over them"""
+    q = Pedal(image)
+    q.audio = False
+    q.replace_clocks(sym)
+    q.run(1500, sym)
+    host = emu_usb.Host(q, sym)
+    host.enumerate()
+    st = state(q, sym)
+    chain = [b for b in st['chain'] if b >= 0 and b != NS]
+    host.channel(0xb0, 43, 0)
+    off = state(q, sym)['on'][chain[0]]
+    host.channel(0xb3, 43, 127)
+    check('CC 43 over USB: the first block off and on again, on any channel', off == 0 and state(q, sym)['on'][chain[0]] == 1)
+    host.channel(0xc0, 1)
+    check('a program change 1 loads preset 02', state(q, sym)['preset'] == 1, str(state(q, sym)['preset']))
+    host.channel(0xb0, 24, 127)
+    check('CC 24: the preset before', state(q, sym)['preset'] == 0, str(state(q, sym)['preset']))
+
+    def knob(block, n):
+        return struct.unpack('<f', bytes(q.uc.mem_read(sym['knobs'] + 60 * block + 4 * n, 4)))[0]
+
+    def link(cc, action, block, arg, lo=0.0, hi=0.0):
+        return struct.pack('<4Bb3Bff', 0x80 + cc, 7, 0, action, block, arg, 0, 0, lo, hi)
+
+    links = link(80, 3, DST, 0, 10.0, 90.0) + link(43, 2, DST, 0)      # CA_PARAM; CA_BLOCK over a fixed meaning
+    q.uc.mem_write(sym['gp_links_preset'], struct.pack('<i', 2) + links)
+    host.channel(0xb0, 80, 127)
+    top = knob(DST, 0)
+    host.channel(0xb0, 80, 0)
+    check('a parameter link follows its CC from one end of its range to the other', (top, knob(DST, 0)) == (90.0, 10.0),
+          repr((top, knob(DST, 0))))
+    before = state(q, sym)['on']
+    host.channel(0xb0, 43, 0)
+    after = state(q, sym)['on']
+    check('a linked CC does what its link says, not its fixed meaning', after[DST] == 0
+          and [a for i, a in enumerate(after) if i != DST] == [b for i, b in enumerate(before) if i != DST],
+          repr((before, after)))
+    host.channel(0xb0, 43, 127)
+    check('  and the block back on', state(q, sym)['on'][DST] == 1)
+
+
 def suite(image, sym, check):
     """the original's editor protocol (docs/gp150/suite_protocol.md)"""
     q = Pedal(image)
@@ -2439,6 +2481,7 @@ def main(image_path, elf, trace_path, trace2_path, png=None):
     effects(image, sym, check, png)
     midi_update(image, sym, check)
     midi_presets(image, sym, check)
+    midi_control(image, sym, check)
     suite(image, sym, check)
     scenes(image, sym, check, png)
     stomp_and_menu(image, sym, check, png)
