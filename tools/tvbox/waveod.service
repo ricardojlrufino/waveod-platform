@@ -1,0 +1,13 @@
+[Unit]
+Description=waveod: GP-150 effects engine on the box
+After=sound.target stv3000-audio.service usbsr-web.service network.target
+Wants=stv3000-audio.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/root/waveod-tvbox/waveod start
+# no ExecStop: "waveod stop" would start usbsr-web again while the box shuts down; stopping the unit kills the process
+
+[Install]
+WantedBy=multi-user.target
