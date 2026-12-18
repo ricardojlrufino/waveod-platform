@@ -857,7 +857,7 @@ static void confirmCreate() {
 // ---- A tela de edição ------------------------------------------------------
 
 // Quem roda os efeitos diz como está: três barras no lugar da estimativa "DSP n%" (que fica sem isto, na pedaleira)
-static constexpr int METER_X = 228, METER_W = 132, METERS = 3;
+static constexpr int METER_X = 204, METER_W = 132, METERS = 3;
 static const char *const METER_NAME[METERS] = {"DSP", "CPU", "MEM"};
 static constexpr uint32_t METER_COLOR[METERS] = {C_ACC, C_GOOD, 0xE8A33D};
 
@@ -899,7 +899,7 @@ static void metersCreate(lv_obj_t *p) {
 }
 
 static void editCreate(lv_obj_t *p) {
-  lv_obj_t *b = button(p, 4, 2, 220, 40, [](lv_event_t *) {
+  lv_obj_t *b = button(p, 4, 2, 196, 40, [](lv_event_t *) {
     presetsAt = pedal.preset < PEDAL_PRESETS ? pedal.preset / 10 : 0;
     presetsShow();
     show(ui.presets, true);
@@ -907,11 +907,11 @@ static void editCreate(lv_obj_t *p) {
   ui.number = at(b, 12, 9, &gp_value_20, C_ACC);
   ui.name = at(b, 52, 9, &gp_value_20, C_TEXT);
   lv_label_set_long_mode(ui.name, LV_LABEL_LONG_DOT);
-  lv_obj_set_size(ui.name, 140, 24);
+  lv_obj_set_size(ui.name, 116, 24);
   lv_obj_align(chevron(b, 4, true), LV_ALIGN_RIGHT_MID, -10, 0);
-  ui.dsp = at(p, 257, 14, &gp_bold_16, C_LABEL);
+  ui.dsp = at(p, 233, 14, &gp_bold_16, C_LABEL);
   metersCreate(p);
-  ui.save = button(p, 364, 2, 44, 40, [](lv_event_t *) {
+  ui.save = button(p, 340, 2, 44, 40, [](lv_event_t *) {
     char text[48];
     if (!pedal.changed) return;
     snprintf(text, sizeof text, "%02d  %s", pedal.preset + 1, pedal.name);
@@ -920,16 +920,15 @@ static void editCreate(lv_obj_t *p) {
   });
   ui.saveIcon = icon(ui.save, &icon_save_20, C_TEXT);
   lv_obj_center(ui.saveIcon);
-  ui.wifi = box(p, 410, 2, 36, 40);
+  ui.wifi = box(p, 414, 2, 32, 40);
   onTap(ui.wifi, [](lv_event_t *) { shopWifi(); });
   ui.wifi = icon(ui.wifi, &icon_wifi_20, C_DIM);
-  lv_obj_t *link = box(p, 446, 2, 30, 40);
-#ifdef PEDAL_UART        // pelo cabo não há Bluetooth: no lugar dele, a engrenagem dos ajustes da box, com a cor do enlace
-  onTap(link, [](lv_event_t *) { settingsOpen(); });
-  lv_obj_set_ext_click_area(link, 8);
-  ui.bt = icon(link, &icon_gear_20, C_OFF);
-#else
-  ui.bt = icon(link, &icon_bt_20, C_OFF);
+  ui.bt = icon(box(p, 446, 2, 30, 40), &icon_bt_20, C_OFF);
+#ifdef PEDAL_UART        // pelo cabo: a engrenagem abre os ajustes da box
+  lv_obj_t *gear = box(p, 384, 2, 30, 40);
+  onTap(gear, [](lv_event_t *) { settingsOpen(); });
+  lv_obj_set_ext_click_area(gear, 4);
+  icon(gear, &icon_gear_20, C_LABEL);
 #endif
 
   // os fios: o caminho é refeito a cada mudança do roteamento (wiresShow)
