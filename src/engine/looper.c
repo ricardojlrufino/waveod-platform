@@ -12,7 +12,11 @@
 #define MERGE_PER_CALL 16                       /* merged per audio block besides the part being played */
 #define WAVE_SHIFT     9                        /* the waveform: one peak per 512 samples of the buffer */
 #define WAVE_BINS      (LOOPER_SAMPLES >> WAVE_SHIFT)
+#ifdef LOOPER_RATE
+#define RATE           LOOPER_RATE
+#else
 #define RATE           44100.0f
+#endif
 #define Q              16                       /* playback position: frame + Q16 fraction (half speed) */
 #define ONE            (1u << Q)
 #define PREROLL        8192u                    /* frames of input kept while empty and synced */
@@ -26,11 +30,15 @@
 #else
 #define LOOPER_MEM __attribute__((section(".looper"), aligned(32)))
 #endif
+/* the waveform and the engine's state: where a board keeps them (the OCRAM unless it says) */
+#ifndef LOOPER_STATE
+#define LOOPER_STATE
+#endif
 
 static int16_t buffer[LOOPER_SAMPLES] LOOPER_MEM;
 
 /* peaks (|sample| >> 7) of the loop and of the last overdub, for the screen (OCRAM: the SDRAM is full) */
-static uint8_t wave_base[WAVE_BINS], wave_layer[WAVE_BINS];
+static uint8_t wave_base[WAVE_BINS] LOOPER_STATE, wave_layer[WAVE_BINS] LOOPER_STATE;
 
 static inline void peak(uint8_t *bins, uint32_t i, int32_t v)
 {
@@ -84,7 +92,7 @@ static struct {
     float hold[2];                      /* half speed overdub: the frame's first input */
     volatile uint16_t cycle;            /* passes */
     uint32_t ring, ring_fill;           /* the pre-roll: next frame, frames held */
-} lp;
+} lp LOOPER_STATE;
 
 void looper_init(void)
 {
@@ -574,7 +582,7 @@ static void clock(int frames)
         lp.since = dc.beat ? 0 : lp.since < 0x40000000u ? lp.since + (uint32_t)frames : lp.since;
     } else {
         lp.drums = 0;
-        lp.beat = 44100.0 * 60.0 / (double)(lp.bpm ? lp.bpm : 120);
+        lp.beat = (double)RATE * 60.0 / (double)(lp.bpm ? lp.bpm : 120);
         lp.since = 0x40000000u;
     }
 }

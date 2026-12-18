@@ -2,6 +2,7 @@
 #include "ui/gp150/gp_app.h"
 #include "ui/gp150/gp_midi.h"
 #include "ui/gp150/gp_eq.h"
+#include "ui/gp150/gp_looper.h"
 #include "ui/i18n.h"
 
 #define FAST_MS 60                      /* detents closer than this on a range of more than 200 steps */
@@ -227,6 +228,7 @@ static int items(void)
     case GP_EDIT:     return EDIT_ITEMS;
     case GP_MIDI:     return gp_midi_items();
     case GP_EQ_SCREEN: return EQ_ITEMS;
+    case GP_LOOPER:   return LOOPER_ITEMS;
     case GP_LINK: {
         uint8_t f[LINK_FIELDS];
         const struct control *l = gp_midi_link(gp_state.link, 0);
@@ -498,6 +500,9 @@ static void back(void)
         gp_presets_eq_save();
         gp_state.screen = GP_GLOBAL;
         gp_state.focus = GLOBAL_EQ;
+    } else if (gp_state.screen == GP_LOOPER) {
+        gp_state.screen = GP_GLOBAL;
+        gp_state.focus = GLOBAL_LOOPER;
     } else if (gp_state.screen == GP_LINK) {
         gp_state.screen = GP_MIDI;
         gp_state.focus = gp_state.link;
@@ -756,6 +761,8 @@ static void click(void)
             toggle(gp_state.sel);
     } else if (gp_state.screen == GP_CONTROLS) {
         cycle_feet();
+    } else if (gp_state.screen == GP_LOOPER) {
+        gp_looper_click(f);
     } else if (gp_state.screen == GP_EQ_SCREEN) {
         gp_eq_click(f);
     } else if (gp_state.screen == GP_MIDI) {
@@ -882,6 +889,7 @@ void gp_app_init(void)
 {
     gp_state = (struct gp_state){ .screen = GP_HOME, .brightness = 100, .a4 = 440 };
     gp_presets_init();
+    gp_looper_init();
     gp_presets_settings_load();
     i18n_set((int)gp_state.language);
     gp_app_outputs();
@@ -1208,7 +1216,11 @@ static int taps(int foot) { return gp_app_stomp_block(foot, 0) < 0; }
 
 static void global_click(void)
 {
-    if (gp_state.focus == GLOBAL_EQ) {
+    if (gp_state.focus == GLOBAL_LOOPER) {
+        gp_presets_settings_save();
+        gp_state.screen = GP_LOOPER;
+        gp_state.focus = LOOPER_REC_ITEM;
+    } else if (gp_state.focus == GLOBAL_EQ) {
         gp_presets_settings_save();
         gp_state.screen = GP_EQ_SCREEN;
         gp_state.focus = EQ_ITEM_ON;
@@ -1359,6 +1371,10 @@ void gp_app_turn(int encoder, int steps, uint32_t now_ms)
     }
     if (gp_state.screen == GP_GLOBAL) {
         global_turn(encoder, steps);
+        return;
+    }
+    if (gp_state.screen == GP_LOOPER) {
+        gp_looper_turn(encoder, steps);
         return;
     }
     if (gp_state.screen == GP_EQ_SCREEN) {
@@ -1732,6 +1748,10 @@ static int typing(void)
 void gp_app_foot_a(void)
 {
     s.active = 1;
+    if (gp_state.screen == GP_LOOPER) {
+        gp_looper_main();
+        return;
+    }
     if (typing())
         return;
     if (gp_state.screen == GP_HOME) {
@@ -1772,6 +1792,10 @@ static void step_block(int dir)
 void gp_app_foot_b(void)
 {
     s.active = 1;
+    if (gp_state.screen == GP_LOOPER) {
+        gp_looper_other();
+        return;
+    }
     if (gp_state.screen == GP_HOME) {
         if (gp_state.stomp && taps(1))
             tap(s.now);
@@ -1802,6 +1826,11 @@ int gp_app_foot_hold_ms(int foot)
 void gp_app_foot_hold(int foot)
 {
     s.active = 1;
+    if (gp_state.screen == GP_LOOPER) {
+        if (foot)
+            gp_looper_clear();
+        return;
+    }
     if (gp_state.screen == GP_HOME && foot)
         toggle_stomp();
     else

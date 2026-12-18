@@ -3,6 +3,8 @@
 #include "ui/gp150/gp_app.h"
 #include "ui/gp150/gp_midi.h"
 #include "ui/gp150/gp_eq.h"
+#include "ui/gp150/gp_looper.h"
+#include "engine/looper.h"
 #include "dsp/global_eq.h"
 #include "ui/i18n.h"
 #include "ui/images/icons.h"
@@ -110,7 +112,7 @@ static struct {
     lv_obj_t *home, *edit, *models;
     lv_obj_t *list_title, *list_cost;
     struct { lv_obj_t *box, *icon, *text; int block; } line[3][LIST_ROWS];
-    lv_obj_t *meter[2][METERS], *dsp;
+    lv_obj_t *meter[2][METERS], *dsp, *dsp_track;
     int lit[2];
     /* home */
     lv_obj_t *volume, *bpm, *top_no, *top_name, *hero_no, *hero_name, *sub, *bench, *warning;
@@ -143,6 +145,7 @@ static struct {
     lv_obj_t *item[GLOBAL_ITEMS], *item_text[GLOBAL_ITEMS], *item_icon[GLOBAL_ITEMS];
     lv_obj_t *set_box[3], *set_name[3], *set_value[3], *set_note, *set_more;
     lv_obj_t *midi, *linked, *midi_note;
+    lv_obj_t *loop, *loop_state, *loop_time, *loop_fill, *loop_item[LOOPER_ITEMS], *loop_text[LOOPER_ITEMS], *loop_value[3];
     lv_obj_t *eq, *eq_curve, *eq_on, *eq_on_text, *eq_band[EQ_ITEMS - 1], *eq_band_text[EQ_ITEMS - 1];
     lv_obj_t *eq_title, *eq_box[3], *eq_name[3], *eq_value[3];
     struct { lv_obj_t *box, *cc, *text, *scope; } midi_line[GP_LINK_SHOWN];
@@ -533,7 +536,7 @@ void gp_ui_create(void)
             ui.meter[m][i] = rect(s, (m ? 160 : 3) + i * 4, 31, 3, 3, C_TRACK);
         ui.lit[m] = 0;
     }
-    rect(s, 284, 31, 33, 3, C_TRACK);
+    ui.dsp_track = rect(s, 284, 31, 33, 3, C_TRACK);
     ui.dsp = rect(s, 284, 31, 0, 3, C_TUNED);
     lv_obj_move_foreground(ui.global);  /* GLOBAL covers the meters */
 
@@ -1037,11 +1040,13 @@ void gp_ui_show(void)
     }
     int screen = gp_state.screen;
     /* the meters lie over every screen: those with something of their own there hide them */
-    int metered = screen != GP_MIDI && screen != GP_LINK && screen != GP_EQ_SCREEN;
+    int metered = screen != GP_MIDI && screen != GP_LINK && screen != GP_EQ_SCREEN &&
+                  screen != GP_LOOPER;
     for (int m = 0; m < 2; m++)
         for (int i = 0; i < METERS; i++)
             show(ui.meter[m][i], metered);
     show(ui.dsp, metered);
+    show(ui.dsp_track, metered);
     show(ui.home, screen == GP_HOME);
     show(ui.edit, screen == GP_EDIT);
     show(ui.models, screen == GP_MODELS);
@@ -1212,9 +1217,9 @@ static void tuner_create(lv_obj_t *p)
 static void global_create(lv_obj_t *p)
 {
     static const uint16_t names[GLOBAL_ITEMS] = { MSG_GP150_OUTPUT, MSG_GP150_TEMPO, MSG_GP150_DISPLAY, MSG_GP150_FOOTSWITCHES, MSG_SHARED_FN_TUNER,
-        MSG_GP150_BLUETOOTH, MSG_GP150_ABOUT, MSG_GP150_RESET, MSG_GP150_UPDATE, MSG_GP150_EQ };
+        MSG_GP150_BLUETOOTH, MSG_GP150_ABOUT, MSG_GP150_RESET, MSG_GP150_UPDATE, MSG_GP150_EQ, MSG_GP150_LOOPER };
     static const lv_image_dsc_t *const images[GLOBAL_ITEMS] = {
-        &icon_g_io, &icon_g_latency, &icon_g_display, &icon_g_fs, &icon_g_tuner, &icon_g_bt, &icon_g_system, &icon_g_reset, &icon_g_update, &icon_g_io };
+        &icon_g_io, &icon_g_latency, &icon_g_display, &icon_g_fs, &icon_g_tuner, &icon_g_bt, &icon_g_system, &icon_g_reset, &icon_g_update, &icon_g_io, &icon_g_io };
     lv_obj_set_style_bg_color(p, rgb(C_BG), 0);         /* over the meters of the screens below */
     lv_obj_set_style_bg_opa(p, LV_OPA_COVER, 0);
     at(p, 8, 8, &gp_label_11, C_LABEL, T(MSG_GP150_GLOBAL));
@@ -1543,6 +1548,65 @@ static void eq_show(void)
     }
 }
 
+/* ---- the looper ------------------------------------------------------------------------------------------ */
+
+static void loop_create(lv_obj_t *p)
+{
+    static const char *const name[LOOPER_ITEMS] = { "REC", "STOP", "UNDO", "CLEAR", "1/2", "REV", "AUTO" };
+    static const char *const box[3] = { "E1 REC", "E2 PLAY", "E3" };
+    lv_obj_set_style_bg_color(p, rgb(C_BG), 0);
+    lv_obj_set_style_bg_opa(p, LV_OPA_COVER, 0);
+    at(p, 8, 8, &gp_label_11, C_LABEL, "LOOPER");
+    at(p, 190, 8, &gp_label_11, C_LABEL, "A REC  B STOP");
+    ui.loop_state = at(p, 8, 34, &gp_value_20, C_TEXT, "");
+    ui.loop_time = at(p, 8, 64, &gp_bold_13, C_LABEL, "");
+    rect(p, 8, 90, 304, 12, C_TRACK);
+    ui.loop_fill = rect(p, 8, 90, 1, 12, C_ACC);
+    for (int i = 0; i < LOOPER_ITEMS; i++) {
+        int x = 8 + (i % 4) * 77, y = 112 + i / 4 * 34;
+        ui.loop_item[i] = frame(p, x, y, 73, 28, C_BORDER_OFF, 4);
+        lv_obj_set_style_bg_opa(ui.loop_item[i], LV_OPA_COVER, 0);
+        ui.loop_text[i] = in(ui.loop_item[i], &gp_bold_13, C_TEXT, name[i]);
+    }
+    for (int k = 0; k < 3; k++) {
+        lv_obj_t *o = frame(p, 4 + k * 106, EQ_BOX_Y, 100, 46, C_BORDER_OFF, 4);
+        lv_obj_t *n = label(o, &gp_label_11, C_LABEL, box[k]);
+        lv_obj_align(n, LV_ALIGN_TOP_MID, 0, 3);
+        ui.loop_value[k] = label(o, &gp_value_20, C_TEXT, "");
+        lv_obj_align(ui.loop_value[k], LV_ALIGN_TOP_MID, 0, 16);
+    }
+}
+
+static void loop_show(void)
+{
+    struct looper_status st;
+    looper_status(&st);
+    static const char *const state[] = { "EMPTY", "STOPPED", "", "PLAY", "REC", "DUB" };
+    static const uint32_t color[] = { C_LABEL, C_LABEL, C_LABEL, C_TUNED, 0xff4040, 0xffa030 };
+    int k = st.state <= LOOP_DUB ? st.state : 0;
+    set_text(ui.loop_state, st.armed ? "ARMED" : state[k]);
+    set_color(ui.loop_state, color[k]);
+    uint32_t len = st.len ? st.len : st.max, pos = st.pos < len ? st.pos : len;
+    char time[24];
+    lv_snprintf(time, sizeof time, "%d:%02d / %d:%02d", (int)(pos / 48000 / 60), (int)(pos / 48000 % 60),
+                (int)(len / 48000 / 60), (int)(len / 48000 % 60));
+    set_text(ui.loop_time, time);
+    set_width(ui.loop_fill, st.state == LOOP_EMPTY || !len ? 0 : (int)((uint64_t)pos * 304 / len));
+    for (int i = 0; i < LOOPER_ITEMS; i++) {
+        int on = (i == LOOPER_HALF_ITEM && gp_looper.half) || (i == LOOPER_REV_ITEM && gp_looper.rev) ||
+                 (i == LOOPER_AUTO_ITEM && looper_auto());
+        set_bg(ui.loop_item[i], on ? C_ACC : C_BG);
+        set_color(ui.loop_text[i], on ? C_BG : C_TEXT);
+        set_border(ui.loop_item[i], i == gp_state.focus ? C_TEXT : C_BORDER_OFF);
+    }
+    char v[3][8];
+    lv_snprintf(v[0], sizeof v[0], "%d", (int)gp_looper.rec);
+    lv_snprintf(v[1], sizeof v[1], "%d", (int)gp_looper.play);
+    lv_snprintf(v[2], sizeof v[2], "%s", gp_looper.post ? "POST" : "PRE");
+    for (int i = 0; i < 3; i++)
+        set_text(ui.loop_value[i], v[i]);
+}
+
 static void more_create(lv_obj_t *s)
 {
     menu_create(ui.menu = screen_box(s));
@@ -1553,6 +1617,7 @@ static void more_create(lv_obj_t *s)
     midi_create(ui.midi = screen_box(s));
     linked_create(ui.linked = screen_box(s));
     eq_create(ui.eq = screen_box(s));
+    loop_create(ui.loop = screen_box(s));
 }
 
 static void full_show(void)
@@ -1741,6 +1806,7 @@ static void more_show(int screen)
     show(ui.midi, screen == GP_MIDI);
     show(ui.linked, screen == GP_LINK);
     show(ui.eq, screen == GP_EQ_SCREEN);
+    show(ui.loop, screen == GP_LOOPER);
     if (screen == GP_MENU)
         for (int i = 0; i < MENU_ITEMS; i++) {
             uint32_t ink = i == gp_state.focus ? C_ACC : C_LABEL;
@@ -1761,6 +1827,8 @@ static void more_show(int screen)
         linked_show();
     else if (screen == GP_EQ_SCREEN)
         eq_show();
+    else if (screen == GP_LOOPER)
+        loop_show();
 }
 
 /* x, y, width, height, as focus_area */
@@ -1773,6 +1841,8 @@ static lv_area_t more_focus(int screen, int f)
                             : (lv_area_t){ 1, FULL_Y + (f - FULL_ROW) * FULL_H, 318, FULL_H - 2 };
     if (screen == GP_CONTROLS)
         return (lv_area_t){ 2 + (f % 2) * 159, 39 + (f / 2) * 29, 157, 29 };
+    if (screen == GP_LOOPER)
+        return (lv_area_t){ 7 + (f % 4) * 77, 111 + f / 4 * 34, 75, 30 };
     if (screen == GP_EQ_SCREEN)
         return f == EQ_ITEM_ON ? (lv_area_t){ 264, 1, 52, 26 } : (lv_area_t){ BAND_X(f - 1) - 1, 28, 35, 22 };
     if (screen == GP_MIDI)

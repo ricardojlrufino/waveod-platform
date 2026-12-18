@@ -298,6 +298,24 @@ int main(void)
             both = 1;                   /* spent: its release does nothing */
             pressed_for = 0;
         }
+        /* the looper takes a footswitch as it goes down: its timing is the loop's. B held erases */
+        if (gp_state.screen == GP_LOOPER) {
+            static uint32_t before, b_for;
+            uint32_t down = feet & ~before;
+            before = feet;
+            if (down & KEY_FS_A)
+                gp_app_foot_a();
+            if (down & KEY_FS_B)
+                gp_app_foot_b();
+            b_for = feet == KEY_FS_B ? b_for + POLL_MS : 0;
+            if (b_for >= GP_STOMP_HOLD_MS && b_for < GP_STOMP_HOLD_MS + POLL_MS)
+                gp_app_foot_hold(1);
+            if (down)
+                redraw_whole = 1;
+            if (feet)
+                both = 1;                   /* spent: nothing on release, no tuner, no hold below */
+            pressed_for = 0;
+        }
         if (lifted && held) {
             if (pair)
                 gp_app_foot_both();

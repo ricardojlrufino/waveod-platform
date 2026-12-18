@@ -13,6 +13,7 @@ MEMORY
   SDRAM     (rwx) : ORIGIN = 0x80000000, LENGTH = 0x00200000
   SDRAM_VFX (rw)  : ORIGIN = 0x80200000, LENGTH = 0x00200000     /* the user's effects (vfx.c) */
   SDRAM_BSS (rw)  : ORIGIN = 0x80400000, LENGTH = 0x00100000     /* the effect blocks' memory from 0x80500000 (fx.c) */
+  SDRAM_LOOP (rw) : ORIGIN = 0x82000000, LENGTH = 0x01000000     /* the looper's (system.c, region 10) */
 }
 
 ENTRY(reset_handler)
@@ -50,6 +51,8 @@ SECTIONS
     . = ALIGN(4);
     __sdram_bss_end = .;
   } > SDRAM_BSS
+
+  .looper (NOLOAD) : { *(.looper) } > SDRAM_LOOP
 
   .dma_buffers (NOLOAD) : { *(.dma_buffers) } > OCRAM_DMA
 

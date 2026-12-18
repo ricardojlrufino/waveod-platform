@@ -69,6 +69,10 @@ This replaces the earlier exclusion of the EXP / FS jack; MIDI over BLE beyond w
 - **6. NAM captures and user IRs:** [user_slots.md](user_slots.md) (`tools/gp150/slots.py`; NAM in the NS block, IRs in
   CAB). SnapTone captures are not read. Emulator only for the sound.
 
+- **7. Looper:** GLOBAL > LOOPER (`ui/gp150/gp_looper.c`, waveod's `engine/looper.c` at 48 kHz): A records / plays /
+  overdubs, B stops / plays, B held erases; buffer in the SDRAM at `0x82000000` (about 164 s mono), undo, half speed,
+  reverse, auto record, PRE / POST. No drum sync (no drums), levels not kept. To check on the pedal: the sound.
+
 **waveOD base: v0.5.0** (since `s21`, 2026-12-13; before v0.2.1; the owner saw `s21` work on the pedal). Branch
 `feature/device-gp150-v050` (merge `ec7dba1`); the old branch `feature/device-gp150` (v0.2.1, `37b6c7f`) stays in
 history only. What the port changed:

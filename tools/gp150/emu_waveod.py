@@ -140,7 +140,7 @@ class Pedal:
         self.absent, self.bits, self.addr, self.lines = absent, None, None, (1, 1)   # codec bus: no ACK from `absent`
         self.uc = uc = Uc(UC_ARCH_ARM, UC_MODE_THUMB)
         uc.ctl_set_cpu_model(A.UC_CPU_ARM_MAX)
-        for base, size in ((0, 0x80000), (0x20000000, 0x8000), (0x20200000, 0x80000), (0x80000000, 0x2000000),
+        for base, size in ((0, 0x80000), (0x20000000, 0x8000), (0x20200000, 0x80000), (0x80000000, 0x3000000),
                            (0x40000000, 0x2400000), (0xe0000000, 0x100000), (LIB_FLASH, 0x300000)):
             uc.mem_map(base, size)
         b = htfw.Firmware(image).data('b')
@@ -2310,6 +2310,48 @@ def user_slots(image, sym, check):
     check('  nothing was read from the flash while it was busy', not q.read_while_busy, str(q.read_while_busy[:3]))
 
 
+def looper(image, sym, check):
+    """the looper: on its screen the footswitches record, play and stop; B held erases (ui/gp150/gp_looper.h)"""
+    q = Pedal(image)
+    q.replace_clocks(sym)
+    q.run(1500, sym)
+    host = emu_usb.Host(q, sym)
+    host.enumerate()
+    host.set_interface(1, 2)
+    q.uc.mem_write(sym['gp_state'], struct.pack('<i', 14))             # GP_LOOPER
+    q.uc.mem_write(sym['running'], struct.pack('<i', 1))
+
+    def lp():                   # struct lp: cmd, armed, undo_req, auto_rec, state
+        return q.uc.mem_read(sym['lp'] + 4, 1)[0]
+
+    def play(blocks=60):
+        host.record(blocks)
+
+    def press(pin):
+        q.keys = {(GPIO3, pin)}
+        play()
+        q.keys = set()
+        play()
+
+    play()
+    press(2)
+    rec = lp()
+    press(2)
+    playing = lp()
+    check('looper: A records from empty, then plays', (rec, playing) == (4, 3), repr((rec, playing)))
+    press(2)
+    dub = lp()
+    press(3)
+    stopped = lp()
+    check('  A again overdubs, B stops', (dub, stopped) == (5, 1), repr((dub, stopped)))
+    q.keys = {(GPIO3, 3)}
+    play(1100)
+    q.keys = set()
+    play()
+    check('  B held erases', lp() == 0, str(lp()))
+    check('  and nothing else happened: still its screen', state(q, sym)['screen'] == 14, str(state(q, sym)['screen']))
+
+
 def midi_control(image, sym, check):
     """control and program changes over USB: their fixed meanings, and the preset's links (gp_midi.h) over them"""
     q = Pedal(image)
@@ -2663,6 +2705,7 @@ def main(image_path, elf, trace_path, trace2_path, png=None):
     battery(image, elf, sym, check)
     equalizer(image, elf, sym, check)
     user_slots(image, sym, check)
+    looper(image, sym, check)
     suite(image, sym, check)
     scenes(image, sym, check, png)
     stomp_and_menu(image, sym, check, png)

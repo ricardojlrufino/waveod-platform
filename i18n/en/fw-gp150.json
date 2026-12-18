@@ -112,5 +112,6 @@
   "fw.gp150.eq_loshelf": "LOW SHELF",
   "fw.gp150.eq_hishelf": "HIGH SHELF",
   "fw.gp150.eq_hicut": "HIGH CUT",
-  "fw.gp150.eq_level": "LEVEL"
+  "fw.gp150.eq_level": "LEVEL",
+  "fw.gp150.looper": "LOOPER"
 }

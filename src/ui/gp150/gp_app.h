@@ -38,6 +38,9 @@
  *     is muted; E1 moves the A4 reference; BACK, E0 or a footswitch leaves;
  *   GLOBAL > EQ: E0 goes through the EQ switch, the eight bands and the level, the curve above; a click turns the one
  *     highlighted on / off; E1 frequency, E2 Q, E3 gain; BACK returns to GLOBAL. Kept in the flash on leaving;
+ *   GLOBAL > LOOPER: footswitch A records, plays and overdubs in turn, B stops / plays, B held erases, both acting
+ *     as they go down; E0 goes through the same as buttons, UNDO, half speed, reverse and auto record; E1 / E2 record
+ *     and play levels, E3 before or after the chain (while empty). The loop plays on after BACK;
  *   MIDI (menu): the control changes linked, the preset's (P) then the global ones (G), and + to add one; a click opens
  *     the link: E0 goes through its lines, E1..E3 change the one highlighted (E2 ten at a time); LEARN takes the next
  *     CC received, DELETE removes it. The preset's are saved with it (SAVE), the global ones on leaving;
@@ -75,7 +78,7 @@
 #define GP_KEYS_PER_ROW 13
 
 enum gp_screen { GP_HOME, GP_EDIT, GP_MODELS, GP_LIST, GP_SAVE, GP_NAME, GP_MENU, GP_FULL, GP_CONTROLS, GP_TUNER,
-                 GP_GLOBAL, GP_MIDI, GP_LINK, GP_EQ_SCREEN };
+                 GP_GLOBAL, GP_MIDI, GP_LINK, GP_EQ_SCREEN, GP_LOOPER };
 
 /* focus: the highlighted item of the current screen */
 enum { HOME_MENU, HOME_MODE, HOME_PRESET, HOME_SCENE, HOME_FOOT_A, HOME_FOOT_B,     /* the feet: stomp mode */
@@ -88,7 +91,7 @@ enum { SAVE_DEST, SAVE_NAME, SAVE_OK, SAVE_ITEMS };
 enum { MENU_CHAIN, MENU_TUNER, MENU_PRESETS, MENU_CONTROLS, MENU_GLOBAL, MENU_MIDI, MENU_ITEMS };
 enum { FULL_ON, FULL_ROW };             /* then FULL_ROW + n: the rows of values */
 enum { GLOBAL_OUTPUT, GLOBAL_TEMPO, GLOBAL_DISPLAY, GLOBAL_FEET, GLOBAL_TUNER, GLOBAL_BT, GLOBAL_ABOUT, GLOBAL_RESET, GLOBAL_UPDATE,
-       GLOBAL_EQ, GLOBAL_ITEMS };
+       GLOBAL_EQ, GLOBAL_LOOPER, GLOBAL_ITEMS };
 #define GP_A4_MIN 430
 #define GP_A4_MAX 450
 #define GP_BRIGHTNESS_MIN 10

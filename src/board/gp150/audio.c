@@ -20,6 +20,7 @@
  * as always. The loop's channels are at unity: a plugin sets its level.
  */
 #include "dsp/global_eq.h"
+#include "engine/looper.h"
 #include "ui/gp150/gp_eq.h"
 #include "board/gp150/board.h"
 #include "board/gp150/board_v111.h"
@@ -232,7 +233,10 @@ void audio_irq(void)
         tuner_head = head;
     }
     if (running) {
+        looper_block(aux, FRAMES);
+        looper_process(io, FRAMES, LOOP_PRE);
         fx_process(io, aux);
+        looper_process(io, FRAMES, LOOP_POST);
         global_eq_process(&eq, io, FRAMES, gp_eq.p, (int)gp_eq.on);  /* not on what comes from outside */
         float wanted = volume;
         for (int i = 0; i < FRAMES; i++) {
