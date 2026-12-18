@@ -49,6 +49,7 @@ Na pedaleira, o bloco AMP tem de estar em "USB Loop". A tela BOX do painel com o
     waveod og | gp150        # troca de motor
     waveod loop              # a box no bloco AMP "USB Loop" da pedaleira (entrada 7, saídas 5/6)
     waveod direct            # guitarra seca na box, somada depois da cadeia da pedaleira (entrada 2, saídas 1/2)
+    waveod momix             # guitarra na Momix-Cab, som na saída AV da box (waveod momix usb: sai pela Momix)
     waveod gain 0.3          # volume de saída, de 0 a 3
     waveod periods 3         # 2 a 8: menos = menos latência, mais risco de corte
     waveod log
@@ -59,16 +60,45 @@ O modo exige o firmware da pedaleira com o modelo "USB Loop".
 **Depois de reiniciar a box o `waveod` não sobe sozinho.** Rode `waveod start`. Para o motor `gp150`, antes é preciso
 voltar ao kernel compat (no PC: `tools/tvbox/kernel/try.sh root@IP compat`).
 
+## Momix-Cab (JOYO) no lugar da GP-150
+
+`waveod momix` põe a guitarra na Momix-Cab (USB, mono, S16) e o som na saída AV da box (`aq222`), com a fila de saída
+reamostrada (os dois relógios são independentes). Não use a saída da própria Momix (`waveod momix usb`): ela devolve a
+guitarra limpa e dá eco. `waveod loop` e `waveod direct` voltam para a GP-150.
+
+- O `waveod` não sai se a placa some: roda em silêncio e abre de novo quando ela volta (a Momix, a cada segundo). O
+  painel continua ligado, e a porta serial dele também é reaberta se trocar de número (`ttyUSB0` para `ttyUSB1`).
+- Os volumes (`AVVOL`, `MICVOL`, `PCMVOL`) e o ganho de entrada (`INGAIN`) ficam no `waveod.conf`.
+- **Ruído de "metralhadora" no fone da AV:** o plugue AV leva também vídeo composto. Sem o HDMI, a saída composta liga
+  e o vídeo vaza no áudio. O `stv3000-audio.sh` a desliga (`/sys/class/drm/card*-Composite-1/status`).
+- O sistema de arquivos da box grava a cada 180 s: depois de uma queda de energia, o que foi alterado há pouco pode voltar
+  ao que era. O `save` da tela de ajustes usa `fsync`.
+
 ## NAM
 
 1. Copie o arquivo `.nam` para `/root/waveod-tvbox/nam/` (até 32 arquivos; o nome aparece com até 16 letras).
 2. `waveod restart`.
 3. No painel: bloco AMP, tipo **NAM**, escolha o modelo.
 
-Parâmetros: Gain, Volume e **Full**. Desligado usa o A2 Lite; ligado usa o A2 Full, num núcleo só para ele, com 1,33 ms
-a mais de atraso. Só um bloco por vez toca em Full. O som do Full ainda não foi comparado com nada.
+Parâmetros: Gain, Volume e **Full**. Desligado usa o A2 Lite; ligado usa o A2 Full.
+
+- **`waveod og`:** o NAM roda dentro do próprio programa. Um **Full** roda num núcleo só dele e responde um bloco
+  depois: **+1,33 ms** (dois Full em série, +2,67 ms). São até dois ao mesmo tempo e, no paralelo e no dual, **um por
+  fileira**: um Full a mais toca como Lite. No paralelo e no dual, a fileira com menos Full é atrasada o mesmo tanto (menos quando uma das
+  fileiras está vazia). O limite de DSP passa a contar por fileira: o que é comum mais a fileira mais pesada.
+- **`waveod gp150`:** só um bloco por vez toca em Full, num processo separado, com 1,33 ms a mais de atraso.
+
+Medido com a placa de som (`waveod og`, bloco de 1333 us, `periods 3`, sem tocar): dual com os 12 blocos ligados
+(um Full e um Lite em cada fileira, dois cabs, gate, drive, EQ, chorus, delay e reverb), pior bloco de 1007 us e
+nenhum xrun em cerca de 90 s. O número de DSP na tela não muda com o Full: conta 22% por NAM, ligado ou não.
 
 ## Painel (ESP32)
+
+**Ajustes** (firmware do cabo): o ícone do enlace, no canto superior direito, abre a tela com quatro abas: **Áudio**
+(ganho de entrada e de saída, volume da saída AV, mic e saída da Momix), **Rede** (Wi-Fi e cabo), **Disco** (`/`, RAM,
+modelos NAM) e **Sobre** (versões, kernel, temperatura). Os valores valem na hora e são gravados no `waveod.conf` ao
+soltar o controle. O painel pede ao `waveod` por linhas `#cfg get | set CHAVE VALOR | save` e ele responde com `!cfg|...`
+(`src/platform/linux/settings.c`, `panel/src/ui_settings.cpp`). A tela está girada 180 graus.
 
 O firmware gravado agora fala com a box pelo cabo USB. No motor `og` ele mostra só o que a box tem; no `gp150` mostra a
 lista da GP-150 como antes.

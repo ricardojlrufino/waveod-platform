@@ -14,17 +14,28 @@ start() {
     sleep 3
     pgrep -x 'waveod-(box|og)' >/dev/null || { echo "failed to start:"; tail -5 box.log; exit 1; }
 }
-set_value() { sed -i "s|^$1=[^ ]*|$1=$2|" waveod.conf; }
+set_value() {
+    grep -q "^$1=" waveod.conf || echo "$1=" >> waveod.conf
+    sed -i "s|^$1=[^ ]*|$1=$2|" waveod.conf
+}
+set_card() { set_value CARD "$1"; set_value OUTCARD "$2"; }
 apply() {
-    grep -E '^(MOTOR|IN|OUT|GANHO|PERIODOS)=' waveod.conf | sed 's/ *#.*//'
+    grep -E '^(MOTOR|CARD|IN|OUTCARD|OUT|GANHO|PERIODOS)=' waveod.conf | sed 's/ *#.*//'
     if running; then stop && start && echo "restarted"; else echo "stopped; applies on next: waveod start"; fi
 }
 case "$1" in
     start) start && echo "running (usbsr and gpchain stopped)" ;;
     stop) stop && echo "stopped; previous services restarted" ;;
     restart) stop && start && echo "restarted" ;;
-    loop) set_value IN 7; set_value OUT 5,6; apply ;;
-    direct) set_value IN 2; set_value OUT 1,2; apply ;;
+    loop) set_card GP150 ""; set_value IN 7; set_value OUT 5,6; apply ;;
+    direct) set_card GP150 ""; set_value IN 2; set_value OUT 1,2; apply ;;
+    momix)
+        case "${2:-av}" in
+            av) set_card MomixCab aq222 ;;
+            usb) set_card MomixCab "" ;;
+            *) echo "usage: waveod momix [av|usb]"; exit 2 ;;
+        esac
+        set_value IN 1; set_value OUT 1,2; apply ;;
     og|gp150)
         [ "$1" = og ] && [ ! -x waveod-og ] && { echo "waveod-og is not installed"; exit 1; }
         grep -q '^MOTOR=' waveod.conf || echo 'MOTOR=gp150' >> waveod.conf
@@ -37,13 +48,14 @@ case "$1" in
         set_value PERIODOS "$2"; apply ;;
     status|"")
         if pgrep -x 'waveod-(box|og)' >/dev/null; then echo "running"; else echo "stopped"; fi
-        grep -E '^(MOTOR|IN|OUT|GANHO|PERIODOS)=' waveod.conf | sed 's/ *#.*//'
+        grep -E '^(MOTOR|CARD|IN|OUTCARD|OUT|GANHO|PERIODOS)=' waveod.conf | sed 's/ *#.*//'
         grep '^audio: [0-9]' box.log 2>/dev/null | tail -1
         grep '^levels' box.log 2>/dev/null | tail -1 ;;
     log) tail -f box.log ;;
-    *) echo "waveod [status | start | stop | restart | loop | direct | og | gp150 | gain X | periods N | log]"
+    *) echo "waveod [status | start | stop | restart | loop | direct | momix | og | gp150 | gain X | periods N | log]"
        echo "  loop:   input 7, outputs 5/6; the pedal's USB Loop block turns the box on and off"
        echo "  direct: input 2, outputs 1/2; mixed in after the pedal's chain"
+       echo "  momix:  guitar on the Momix-Cab, sound out of the box's AV (momix usb: out of the Momix-Cab)"
        echo "  og:     the native 64-bit engine with the OpenGP150 effects, presets in data/og-store"
        echo "  gp150:  the engine with the GP-150 modules, presets in data/store" ;;
 esac

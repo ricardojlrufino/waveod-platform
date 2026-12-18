@@ -15,13 +15,18 @@ void flash_open(const char *path);
 uint32_t flash_written_at(void);                /* time_ms of the last write, 0 = none */
 
 /* audio.c: the block of 64 in a real-time thread. card 0 = no sound card: blocks of silence, on the clock */
-struct audio_options { const char *card; int in, out_l, out_r, periods, cpu, rt; float in_gain, out_gain; };
+struct audio_options { const char *card; int in, out_l, out_r, periods, cpu, rt; float in_gain, out_gain;
+                       const char *outcard; int outfill; };   /* outcard 0 = the same card */
 void audio_open(const struct audio_options *o);
 void audio_begin(void);
 void audio_end(void);
 void audio_late(void);                          /* prints a late block, if there was one */
 void audio_report(void);                        /* blocks, xruns, the worst block, to stdout */
 void audio_mute(int on);
+void audio_gains(float *in, float *out);        /* the input and output gains, as they are now */
+void audio_set_gains(float in, float out);
+void audio_cards(const char **in, const char **out);   /* by name; out 0 = the same card; both 0 = no card */
+int audio_card_up(void);                        /* the card is open and playing, not gone or waited for */
 /* returns once the block being processed, if any, is done: what was taken out of the chain before the call is not
    touched by the audio after it */
 void audio_sync(void);
@@ -33,6 +38,10 @@ uint32_t audio_cpu(void);       /* the longest block since the last call, % of i
 void link_open(const char *tty, int baud);
 void link_poll(uint32_t now_ms);
 
+/* settings.c: the panel's settings screen (gains, volumes, network, disk, about), asked in text lines "#cfg ..." */
+void settings_init(const char *conf, const char *nam_dir);
+int settings_line(const char *line, char *reply, int size);     /* the answer to send, its length; 0 = not for it */
+
 /* nam_block.c: each DIR/x.nam as a model of the AMP menu */
 #define NAM_MENU 4
 void nam_scan(const char *dir);
@@ -41,6 +50,8 @@ int nam_is(const uint8_t *entry);
 int nam_load(int block, const uint8_t *entry);  /* 0 = it did not load */
 void nam_unload(int block);
 void nam_report(void);
+int nam_delay(int block);                       /* waveod-og: blocks its result comes late by (A2 Full) */
+void nam_keep_lite(int block, int on);          /* waveod-og: this one does not play Full now */
 void nam_process(int block, float *io, const float *knobs, int enabled);
 
 /* ir.c: each DIR/NN-name.wav (48 kHz, mono or the first channel) as a model of the CAB menu, after the factory's

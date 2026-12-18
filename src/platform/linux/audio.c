@@ -1,6 +1,11 @@
 /*
- * The converters: ALSA capture and playback of one card, linked, 64 frames a period, in a SCHED_FIFO thread. The
- * ALSA set-up and the restart after an xrun are those of linux-gp150/scripts/kvm32/gpchain.c, proven on the box.
+ * The converters: ALSA capture and playback, 64 frames a period, in a SCHED_FIFO thread, in S32_LE or, if the card
+ * has no such thing, S16_LE. One card, its two streams linked; or (outcard) the playback on a second card with a
+ * clock of its own: the capture sets the pace and the output is resampled to follow. The ALSA set-up, the resampler
+ * and the restarts after an xrun are those of linux-gp150/scripts/kvm32/gpchain.c, proven on the box.
+ *
+ * The card may be missing at the start or leave (a USB one unplugged): the thread then runs the effects on the
+ * clock, in silence, and tries to open it again every second, so the program, and the panel on it, stay up.
  *
  * On the pedal the block runs in an interrupt, so the main loop never changes an effect half way through one. Here
  * the loader waits for the block in progress (audio_sync) after taking an effect out; the thread also shares its CPU
@@ -30,6 +35,12 @@
 static struct audio_options opt;
 static snd_pcm_t *pb, *cp;
 static unsigned cap_ch, play_ch;
+static long q_min = 1L << 30, q_max;     /* the output card's queue since the last report, frames */
+static volatile double q_ppm;       /* and the correction of its clock */
+static volatile float in_gain = 1.0f, out_gain = 0.3f;     /* the options, changed from the panel */
+static volatile int card_up;
+static int told;                     /* the reason the card did not open has been printed */
+static int cap_16, play_16;         /* the card takes S16_LE, not S32_LE */
 static snd_pcm_uframes_t buffer;
 static pthread_t thread;
 static volatile int running, muted, mono_r;
@@ -38,10 +49,30 @@ static volatile uint32_t blocks, xruns, worst_us, recent_us;
 static float level[MAX_CH + 1];      /* peaks since the last report: each input of the card, then what is sent */
 static uint32_t turn;               /* odd while the effects run */
 /* the last late block (over LATE_US), for the main thread to print */
+#ifdef WAVEOD_OG             /* a NAM Full alone takes over 900 us: only blocks over their time are told */
+#define LATE_US 1333
+#else
 #define LATE_US 1000
+#endif
 static volatile struct { uint32_t n, at, took, cpu, faults, switches; } late;
 
 void audio_mute(int on) { muted = on; }
+void audio_gains(float *in, float *out)
+{
+    *in = in_gain;
+    *out = out_gain;
+}
+void audio_set_gains(float in, float out)
+{
+    in_gain = in;
+    out_gain = out;
+}
+void audio_cards(const char **in, const char **out)
+{
+    *in = opt.card;
+    *out = opt.outcard;
+}
+int audio_card_up(void) { return card_up; }
 
 void audio_sync(void)
 {
@@ -88,7 +119,7 @@ static void block(const float *x, float *out)
     static float fade;
     float io[2 * FRAMES], aux[2 * FRAMES];
     for (int f = 0; f < FRAMES; f++) {
-        float v = x[f] * opt.in_gain;
+        float v = x[f] * in_gain;
         io[2 * f] = io[2 * f + 1] = aux[2 * f] = aux[2 * f + 1] = v;
         if (fabsf(v) > peak_in)
             peak_in = fabsf(v);
@@ -113,7 +144,7 @@ static void block(const float *x, float *out)
         late.switches = (uint32_t)(after.ru_nivcsw - before.ru_nivcsw + after.ru_nvcsw - before.ru_nvcsw);
         late.n++;
     }
-    float gain = opt.out_gain * volume;
+    float gain = out_gain * volume;
     for (int f = 0; f < FRAMES; f++) {
         fade += ((muted ? 0.0f : 1.0f) - fade) * RAMP;
         for (int c = 0; c < 2; c++) {
@@ -129,99 +160,168 @@ static void block(const float *x, float *out)
     blocks++;
 }
 
-static void restart(void)
+static void silence(snd_pcm_uframes_t frames)
 {
     static int32_t zero[FRAMES * MAX_CH];
+    for (snd_pcm_uframes_t done = 0; done < frames; done += FRAMES)
+        snd_pcm_writei(pb, zero, frames - done < FRAMES ? frames - done : FRAMES);
+}
+
+/* one card: the whole buffer queued, the link starts both. Two: the queue at its target, each one started */
+static void restart(void)
+{
     snd_pcm_drop(pb);
     snd_pcm_drop(cp);
     snd_pcm_prepare(pb);
     snd_pcm_prepare(cp);
-    for (snd_pcm_uframes_t done = 0; done < buffer; done += FRAMES)
-        snd_pcm_writei(pb, zero, buffer - done < FRAMES ? buffer - done : FRAMES);
+    silence(opt.outcard ? (snd_pcm_uframes_t)opt.outfill : buffer);
+    if (opt.outcard)
+        snd_pcm_start(pb);
     snd_pcm_start(cp);
+}
+
+/* two cards, the output alone failed: the capture goes on (restarting a USB one over and over can hang it) */
+static void restart_playback(void)
+{
+    snd_pcm_drop(pb);
+    snd_pcm_prepare(pb);
+    silence((snd_pcm_uframes_t)opt.outfill);
+    snd_pcm_start(pb);
+}
+
+/* cubic (Catmull-Rom) interpolation, stereo; step = input frames per output frame, about 1 */
+static int resample(const float *in, double step, float *out)
+{
+    static float h[4][2];
+    static double t;
+    int m = 0;
+    for (int i = 0; i < FRAMES; i++) {
+        memmove(h[0], h[1], 3 * sizeof h[0]);
+        h[3][0] = in[2 * i];
+        h[3][1] = in[2 * i + 1];
+        for (; t < 1.0; t += step, m++)
+            for (int c = 0; c < 2; c++) {
+                float p0 = h[0][c], p1 = h[1][c], p2 = h[2][c], p3 = h[3][c], u = (float)t;
+                out[2 * m + c] = p1 + 0.5f * u * (p2 - p0 + u * (2 * p0 - 5 * p1 + 4 * p2 - p3 +
+                                                                u * (3 * (p1 - p2) + p3 - p0)));
+            }
+        t -= 1.0;
+    }
+    return m;
 }
 
 static void *card_loop(void *unused)
 {
-    static int32_t in[FRAMES * MAX_CH], out[FRAMES * MAX_CH];
-    float x[FRAMES], y[2 * FRAMES];
+    static int32_t in[FRAMES * MAX_CH], out[(FRAMES + 8) * MAX_CH];
+    int16_t *in16 = (int16_t *)in, *out16 = (int16_t *)out;
+    float x[FRAMES], y[2 * FRAMES], res[2 * (FRAMES + 8)];
     int failures = 0;
+    double queued = opt.outfill, sum = 0.0, ratio = 1.0;    /* two cards: the output's queue, and its correction */
     (void)unused;
     restart();
     while (running) {
         snd_pcm_sframes_t r = snd_pcm_readi(cp, in, FRAMES);
         if (r != FRAMES) {
             xruns++;
-            if (++failures > 50)
+            if (r == -ENODEV || r == -ESHUTDOWN || ++failures > 50)
                 break;
             restart();
+            queued = opt.outfill;
             continue;
         }
         for (int f = 0; f < FRAMES; f++)
             for (unsigned c = 0; c < cap_ch; c++) {
-                float v = fabsf((float)in[f * cap_ch + c] * (1.0f / 2147483648.0f));
-                if (v > level[c])
-                    level[c] = v;
+                unsigned k = (unsigned)f * cap_ch + c;
+                float s = cap_16 ? (float)in16[k] * (1.0f / 32768.0f) : (float)in[k] * (1.0f / 2147483648.0f);
+                if (fabsf(s) > level[c])
+                    level[c] = fabsf(s);
+                if ((int)c == opt.in)
+                    x[f] = s;
             }
-        for (int f = 0; f < FRAMES; f++)
-            x[f] = (float)in[f * cap_ch + (unsigned)opt.in] * (1.0f / 2147483648.0f);
         block(x, y);
         for (int f = 0; f < 2 * FRAMES; f++)
             if (fabsf(y[f]) > level[MAX_CH])
                 level[MAX_CH] = fabsf(y[f]);
-        for (int f = 0; f < FRAMES; f++) {
-            out[f * play_ch + (unsigned)opt.out_l] = (int32_t)(y[2 * f] * 2147483392.0f);
-            out[f * play_ch + (unsigned)opt.out_r] = (int32_t)(y[2 * f + 1] * 2147483392.0f);
-        }
-        if (snd_pcm_writei(pb, out, FRAMES) != FRAMES) {
+        int n = FRAMES;
+        if (opt.outcard)
+            n = resample(y, 1.0 / ratio, res);
+        const float *from = opt.outcard ? res : y;
+        for (int f = 0; f < n; f++)
+            for (int c = 0; c < 2; c++) {
+                float s = from[2 * f + c];
+                s = s > CLIP ? CLIP : s < -CLIP ? -CLIP : s;    /* the interpolation can overshoot */
+                unsigned k = (unsigned)f * play_ch + (unsigned)(c ? opt.out_r : opt.out_l);
+                if (play_16)
+                    out16[k] = (int16_t)(s * 32767.0f);
+                else
+                    out[k] = (int32_t)(s * 2147483392.0f);
+            }
+        snd_pcm_sframes_t w = snd_pcm_writei(pb, out, (snd_pcm_uframes_t)n);
+        if (w != n) {
             xruns++;
-            if (++failures > 50)
+            if (w == -ENODEV || w == -ESHUTDOWN || ++failures > 50)
                 break;
-            restart();
-        } else if (!(blocks % 7500)) {
-            failures = 0;
+            if (opt.outcard)
+                restart_playback();
+            else
+                restart();
+            queued = opt.outfill;
+            continue;
         }
-    }
-    if (running) {
-        fprintf(stderr, "audio: the card stopped\n");
-        exit(1);
+        if (!(blocks % 7500))
+            failures = 0;
+        snd_pcm_sframes_t q;
+        if (opt.outcard && !snd_pcm_delay(pb, &q)) {     /* PI on the queue's error, at most 0.5% */
+            if (q < q_min)
+                q_min = q;
+            if (q > q_max)
+                q_max = q;
+            queued += ((double)q - queued) * (FRAMES / (RATE * 0.2));
+            double err = queued - opt.outfill;
+            sum += 5.2e-6 * err * FRAMES / RATE;
+            sum = sum > 4e-3 ? 4e-3 : sum < -4e-3 ? -4e-3 : sum;
+            double d = 2.1e-5 * err + sum;
+            ratio = 1.0 - (d > 5e-3 ? 5e-3 : d < -5e-3 ? -5e-3 : d);
+            q_ppm = 1e6 * (ratio - 1.0);
+        }
     }
     return 0;
 }
 
-/* without a card: blocks of silence at the pace of one */
-static void *null_loop(void *unused)
+/* without a card: blocks of silence at the pace of one, for ms (0 = for good) */
+static void idle(unsigned ms)
 {
     float x[FRAMES] = { 0 }, y[2 * FRAMES];
     struct timespec next;
-    (void)unused;
     clock_gettime(CLOCK_MONOTONIC, &next);
-    while (running) {
+    for (unsigned n = 0; running && (!ms || n < ms * RATE / 1000u / FRAMES); n++) {
         block(x, y);
         next.tv_nsec += 1000000000L / RATE * FRAMES;
         if (next.tv_nsec >= 1000000000L)
             next.tv_nsec -= 1000000000L, next.tv_sec++;
         clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &next, 0);
     }
-    return 0;
 }
 
-static snd_pcm_t *open_pcm(snd_pcm_stream_t dir, unsigned *channels)
+static snd_pcm_t *open_pcm(const char *card, snd_pcm_stream_t dir, unsigned *channels, int *s16)
 {
     char name[128];
     snd_pcm_t *h;
     snd_pcm_hw_params_t *hw;
     snd_pcm_sw_params_t *sw;
-    snprintf(name, sizeof name, "hw:%s", opt.card);
+    snprintf(name, sizeof name, "hw:%s", card);
     int e = snd_pcm_open(&h, name, dir, 0);
     if (e < 0)
-        goto fail;
+        goto fail_open;
     snd_pcm_hw_params_alloca(&hw);
     snd_pcm_hw_params_any(h, hw);
     snd_pcm_uframes_t period = FRAMES, size = (snd_pcm_uframes_t)(FRAMES * opt.periods);
     unsigned rate = RATE;
+    if (opt.outcard && dir == SND_PCM_STREAM_PLAYBACK)      /* room above the target, so a write does not block */
+        size = (snd_pcm_uframes_t)((opt.outfill + FRAMES - 1) / FRAMES + 2) * FRAMES;
+    *s16 = snd_pcm_hw_params_test_format(h, hw, SND_PCM_FORMAT_S32_LE) < 0;
     if ((e = snd_pcm_hw_params_set_access(h, hw, SND_PCM_ACCESS_RW_INTERLEAVED)) < 0 ||
-        (e = snd_pcm_hw_params_set_format(h, hw, SND_PCM_FORMAT_S32_LE)) < 0 ||
+        (e = snd_pcm_hw_params_set_format(h, hw, *s16 ? SND_PCM_FORMAT_S16_LE : SND_PCM_FORMAT_S32_LE)) < 0 ||
         (e = snd_pcm_hw_params_get_channels_max(hw, channels)) < 0 ||
         (e = snd_pcm_hw_params_set_channels(h, hw, *channels)) < 0 ||
         (e = snd_pcm_hw_params_set_rate_near(h, hw, &rate, 0)) < 0 ||
@@ -229,9 +329,12 @@ static snd_pcm_t *open_pcm(snd_pcm_stream_t dir, unsigned *channels)
         (e = snd_pcm_hw_params_set_buffer_size_near(h, hw, &size)) < 0 || (e = snd_pcm_hw_params(h, hw)) < 0)
         goto fail;
     if (rate != RATE || period != FRAMES || *channels > MAX_CH) {
-        fprintf(stderr, "%s: %u Hz, period %lu, %u channels: not what the effects need\n", name, rate,
-                (unsigned long)period, *channels);
-        exit(1);
+        if (!told)
+            fprintf(stderr, "%s: %u Hz, period %lu, %u channels: not what the effects need\n", name, rate,
+                    (unsigned long)period, *channels);
+        told = 1;
+        snd_pcm_close(h);
+        return 0;
     }
     if (dir == SND_PCM_STREAM_PLAYBACK)
         buffer = size;
@@ -241,24 +344,82 @@ static snd_pcm_t *open_pcm(snd_pcm_stream_t dir, unsigned *channels)
     snd_pcm_sw_params(h, sw);
     return h;
 fail:
-    fprintf(stderr, "%s: %s\n", name, snd_strerror(e));
-    exit(1);
+    snd_pcm_close(h);
+fail_open:
+    if (!told)
+        fprintf(stderr, "%s: %s\n", name, snd_strerror(e));
+    told = 1;
+    return 0;
+}
+
+static void card_close(void)
+{
+    if (pb)
+        snd_pcm_close(pb);
+    if (cp)
+        snd_pcm_close(cp);
+    pb = cp = 0;
+    cap_ch = play_ch = 0;
+    card_up = 0;
+}
+
+/* 1 = the card is open and set up; 0 = not there (yet) */
+static int card_open(void)
+{
+    pb = open_pcm(opt.outcard ? opt.outcard : opt.card, SND_PCM_STREAM_PLAYBACK, &play_ch, &play_16);
+    cp = pb ? open_pcm(opt.card, SND_PCM_STREAM_CAPTURE, &cap_ch, &cap_16) : 0;
+    if (!pb || !cp || (unsigned)opt.in >= cap_ch || (unsigned)opt.out_l >= play_ch || (unsigned)opt.out_r >= play_ch) {
+        if (pb && cp && !told)
+            fprintf(stderr, "audio: %u inputs and %u outputs\n", cap_ch, play_ch);
+        if (pb && cp)
+            told = 1;
+        card_close();
+        return 0;
+    }
+    if (!opt.outcard)
+        snd_pcm_link(pb, cp);
+    told = 0;
+    card_up = 1;
+    printf("audio: hw:%s %s, in %d; hw:%s %s, out %d %d, %lu frames queued%s\n", opt.card, cap_16 ? "S16" : "S32",
+           opt.in + 1, opt.outcard ? opt.outcard : opt.card, play_16 ? "S16" : "S32", opt.out_l + 1, opt.out_r + 1,
+           opt.outcard ? (unsigned long)opt.outfill : (unsigned long)buffer, opt.outcard ? ", resampled" : "");
+    return 1;
+}
+
+static void *audio_thread(void *unused)
+{
+    (void)unused;
+    if (!opt.card)
+        idle(0);
+    while (running) {
+        if (card_open()) {
+            card_loop(0);
+            card_close();
+            if (running)
+                printf("audio: the card is gone, waiting for it\n");
+        } else {
+            idle(1000);
+        }
+    }
+    return 0;
+}
+
+/* a card that is not there is told once, by open_pcm; not by the library at every try */
+static void quiet(const char *file, int line, const char *function, int err, const char *fmt, ...)
+{
+    (void)file, (void)line, (void)function, (void)err, (void)fmt;
 }
 
 void audio_open(const struct audio_options *o)
 {
     opt = *o;
-    if (!opt.card)
-        return;
-    pb = open_pcm(SND_PCM_STREAM_PLAYBACK, &play_ch);
-    cp = open_pcm(SND_PCM_STREAM_CAPTURE, &cap_ch);
-    if ((unsigned)opt.in >= cap_ch || (unsigned)opt.out_l >= play_ch || (unsigned)opt.out_r >= play_ch) {
-        fprintf(stderr, "audio: %u inputs and %u outputs\n", cap_ch, play_ch);
+    in_gain = opt.in_gain;
+    out_gain = opt.out_gain;
+    snd_lib_error_set_handler(quiet);
+    if (opt.card && opt.outcard && (opt.outfill < 80 || opt.outfill > 1024)) {
+        fprintf(stderr, "audio: --outfill is 80 to 1024\n");
         exit(1);
     }
-    snd_pcm_link(pb, cp);
-    printf("audio: hw:%s, in %d, out %d %d, %lu frames queued\n", opt.card, opt.in + 1, opt.out_l + 1,
-           opt.out_r + 1, (unsigned long)buffer);
 }
 
 void audio_begin(void)
@@ -274,7 +435,7 @@ void audio_begin(void)
     pthread_attr_setinheritsched(&a, PTHREAD_EXPLICIT_SCHED);
     pthread_attr_setschedpolicy(&a, SCHED_FIFO);
     pthread_attr_setschedparam(&a, &p);
-    void *(*loop)(void *) = opt.card ? card_loop : null_loop;
+    void *(*loop)(void *) = audio_thread;
     if (pthread_create(&thread, &a, loop, 0)) {
         fprintf(stderr, "audio: no real-time thread on CPU %d, running without\n", opt.cpu);
         if (pthread_create(&thread, 0, loop, 0)) {
@@ -289,10 +450,7 @@ void audio_end(void)
 {
     running = 0;
     pthread_join(thread, 0);
-    if (opt.card) {
-        snd_pcm_close(pb);
-        snd_pcm_close(cp);
-    }
+    card_close();
 }
 
 void audio_late(void)
@@ -311,6 +469,11 @@ void audio_report(void)
     printf("audio: %u blocks, %u xruns, worst block %u us of 1333\n", (unsigned)blocks, (unsigned)xruns,
            (unsigned)worst_us);
     worst_us = 0;
+    if (opt.outcard && q_max) {
+        printf("out queue: min %ld max %ld frames, clock %+.0f ppm\n", q_min, q_max, q_ppm);
+        q_min = 1L << 30;
+        q_max = 0;
+    }
     if (cap_ch) {                               /* dBFS; -99 = nothing */
         printf("levels:");
         for (unsigned c = 0; c <= cap_ch; c++) {

@@ -1,0 +1,403 @@
+/*
+ * The settings screen of the panel (ESP32): the gains and volumes of the sound interfaces, the network, the disk and
+ * what this program is. The panel asks over the serial line, in text between the editor's frames (as the "!cpu" the
+ * other way):
+ *     #cfg get              answer: one line, "!cfg|key=value|key=value..."
+ *     #cfg set KEY VALUE    sets it now, answers as get
+ *     #cfg save             keeps the values in waveod.conf, which run-box.sh reads when it starts
+ * Keys: ingain outgain (this program's gains) av (the box's analog output) mic pcm (the Momix-Cab's capture and
+ * playback volume), 0..100. Main thread only: the mixers go through the ALSA library, no process is started but "iw".
+ */
+#define _GNU_SOURCE
+#include <alsa/asoundlib.h>
+#include <arpa/inet.h>
+#include <dirent.h>
+#include <fcntl.h>
+#include <ifaddrs.h>
+#include <net/if.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/statvfs.h>
+#include <sys/sysinfo.h>
+#include <sys/utsname.h>
+#include <time.h>
+#include <unistd.h>
+#include "linux.h"
+
+#if defined(__has_include)
+#if __has_include("waveod_version.h")
+#include "waveod_version.h"
+#endif
+#endif
+#ifndef WAVEOD_VERSION
+#define WAVEOD_VERSION "dev"
+#endif
+
+#define AV_CARD  "aq222"            /* the box's analog output (stv3000-audio.sh routes it) */
+#define AV_MIXER "ACODEC"
+#define MOMIX    "MomixCab"
+
+static const char *conf_path = "waveod.conf", *nam_dir;
+
+void settings_init(const char *conf, const char *nam)
+{
+    if (conf)
+        conf_path = conf;
+    nam_dir = nam;
+}
+
+/* ---- the ALSA mixers: percent of the raw range, as amixer's "80%" ---- */
+
+/* -1 = no such card or control; else the volume in percent. set >= 0 sets it first (and turns it on) */
+static int volume(const char *card, const char *name, int capture, int set)
+{
+    char hw[40];
+    snd_mixer_t *m;
+    snd_mixer_selem_id_t *id;
+    int result = -1;
+    snprintf(hw, sizeof hw, "hw:%s", card);
+    if (snd_mixer_open(&m, 0) < 0)
+        return -1;
+    if (snd_mixer_attach(m, hw) < 0 || snd_mixer_selem_register(m, 0, 0) < 0 || snd_mixer_load(m) < 0)
+        goto out;
+    snd_mixer_selem_id_alloca(&id);
+    snd_mixer_selem_id_set_index(id, 0);
+    snd_mixer_selem_id_set_name(id, name);
+    snd_mixer_elem_t *e = snd_mixer_find_selem(m, id);
+    if (!e)
+        goto out;
+    long lo, hi, v;
+    int err = capture ? snd_mixer_selem_get_capture_volume_range(e, &lo, &hi)
+                      : snd_mixer_selem_get_playback_volume_range(e, &lo, &hi);
+    if (err < 0 || hi <= lo)
+        goto out;
+    if (set >= 0) {
+        long raw = lo + (hi - lo) * (set > 100 ? 100 : set) / 100;
+        if (capture) {
+            snd_mixer_selem_set_capture_volume_all(e, raw);
+            if (snd_mixer_selem_has_capture_switch(e))
+                snd_mixer_selem_set_capture_switch_all(e, 1);
+        } else {
+            snd_mixer_selem_set_playback_volume_all(e, raw);
+            if (snd_mixer_selem_has_playback_switch(e))
+                snd_mixer_selem_set_playback_switch_all(e, 1);
+        }
+    }
+    for (int c = 0; c <= SND_MIXER_SCHN_LAST; c++) {
+        snd_mixer_selem_channel_id_t ch = (snd_mixer_selem_channel_id_t)c;
+        if (capture ? snd_mixer_selem_has_capture_channel(e, ch) : snd_mixer_selem_has_playback_channel(e, ch)) {
+            if ((capture ? snd_mixer_selem_get_capture_volume(e, ch, &v) : snd_mixer_selem_get_playback_volume(e, ch, &v)) < 0)
+                goto out;
+            result = (int)((v - lo) * 100 + (hi - lo) / 2) / (int)(hi - lo);
+            break;
+        }
+    }
+out:
+    snd_mixer_close(m);
+    return result;
+}
+
+/* ---- waveod.conf: KEY=value, the rest of the line (a comment) kept ---- */
+
+static void conf_set(const char *key, const char *value)
+{
+    static char text[8192], out[8192 + 128];
+    size_t len = 0, klen = strlen(key);
+    FILE *f = fopen(conf_path, "r");
+    if (f) {
+        len = fread(text, 1, sizeof text - 1, f);
+        fclose(f);
+    }
+    text[len] = 0;
+    int n = 0, found = 0;
+    for (char *line = text; *line;) {
+        char *end = strchr(line, '\n');
+        size_t l = end ? (size_t)(end - line) : strlen(line);
+        if (!found && l > klen && !strncmp(line, key, klen) && line[klen] == '=') {
+            size_t v = klen + 1;
+            while (v < l && line[v] != ' ' && line[v] != '\t')
+                v++;
+            n += snprintf(out + n, sizeof out - (size_t)n, "%s=%s%.*s\n", key, value, (int)(l - v), line + v);
+            found = 1;
+        } else {
+            n += snprintf(out + n, sizeof out - (size_t)n, "%.*s\n", (int)l, line);
+        }
+        line += l + (end ? 1 : 0);
+    }
+    if (!found)
+        n += snprintf(out + n, sizeof out - (size_t)n, "%s=%s\n", key, value);
+    char tmp[256];
+    snprintf(tmp, sizeof tmp, "%s.tmp", conf_path);
+    int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0)
+        return;
+    int ok = write(fd, out, (size_t)n) == n && !fsync(fd);     /* the root file system commits every 180 s */
+    close(fd);
+    if (ok)
+        rename(tmp, conf_path);
+    else
+        unlink(tmp);
+}
+
+/* ---- what the panel is told ---- */
+
+static char *out;
+static int out_n, out_size;
+
+static void add(const char *key, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+static void add(const char *key, const char *fmt, ...)
+{
+    char value[200];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(value, sizeof value, fmt, ap);
+    va_end(ap);
+    for (char *c = value; *c; c++)
+        if (*c == '|' || *c == '\n' || *c == '\r')
+            *c = '/';
+    if (out_n + (int)strlen(key) + (int)strlen(value) + 4 < out_size)
+        out_n += snprintf(out + out_n, (size_t)(out_size - out_n), "|%s=%s", key, value);
+}
+
+static void readline(const char *path, char *buf, size_t size)
+{
+    FILE *f = fopen(path, "r");
+    buf[0] = 0;
+    if (f) {
+        if (fgets(buf, (int)size, f))
+            buf[strcspn(buf, "\r\n")] = 0;
+        fclose(f);
+    }
+}
+
+static void iface(const char *name, char *ip, size_t ip_size, char *mac, size_t mac_size, int *link)
+{
+    char path[96], state[16];
+    struct ifaddrs *all, *a;
+    ip[0] = mac[0] = 0;
+    snprintf(path, sizeof path, "/sys/class/net/%s/address", name);
+    readline(path, mac, mac_size);
+    snprintf(path, sizeof path, "/sys/class/net/%s/operstate", name);
+    readline(path, state, sizeof state);
+    *link = !strcmp(state, "up");
+    if (getifaddrs(&all))
+        return;
+    for (a = all; a; a = a->ifa_next)
+        if (a->ifa_addr && a->ifa_addr->sa_family == AF_INET && !strcmp(a->ifa_name, name)) {
+            inet_ntop(AF_INET, &((struct sockaddr_in *)(void *)a->ifa_addr)->sin_addr, ip, (socklen_t)ip_size);
+            break;
+        }
+    freeifaddrs(all);
+}
+
+/* the Wi-Fi interface is the one /proc/net/wireless lists; the network and the signal come from iw, every 5 s */
+static void wifi(char *name, size_t name_size, char *ssid, size_t ssid_size, int *dbm)
+{
+    static char kept_ssid[64], kept_name[16] = "wlan0";
+    static int kept_dbm;
+    static time_t at;
+    time_t now = time(0);
+    if (!at || now - at >= 5) {
+        char line[256];
+        FILE *f = fopen("/proc/net/wireless", "r");
+        at = now;
+        if (f) {
+            for (int i = 0; fgets(line, sizeof line, f); i++)
+                if (i >= 2) {
+                    char *colon = strchr(line, ':');
+                    char *start = line;
+                    while (*start == ' ')
+                        start++;
+                    if (colon && colon - start < (long)sizeof kept_name) {
+                        snprintf(kept_name, sizeof kept_name, "%.*s", (int)(colon - start), start);
+                        break;
+                    }
+                }
+            fclose(f);
+        }
+        kept_ssid[0] = 0;
+        kept_dbm = 0;
+        snprintf(line, sizeof line, "iw dev %s link 2>/dev/null", kept_name);
+        f = popen(line, "r");
+        if (f) {
+            while (fgets(line, sizeof line, f)) {
+                char *p = strstr(line, "SSID: ");
+                if (p) {
+                    snprintf(kept_ssid, sizeof kept_ssid, "%s", p + 6);
+                    kept_ssid[strcspn(kept_ssid, "\r\n")] = 0;
+                }
+                if ((p = strstr(line, "signal: ")))
+                    kept_dbm = atoi(p + 8);
+            }
+            pclose(f);
+        }
+    }
+    snprintf(name, name_size, "%s", kept_name);
+    snprintf(ssid, ssid_size, "%s", kept_ssid);
+    *dbm = kept_dbm;
+}
+
+static void meminfo(long *total_kb, long *available_kb)
+{
+    char line[128];
+    FILE *f = fopen("/proc/meminfo", "r");
+    *total_kb = *available_kb = 0;
+    if (!f)
+        return;
+    while (fgets(line, sizeof line, f)) {
+        sscanf(line, "MemTotal: %ld", total_kb);
+        sscanf(line, "MemAvailable: %ld", available_kb);
+    }
+    fclose(f);
+}
+
+static void report(void)
+{
+    char ip[48], mac[24], name[16], ssid[64], text[64];
+    int link, dbm;
+    float in, outg;
+    audio_gains(&in, &outg);
+    add("ingain", "%.2f", (double)in);
+    add("outgain", "%.2f", (double)outg);
+    add("av", "%d", volume(AV_CARD, AV_MIXER, 0, -1));
+    add("mic", "%d", volume(MOMIX, "Mic", 1, -1));
+    add("pcm", "%d", volume(MOMIX, "PCM", 0, -1));
+    const char *card, *outcard;
+    audio_cards(&card, &outcard);
+    add("card", "%s", card ? card : "nenhuma");
+    add("outcard", "%s", outcard ? outcard : card ? card : "nenhuma");
+    add("cardup", "%d", audio_card_up());
+
+    wifi(name, sizeof name, ssid, sizeof ssid, &dbm);
+    iface(name, ip, sizeof ip, mac, sizeof mac, &link);
+    add("wssid", "%s", ssid);
+    add("wdbm", "%d", dbm);
+    add("wip", "%s", ip);
+    add("wmac", "%s", mac);
+    add("wlink", "%d", link);
+    iface("eth0", ip, sizeof ip, mac, sizeof mac, &link);
+    snprintf(text, sizeof text, "/sys/class/net/eth0/carrier");
+    char carrier[8];
+    readline(text, carrier, sizeof carrier);
+    add("eip", "%s", ip);
+    add("emac", "%s", mac);
+    add("elink", "%d", link && carrier[0] == '1');
+
+    struct statvfs fs;
+    if (!statvfs("/", &fs)) {
+        add("dtotal", "%lu", (unsigned long)((unsigned long long)fs.f_blocks * fs.f_frsize / 1048576u));
+        add("dfree", "%lu", (unsigned long)((unsigned long long)fs.f_bavail * fs.f_frsize / 1048576u));
+    }
+    long total, avail;
+    meminfo(&total, &avail);
+    add("mtotal", "%ld", total / 1024);
+    add("mfree", "%ld", avail / 1024);
+    int models = 0;
+    long long bytes = 0;
+    DIR *d = nam_dir ? opendir(nam_dir) : 0;
+    if (d) {
+        struct dirent *e;
+        while ((e = readdir(d))) {
+            size_t l = strlen(e->d_name);
+            if (l > 4 && !strcmp(e->d_name + l - 4, ".nam")) {
+                char path[512];
+                struct stat st;
+                snprintf(path, sizeof path, "%s/%s", nam_dir, e->d_name);
+                models++;
+                if (!stat(path, &st))
+                    bytes += st.st_size;
+            }
+        }
+        closedir(d);
+    }
+    add("nam", "%d", models);
+    add("nammb", "%lld", bytes / 1048576);
+
+    struct utsname u;
+    struct sysinfo si;
+    add("ver", "%s", WAVEOD_VERSION);
+#ifdef WAVEOD_OG
+    add("motor", "og");
+#else
+    add("motor", "gp150");
+#endif
+    add("build", "%s %s", __DATE__, __TIME__);
+    if (!uname(&u)) {
+        add("kernel", "%s %s", u.release, u.machine);
+        add("host", "%s", u.nodename);
+    }
+    if (!sysinfo(&si))
+        add("up", "%ld", si.uptime);
+    char temp[16];
+    readline("/sys/class/thermal/thermal_zone0/temp", temp, sizeof temp);
+    if (temp[0])
+        add("temp", "%.1f", atof(temp) / 1000.0);
+}
+
+/* ---- the requests ---- */
+
+static const struct { const char *key, *conf; } kept[] = {
+    { "ingain", "INGAIN" }, { "outgain", "GANHO" }, { "av", "AVVOL" }, { "mic", "MICVOL" }, { "pcm", "PCMVOL" } };
+
+static float clamp(float v, float hi) { return v < 0.0f ? 0.0f : v > hi ? hi : v; }
+
+static void set(const char *key, const char *value)
+{
+    float in, outg, v = (float)atof(value);
+    audio_gains(&in, &outg);
+    if (!strcmp(key, "ingain"))
+        audio_set_gains(clamp(v, 4.0f), outg);
+    else if (!strcmp(key, "outgain"))
+        audio_set_gains(in, clamp(v, 3.0f));
+    else if (!strcmp(key, "av"))
+        volume(AV_CARD, AV_MIXER, 0, (int)clamp(v, 100.0f));
+    else if (!strcmp(key, "mic"))
+        volume(MOMIX, "Mic", 1, (int)clamp(v, 100.0f));
+    else if (!strcmp(key, "pcm"))
+        volume(MOMIX, "PCM", 0, (int)clamp(v, 100.0f));
+}
+
+static void save(void)
+{
+    float in, outg;
+    char value[16];
+    audio_gains(&in, &outg);
+    for (unsigned i = 0; i < sizeof kept / sizeof *kept; i++) {
+        const char *key = kept[i].key;
+        int pct = !strcmp(key, "av") ? volume(AV_CARD, AV_MIXER, 0, -1)
+                  : !strcmp(key, "mic") ? volume(MOMIX, "Mic", 1, -1)
+                  : !strcmp(key, "pcm") ? volume(MOMIX, "PCM", 0, -1) : 0;
+        if (!strcmp(key, "ingain"))
+            snprintf(value, sizeof value, "%.2f", (double)in);
+        else if (!strcmp(key, "outgain"))
+            snprintf(value, sizeof value, "%.2f", (double)outg);
+        else if (pct >= 0)
+            snprintf(value, sizeof value, "%d%%", pct);
+        else
+            continue;                                   /* no such card now: what was kept stays */
+        conf_set(kept[i].conf, value);
+    }
+}
+
+int settings_line(const char *line, char *reply, int size)
+{
+    char cmd[16] = "", key[16] = "", value[32] = "";
+    if (strncmp(line, "#cfg", 4))
+        return 0;
+    sscanf(line + 4, " %15s %15s %31s", cmd, key, value);
+    if (!strcmp(cmd, "set") && key[0] && value[0])
+        set(key, value);
+    else if (!strcmp(cmd, "save"))
+        save();
+    else if (strcmp(cmd, "get"))
+        return 0;
+    out = reply;
+    out_size = size - 2;
+    out_n = snprintf(reply, (size_t)size, "!cfg");
+    report();
+    out_n += snprintf(reply + out_n, (size_t)(size - out_n), "\n");
+    return out_n;
+}

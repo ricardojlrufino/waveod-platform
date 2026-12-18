@@ -24,14 +24,64 @@ static int got, in_frame;
 static uint32_t now, heard, pinged, tried;
 static int up;
 
+/* the box's own use, for the panel: every core since the last call, and the RAM that is not available, % */
+static unsigned sys_cpu(void)
+{
+    static unsigned long long last_total, last_idle;
+    unsigned long long t[8] = { 0 }, total = 0;
+    unsigned used = 0;
+    FILE *f = fopen("/proc/stat", "r");
+    if (!f)
+        return 0;
+    if (fscanf(f, "cpu %llu %llu %llu %llu %llu %llu %llu %llu", &t[0], &t[1], &t[2], &t[3], &t[4], &t[5], &t[6],
+               &t[7]) >= 4) {
+        for (int i = 0; i < 8; i++)
+            total += t[i];
+        unsigned long long idle = t[3] + t[4], d = total - last_total;      /* idle and iowait */
+        if (last_total && d && idle - last_idle <= d)
+            used = (unsigned)(100 * (d - (idle - last_idle)) / d);
+        last_total = total;
+        last_idle = idle;
+    }
+    fclose(f);
+    return used;
+}
+
+static unsigned sys_mem(void)
+{
+    unsigned long long total = 0, available = 0, v;
+    char line[128];
+    FILE *f = fopen("/proc/meminfo", "r");
+    if (!f)
+        return 0;
+    while (fgets(line, sizeof line, f)) {
+        if (sscanf(line, "MemTotal: %llu", &v) == 1)
+            total = v;
+        else if (sscanf(line, "MemAvailable: %llu", &v) == 1)
+            available = v;
+    }
+    fclose(f);
+    return total && available <= total ? (unsigned)(100 * (total - available) / total) : 0;
+}
+
 static speed_t baud_of(int baud)
 {
     return baud == 115200 ? B115200 : baud == 460800 ? B460800 : B921600;
 }
 
+/* the port as given, or, for /dev/ttyUSBn, the first ttyUSB there is: a USB serial that was unplugged and put back
+   comes up under another number while the old one is still held */
 static void reopen(void)
 {
+    static char found[32];
     fd = open(path, O_RDWR | O_NOCTTY | O_NONBLOCK);
+    if (fd < 0 && !strncmp(path, "/dev/ttyUSB", 11))
+        for (int n = 0; n < 10 && fd < 0; n++) {
+            snprintf(found, sizeof found, "/dev/ttyUSB%d", n);
+            fd = open(found, O_RDWR | O_NOCTTY | O_NONBLOCK);
+            if (fd >= 0)
+                path = found;
+        }
     if (fd < 0)
         return;
     struct termios t;
@@ -100,7 +150,11 @@ static void text(uint8_t c)
     static unsigned n;
     if (c == '\n' || n == sizeof line - 1) {
         line[n] = 0;
-        if (n && line[0] != '@')                /* "@": requests for usbsr's web server */
+        char reply[1536];
+        int len = n && line[0] == '#' ? settings_line(line, reply, sizeof reply) : 0;
+        if (len)
+            send(reply, len);
+        else if (n && line[0] != '@' && line[0] != '#')     /* "@": requests for usbsr's web server */
             printf("panel: %s\n", line);
         n = 0;
     } else if (c >= ' ') {
@@ -122,7 +176,7 @@ void link_poll(uint32_t now_ms)
     for (;;) {
         ssize_t n = read(fd, read_, sizeof read_);
         if (n <= 0) {
-            if (n < 0 && errno != EAGAIN && errno != EINTR) {       /* unplugged */
+            if (n == 0 || (errno != EAGAIN && errno != EINTR)) {    /* unplugged: a hung-up port reads 0 */
                 close(fd);
                 fd = -1;
                 up = 0;
@@ -159,6 +213,10 @@ void link_poll(uint32_t now_ms)
             char line[32];
             send(line, snprintf(line, sizeof line, "!xruns %u\n", (unsigned)audio_xruns()));
             send(line, snprintf(line, sizeof line, "!cpu %u\n", (unsigned)audio_cpu()));
+#ifdef WAVEOD_OG                /* the two rows run on two cores: the panel counts its DSP by row */
+            send(line, snprintf(line, sizeof line, "!lanes 2\n"));
+#endif
+            send(line, snprintf(line, sizeof line, "!sys %u %u\n", sys_cpu(), sys_mem()));
         }
     }
 }

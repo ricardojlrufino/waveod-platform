@@ -101,6 +101,7 @@ static void usage(void)
     fprintf(stderr,
             "waveod-box --data DIR (library.bin, cabs.bin) --store FILE [--nam DIR] [--ir DIR] [--tty DEV] [--baud 921600]\n"
             "           [--card GP150 | --card none] [--in 2] [--out 1,2] [--periods 3] [--in-gain 1] [--out-gain 0.3]\n"
+            "           [--outcard CARD [--outfill 192]]  playback on another card\n"
             "           [--cpu 3] [--rt 80]\n"
             "waveod-box --data DIR --store FILE --import NNN.wp...   presets into the store, with no other one running\n");
     exit(2);
@@ -112,9 +113,11 @@ int main(int argc, char **argv)
         { "data", 1, 0, 'd' }, { "store", 1, 0, 's' }, { "nam", 1, 0, 'n' }, { "tty", 1, 0, 't' },
         { "baud", 1, 0, 'b' }, { "card", 1, 0, 'c' }, { "in", 1, 0, 'i' }, { "out", 1, 0, 'o' },
         { "periods", 1, 0, 'p' }, { "in-gain", 1, 0, 'I' }, { "out-gain", 1, 0, 'O' }, { "cpu", 1, 0, 'C' },
-        { "rt", 1, 0, 'R' }, { "import", 0, 0, 'm' }, { "ir", 1, 0, 'r' }, { 0, 0, 0, 0 } };
+        { "rt", 1, 0, 'R' }, { "import", 0, 0, 'm' }, { "ir", 1, 0, 'r' },
+        { "outcard", 1, 0, 'P' }, { "outfill", 1, 0, 'F' }, { 0, 0, 0, 0 } };
     struct audio_options audio = { .card = "GP150", .in = 1, .out_l = 0, .out_r = 1, .periods = 3, .cpu = 3,
-                                   .rt = 80, .in_gain = 1.0f, .out_gain = 0.3f };
+                                   .rt = 80, .in_gain = 1.0f, .out_gain = 0.3f,
+                                   .outfill = 192 };
     const char *data = 0, *store = 0, *nam = 0, *ir = 0, *tty = 0;
     int baud = 921600, importing = 0, c;
     while ((c = getopt_long(argc, argv, "", options, 0)) != -1)
@@ -126,6 +129,8 @@ int main(int argc, char **argv)
         case 't': tty = optarg; break;
         case 'b': baud = atoi(optarg); break;
         case 'c': audio.card = strcmp(optarg, "none") ? optarg : 0; break;
+        case 'P': audio.outcard = optarg; break;
+        case 'F': audio.outfill = atoi(optarg); break;
         case 'i': audio.in = atoi(optarg) - 1; break;
         case 'o':
             if (sscanf(optarg, "%d,%d", &audio.out_l, &audio.out_r) != 2)
@@ -169,6 +174,7 @@ int main(int argc, char **argv)
     fx_setup(1);
     if (importing)
         return import(argv + optind, argc - optind);
+    settings_init("waveod.conf", nam);
     audio_open(&audio);
     if (mlockall(MCL_CURRENT | MCL_FUTURE))
         perror("mlockall");
