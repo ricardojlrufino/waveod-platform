@@ -17,6 +17,8 @@
 #define ADC1_GS    (ADC1 + 0x4c)
 #define VOL_CHANNEL 12
 #define EXP_CHANNEL 8                   /* the EXP / FS jack's tip as an analog input (GPIO_AD_B1_03) */
+#define BAT_CHANNEL 14                  /* the battery through a divider of about 1.96 */
+#define BAT_EVERY   64                  /* conversions of the others for one of it */
 #define EXP_SPAN    2048                /* the least travel taken for a whole pedal, of 4095 */
 #define DEAD_BAND   16                  /* of 4095, as the original */
 #define DETENT      4
@@ -28,6 +30,8 @@ static int16_t part[ENCODERS];
 static uint8_t waited[ENCODERS];
 static int converting, pedal_on;        /* the channel under conversion */
 static uint32_t pedal, pedal_lo, pedal_hi;
+static uint32_t battery;                /* filtered, x16 */
+static unsigned conversions;
 
 static uint16_t enc_count(int e)
 {
@@ -71,12 +75,15 @@ static void adc_step(void)
     uint32_t v = adc_take();
     if (converting == VOL_CHANNEL) {
         filtered = (3 * filtered + v) / 4;
+    } else if (converting == BAT_CHANNEL) {
+        battery = battery ? battery - battery / 16 + v : 16 * v;
     } else {
         pedal = pedal == ~0u ? v : (3 * pedal + v) / 4;
         pedal_lo = pedal < pedal_lo ? pedal : pedal_lo;
         pedal_hi = pedal > pedal_hi ? pedal : pedal_hi;
     }
-    converting = pedal_on && converting == VOL_CHANNEL ? EXP_CHANNEL : VOL_CHANNEL;
+    converting = converting != VOL_CHANNEL ? VOL_CHANNEL :
+                 ++conversions % BAT_EVERY == 1 ? BAT_CHANNEL : pedal_on ? EXP_CHANNEL : VOL_CHANNEL;
     R32(ADC1_HC0) = (uint32_t)converting;
 }
 
@@ -114,6 +121,13 @@ int controls_pedal(void)
     lo += margin;
     hi -= margin;
     return pedal <= lo ? 0 : pedal >= hi ? 127 : (int)((pedal - lo) * 127 / (hi - lo));
+}
+
+/* the battery's voltage, 0 = nothing believable read. Only read: the power controller is not spoken to. */
+int controls_battery_mv(void)
+{
+    int mv = (int)(battery / 16u * 6468u / 4095u);         /* 3.3 V full scale x 1.96 */
+    return mv >= 2500 && mv <= 4500 ? mv : 0;
 }
 
 /* detents of encoder e since the last call; call once per poll */

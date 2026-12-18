@@ -145,6 +145,8 @@ struct gp_status {                      /* filled by the platform */
     int32_t tuner_valid, tuner_note, tuner_octave;              /* note: 0 = C .. 11 = B */
     int32_t tuner_cents, tuner_hz10;    /* -50..50; tenths of Hz */
     int32_t bt;                         /* 0 off, 1 asked, 2 on, 3 a computer or phone connected */
+    int32_t battery_mv;                 /* 0 = not known */
+    int32_t charging;                   /* the charger's status pin */
 };
 
 extern struct gp_state gp_state;
@@ -199,6 +201,7 @@ void gp_app_remote_knob(int menu, uint32_t id, int knob, float value);  /* id: t
 void gp_app_remote_order(const uint8_t menus[GP_MENUS]);        /* repeated blocks keep their places */
 int gp_app_remote_save(int n, const char *name);                /* 0 = written; n is then the preset in use */
 int gp_app_cost(void);                                          /* DSP cost of the chain */
+int gp_app_battery(int mv);                                     /* a battery voltage as charge, 0..100 % */
 int gp_app_ordinal(int block);                                  /* 1.. among several of its menu, 0 if the only */
 int gp_app_fits(int block, int model);                          /* the chain with it stays within the DSP */
 void gp_app_view(int32_t out[GP_PLACES]);                       /* the chain as shown, a picked block moved */

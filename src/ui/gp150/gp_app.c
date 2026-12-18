@@ -109,6 +109,20 @@ int gp_app_ordinal(int block)
     return n > 1 ? at : 0;
 }
 
+/* a one-cell Li-ion pack under the pedal's load, roughly: the voltage says little between 3.7 and 3.9 V */
+int gp_app_battery(int mv)
+{
+    static const struct { int16_t mv; uint8_t pct; } at[] = {
+        { 3300, 0 }, { 3550, 8 }, { 3680, 25 }, { 3770, 45 }, { 3870, 62 }, { 3980, 78 }, { 4080, 90 }, { 4160, 100 } };
+    int n = (int)(sizeof at / sizeof at[0]);
+    if (mv <= at[0].mv)
+        return 0;
+    for (int i = 1; i < n; i++)
+        if (mv < at[i].mv)
+            return at[i - 1].pct + (mv - at[i - 1].mv) * (at[i].pct - at[i - 1].pct) / (at[i].mv - at[i - 1].mv);
+    return 100;
+}
+
 int gp_app_cost(void)
 {
     int sum = 0;

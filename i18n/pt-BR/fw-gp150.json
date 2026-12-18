@@ -103,5 +103,7 @@
   "fw.gp150.preset_stomp": "PRESET / STOMP",
   "fw.gp150.scene_next": "PRÓXIMA",
   "fw.gp150.scene_prev": "ANTERIOR",
-  "fw.gp150.link_source": "ORIGEM"
+  "fw.gp150.link_source": "ORIGEM",
+  "fw.gp150.battery": "BATERIA",
+  "fw.gp150.charging": "CARREGANDO"
 }

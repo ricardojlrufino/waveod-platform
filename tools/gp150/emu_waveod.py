@@ -172,6 +172,7 @@ class Pedal:
         self.detect = 1                                    # the input on GPIO1.22
         self.pot, self.channel = 4095, None                # VOL knob; channel of the last ADC1 conversion
         self.pedal, self.uart = 0, []                      # the EXP jack (ADC1 channel 8); bytes on LPUART1
+        self.battery = 0                                    # ADC1 channel 14
         self.enc = [0] * 4                                 # decoder positions (counts)
         self.reset = False
         self.dma_on, self.cleaned = False, set()           # screen: channel 7 requests, D-cache lines cleaned
@@ -288,7 +289,7 @@ class Pedal:
         elif a4 == ADC1 + 0x20:
             v = 1                                          # conversion complete
         elif a4 == ADC1 + 0x24:
-            v = self.pot if self.channel == 12 else self.pedal if self.channel == 8 else 0
+            v = self.pot if self.channel == 12 else self.pedal if self.channel == 8 else self.battery if self.channel == 14 else 0
         elif a4 == 0x4018402c:                             # LPUART1 WATER: the receive count
             v = min(len(self.uart), 4) << 24
         elif a4 == 0x4018401c:
@@ -2353,6 +2354,18 @@ def jack(image, elf, sym, check):
     check('  a program change from the jack loads preset 02', state(q, sym)['preset'] == 1, str(state(q, sym)['preset']))
 
 
+def battery(image, elf, sym, check):
+    """the battery voltage from its ADC channel"""
+    q = Pedal(image)
+    q.audio = False
+    q.replace_clocks(sym)
+    q.battery = 2469                                       # 3.90 V at the pack
+    q.run(5000, sym)
+    at = sym['gp_status'] + size_of(elf, 'gp_status') - 8  # battery_mv, charging: the last two
+    mv = struct.unpack('<i', bytes(q.uc.mem_read(at, 4)))[0]
+    check('battery: ADC1 channel 14 read as millivolts', 3880 <= mv <= 3920, str(mv))
+
+
 def suite(image, sym, check):
     """the original's editor protocol (docs/gp150/suite_protocol.md)"""
     q = Pedal(image)
@@ -2554,6 +2567,7 @@ def main(image_path, elf, trace_path, trace2_path, png=None):
     midi_presets(image, sym, check)
     midi_control(image, sym, check)
     jack(image, elf, sym, check)
+    battery(image, elf, sym, check)
     suite(image, sym, check)
     scenes(image, sym, check, png)
     stomp_and_menu(image, sym, check, png)

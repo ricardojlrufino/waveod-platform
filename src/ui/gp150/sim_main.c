@@ -258,6 +258,8 @@ int main(int argc, char **argv)
             printf("dark %d\n", (int)gp_state.dark);
         } else if (!strcmp(line, "global")) {
             gp_app_global();
+        } else if (sscanf(line, "battery %d", &a) == 1) {
+            gp_status.battery_mv = a;
         } else if (sscanf(line, "ext %d", &a) == 1) {
             gp_app_ext(a);
         } else if (sscanf(line, "pedal %d", &a) == 1) {

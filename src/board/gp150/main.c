@@ -237,6 +237,15 @@ int main(void)
             system_restart();
         }
 
+        static uint32_t power_at;
+        if (time_ms() - power_at >= 2000u) {
+            power_at = time_ms();
+            int mv = controls_battery_mv(), d = mv - (int)gp_status.battery_mv;
+            if (d > 20 || d < -20 || !gp_status.battery_mv)    /* not to redraw at every millivolt */
+                gp_status.battery_mv = mv;
+            gp_status.charging = (int32_t)(R32(GPIO1 + 8) >> 11 & 1u);
+        }
+
         uint32_t v = controls_volume();
         if (v != vol) {
             audio_set_volume(vol = v);

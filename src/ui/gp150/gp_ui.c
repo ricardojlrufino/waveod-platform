@@ -691,6 +691,8 @@ static void number_text(char *to, int preset, int scene)
     lv_snprintf(to, 8, "%02d%c", preset + 1, 'A' + scene);
 }
 
+static void volume_text(char *to, size_t n);
+
 static void home_show(void)
 {
     char text[96] = "";
@@ -770,7 +772,7 @@ static void edit_show(void)
     lv_snprintf(text, sizeof text, "%s%s", gp_app_preset_name(), gp_state.changed ? " *" : "");
     set_text(ui.name, text);
     lv_obj_set_x(ui.name, gp_state.preset >= 99 ? 108 : 100);
-    lv_snprintf(text, sizeof text, "VOL %u", (unsigned)((gp_status.volume * 100 + 127) / 255));
+    volume_text(text, sizeof text);
     set_text(ui.top_volume, text);
     lv_snprintf(text, sizeof text, "C%d", (int)gp_state.scene + 1);
     set_text(ui.scene, text);
@@ -1499,8 +1501,19 @@ static void tuner_show(void)
     set_text(ui.reference, text);
 }
 
+/* the top bar's second line: the volume, and the battery where it is known */
+static void volume_text(char *to, size_t n)
+{
+    unsigned vol = (unsigned)((gp_status.volume * 100 + 127) / 255);
+    if (gp_status.battery_mv)
+        lv_snprintf(to, n, "%d%% · VOL %u", gp_app_battery((int)gp_status.battery_mv), vol);
+    else
+        lv_snprintf(to, n, "VOL %u", vol);
+}
+
 static void global_show(void)
 {
+    char battery[64];
     char value[3][16] = { "", "", "" };
     const char *name[3] = { 0, 0, 0 }, *note = "", *more = "";
     switch (gp_state.focus) {
@@ -1547,6 +1560,13 @@ static void global_show(void)
     case GLOBAL_ABOUT:
         note = "waveOD " WAVEOD_VERSION " · GP-150";
         more = T(MSG_GP150_FACTORY_EFFECTS);
+        if (gp_status.battery_mv) {
+            lv_snprintf(battery, sizeof battery, "%s %d%% · %d.%02d V%s%s", T(MSG_GP150_BATTERY),
+                        gp_app_battery((int)gp_status.battery_mv), (int)gp_status.battery_mv / 1000,
+                        (int)gp_status.battery_mv % 1000 / 10, gp_status.charging ? " · " : "",
+                        gp_status.charging ? T(MSG_GP150_CHARGING) : "");
+            more = battery;
+        }
         break;
     case GLOBAL_RESET:
         if (gp_state.confirm) {

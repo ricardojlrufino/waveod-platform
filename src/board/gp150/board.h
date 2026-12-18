@@ -49,6 +49,7 @@ int bt_cc(int *cc, int *value);     /* the next control change received over BLE
 void controls_init(void);
 uint32_t controls_volume(void);
 void controls_pedal_enable(int on);
+int controls_battery_mv(void);
 int controls_pedal(void);              /* 0..127, -1 = off or nothing read yet */
 int controls_turned(int e);
 

@@ -59,6 +59,10 @@ This replaces the earlier exclusion of the EXP / FS jack; MIDI over BLE beyond w
   moves (one sweep calibrates). ADC1 channel 8, GPIO2.22, LPUART1: from OpenGP150 and the pin tables, **emulator only**.
   To check on the pedal: each mode, the pedal's direction, the TRS type (A / B) of MIDI IN.
 
+- **4. Battery, read only:** ADC1 channel 14 (divider about 1.96) and GPIO1.11 (charger status); percentage in the top
+  bar and GLOBAL > ABOUT. The power controller on LPUART5 is not spoken to, so there are no USB charge settings yet. To
+  check: the voltage against a meter, the charge curve, GPIO1.11 unplugged.
+
 **waveOD base: v0.5.0** (since `s21`, 2026-12-13; before v0.2.1; the owner saw `s21` work on the pedal). Branch
 `feature/device-gp150-v050` (merge `ec7dba1`); the old branch `feature/device-gp150` (v0.2.1, `37b6c7f`) stays in
 history only. What the port changed:
