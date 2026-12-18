@@ -7,6 +7,7 @@
 
 #include "ui_parts.h"
 #include "net.h"
+#include "ui_shop.h"
 #include "ui_vnc.h"
 
 #ifndef PANEL_VERSION
@@ -37,7 +38,7 @@ static struct {
   lv_obj_t *page, *sub, *tab[TABS], *tabText[TABS], *body[TABS], *card;
   lv_obj_t *mode[MODES], *act[2];
   lv_obj_t *slider[SLIDERS], *value[SLIDERS], *name[SLIDERS];
-  lv_obj_t *wifi[4], *cable[3], *panelNet[3], *about[9];
+  lv_obj_t *wifi[4], *cable[2], *panelNet[3], *about[9];
   lv_obj_t *diskFill, *diskText, *ramFill, *ramText, *namText;
 } ui;
 
@@ -193,11 +194,11 @@ static void refresh() {
   setText(ui.wifi[2], a[0] ? a : "-");
   field("wmac", a, sizeof a);
   setText(ui.wifi[3], a[0] ? a : "-");
-  setText(ui.cable[0], !alive ? "-" : number("elink", 0) ? "conectado" : "sem cabo");
-  field("eip", a, sizeof a);
-  setText(ui.cable[1], a[0] ? a : "-");
+  field("eip", a, sizeof a);                       // com IP está conectado: sem ele, o texto toma o lugar do IP
+  setText(ui.cable[0], a[0] ? a : alive ? "desconectado" : "-");
+  setColor(ui.cable[0], a[0] || !alive ? C_TEXT : C_CLIP);
   field("emac", a, sizeof a);
-  setText(ui.cable[2], a[0] ? a : "-");
+  setText(ui.cable[1], a[0] ? a : "-");
 
   {                                                // o Wi-Fi do próprio painel (ESP32): só liga enquanto há o que buscar
     char ps[33], pip[16];
@@ -346,11 +347,13 @@ void settingsCreate() {
   }
   ui.card = at(ui.body[0], 10, 208, &gp_bold_13, C_LABEL);
 
-  static const char *const WIFI[] = {"Rede", "Sinal", "IP", "MAC"}, *const CABLE[] = {"Estado", "IP", "MAC"};
+  static const char *const WIFI[] = {"Rede", "Sinal", "IP", "MAC"}, *const CABLE[] = {"IP", "MAC"};
   at(ui.body[1], 10, 2, &gp_bold_13, C_ACC, "WI-FI");
   for (int i = 0; i < 4; i++) ui.wifi[i] = line(ui.body[1], 24 + i * 22, WIFI[i]);
+  lv_obj_t *boxWifi = button(ui.body[1], 300, 0, 170, 22, [](lv_event_t *) { shopWifiBox(); });
+  in(boxWifi, &gp_bold_13, C_LABEL, "CONECTAR WI-FI DA BOX");
   at(ui.body[1], 10, 120, &gp_bold_13, C_ACC, "CABO");
-  for (int i = 0; i < 3; i++) ui.cable[i] = line(ui.body[1], 142 + i * 22, CABLE[i]);
+  for (int i = 0; i < 2; i++) ui.cable[i] = line(ui.body[1], 142 + i * 22, CABLE[i]);
 
   at(ui.body[1], 300, 120, &gp_bold_13, C_ACC, "PAINEL (ESP32)");
   static const char *const PNET[] = {"Wi-Fi", "IP", "Sinal"};
@@ -360,6 +363,9 @@ void settingsCreate() {
     lv_label_set_long_mode(ui.panelNet[i], LV_LABEL_LONG_DOT);
     lv_obj_set_width(ui.panelNet[i], 120);
   }
+
+  lv_obj_t *espWifi = button(ui.body[1], 300, 190, 170, 26, [](lv_event_t *) { shopWifi(); });
+  in(espWifi, &gp_bold_13, C_LABEL, "CONECTAR WI-FI");
 
   lv_obj_t *vnc = button(ui.body[1], 10, 202, 224, 26, [](lv_event_t *) { vncScreenOpen(); });
   in(vnc, &gp_bold_13, C_LABEL, "NAVEGADOR DA BOX (VNC)");

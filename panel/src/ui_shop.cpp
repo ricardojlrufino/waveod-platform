@@ -1,6 +1,7 @@
 #include "ui_shop.h"
 
 #include <stdio.h>
+#include <string.h>
 
 #include "cover.h"
 #include "net.h"
@@ -24,6 +25,9 @@ static struct {
 static int filter = -1;
 static bool refreshed;          // já buscou desde que ligou
 static char chosenSsid[33];
+static bool forBox;             // a tela do Wi-Fi escolhe a rede da box, não a do painel
+static bool boxSent;
+static char boxMsg[48];
 static uint32_t shown = ~0u, shownEffects;
 static VfxItem chosen;          // o efeito na tela de detalhe: cópia, que a lista pode ser trocada enquanto isso
 static enum { NOTHING, WANTED, FETCHING, SENDING, STORED, RESTARTING } step;     // da instalação dele
@@ -317,12 +321,56 @@ void shopOpen(int menu) {
 // ---- Wi-Fi -----------------------------------------------------------------
 
 static void wifiOpen() {
+  forBox = false;
+  show(ui.account, true);
   show(ui.wifi, true);
   netScan();
   shown = ~0u;
 }
 
 void shopWifi() { wifiOpen(); }
+
+void shopWifiBox() {
+  wifiOpen();
+  forBox = true;
+  boxSent = false;
+  boxMsg[0] = 0;
+  show(ui.account, false);
+}
+
+static void hex(char *to, const char *from) {
+  for (; *from; from++, to += 2) snprintf(to, 3, "%02x", (unsigned char)*from);
+  *to = 0;
+}
+
+static void sendToBox(const char *pass) {
+  char cmd[5 + 64 + 1 + 128 + 1];
+  strcpy(cmd, "join ");
+  hex(cmd + 5, chosenSsid);
+  strcat(cmd, " ");
+  char word[64];
+  lv_strlcpy(word, pass, sizeof word);        // o WPA tem até 63 letras
+  hex(cmd + strlen(cmd), word);
+  if (!pass[0]) strcat(cmd, "-");              // senha vazia = rede aberta
+  wifiSend(cmd);
+  boxSent = true;
+  snprintf(boxMsg, sizeof boxMsg, "Enviado à box...");
+  shown = ~0u;
+}
+
+void shopWifiLine(const char *line) {
+  if (!boxSent) return;
+  boxSent = false;
+  if (strstr(line, "|ok=1")) {
+    snprintf(boxMsg, sizeof boxMsg, "A box entrou no Wi-Fi");
+    show(ui.wifi, false);
+  } else if (const char *e = strstr(line, "|err=")) {
+    snprintf(boxMsg, sizeof boxMsg, "%.*s", (int)strcspn(e + 5, "|\r\n"), e + 5);
+  } else {
+    snprintf(boxMsg, sizeof boxMsg, "A box não conectou");
+  }
+  shown = ~0u;
+}
 
 static void networksShow() {
   const NetNetwork *w;
@@ -335,6 +383,10 @@ static void networksShow() {
       const int n = netNetworks(&w), i = (int)(intptr_t)lv_event_get_user_data(e);
       if (i >= n || netState() != NetState::Idle) return;
       lv_strlcpy(chosenSsid, w[i].ssid, sizeof chosenSsid);
+      if (w[i].open && forBox) {
+        sendToBox("");
+        return;
+      }
       if (w[i].open) {
         netJoin(chosenSsid, "");
         return;
@@ -360,7 +412,8 @@ static void onKeys(lv_event_t *e) {
       setText(ui.passTitle, "A senha tem pelo menos 8 letras");
       return;
     }
-    netJoin(chosenSsid, typed);
+    if (forBox) sendToBox(typed);
+    else netJoin(chosenSsid, typed);
     lv_textarea_set_text(ui.passText, "");
     show(ui.pass, false);
   } else if (code == LV_EVENT_CANCEL) {
@@ -527,8 +580,9 @@ void shopShow() {
     if (netAccount()[0]) snprintf(text, sizeof text, "Conta: %s", netAccount());
     else snprintf(text, sizeof text, "Toque na sua rede");
   }
+  if (forBox && !doing) snprintf(text, sizeof text, "%s", boxMsg[0] ? boxMsg : "Toque na rede da box");
   setText(ui.wifiStatus, text);
-  setColor(ui.wifiStatus, !doing && netError()[0] ? C_CLIP : C_OFF);
+  setColor(ui.wifiStatus, !doing && !forBox && netError()[0] ? C_CLIP : C_OFF);
   setColor(ui.refreshText, doing ? C_DIM : C_TEXT);
   if (s != was && (was != NetState::Pictures || (s == NetState::Idle && !n)) &&
       (s == NetState::Idle || was == NetState::Idle || s == NetState::Pictures)) {

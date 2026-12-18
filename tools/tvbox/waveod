@@ -95,7 +95,7 @@ case "$1" in
     *) echo "waveod [status | start | stop | restart | auto | loop | direct | card NAME | av MODE | vfx-gp150 | vfx-arm64 | gain X | periods N | log]"
        echo "  Engine (the effects):"
        echo "    vfx-gp150:  the GP-150 modules (the Valeton firmware), presets in data/store"
-       echo "    vfx-arm64:  the native 64-bit engine with the OpenGP150 effects, presets in data/vfx-arm64-store"
+       echo "    vfx-arm64:  the native 64-bit engine with the GP-150 modules translated to AArch64, presets in data/vfx-arm64-store"
        echo "  Sound card (which one the guitar comes in and the sound goes out):"
        echo "    auto:       any USB sound card that is plugged in (the GP-150 has its own channels; any other: input 1, outputs 1/2)"
        echo "    card NAME:  one card for good (NAME from /proc/asound/cards) [IN [OUT_L,OUT_R]]"

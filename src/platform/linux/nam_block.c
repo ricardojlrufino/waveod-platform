@@ -122,7 +122,7 @@ static void make_entry(uint8_t *e, const char *name)
     put32(e + META + 8, text(e, &at, "NAM", 8));
     put32(e + META + 0x0c, 0xffffffffu);        /* no default cabinet */
     put16(e + META + 0x10, COST);
-#ifdef WAVEOD_OG
+#ifdef WAVEOD_A64
     int params = 3;                             /* Full runs in this process */
 #else
     int params = shared ? 3 : 2;
@@ -141,9 +141,9 @@ static void make_entry(uint8_t *e, const char *name)
     }
 }
 
-#ifdef WAVEOD_OG
+#ifdef WAVEOD_A64
 /* A2 Full does not fit the block beside anything else: each Full amp runs on a core of its own and gives its result
-   one block later. PIPES of them; one more, and a second one in the same lane (og_fx.c), plays Lite: run in the chain
+   one block later. PIPES of them; one more, and a second one in the same lane (a64_fx.c), plays Lite: run in the chain
    it stops the card. */
 #define PIPES        2
 #define PIPE_RT      79
@@ -287,7 +287,7 @@ void nam_scan(const char *dir)
             strcpy(found[n++], f->d_name);
     }
     closedir(d);
-#ifdef WAVEOD_OG
+#ifdef WAVEOD_A64
     if (n)
         pipes_start();
 #else
@@ -323,7 +323,7 @@ void nam_unload(int b)
         full_block = -1;
         full_last = 0;
     }
-#ifdef WAVEOD_OG
+#ifdef WAVEOD_A64
     for (int i = 0; i < PIPES; i++)         /* a core may still have the network, its pipe given up or not */
         if (running[b].big && pipes[i].net == running[b].big)
             while (!pipe_wait(&pipes[i], pipes[i].sent))
@@ -344,7 +344,7 @@ int nam_load(int b, const uint8_t *entry)
     nam_unload(b);
     if (i < 0 || !(running[b].net = nam_open(models[i].path, 0.0, FRAMES, 48000.0)))
         return 0;
-#ifdef WAVEOD_OG                /* both sizes, so that the Full switch changes without loading */
+#ifdef WAVEOD_A64                /* both sizes, so that the Full switch changes without loading */
     running[b].big = nam_open(models[i].path, 1.0, FRAMES, 48000.0);
 #endif
     double loudness = nam_loudness(running[b].net);
@@ -413,7 +413,7 @@ static int full_process(int b, const float *in, float *mono)
 
 void nam_report(void)
 {
-#ifdef WAVEOD_OG
+#ifdef WAVEOD_A64
     static uint32_t piped;
     if (pipe_blocks != piped) {
         piped = pipe_blocks;
@@ -428,9 +428,9 @@ void nam_report(void)
     }
 }
 
-#ifdef WAVEOD_OG
+#ifdef WAVEOD_A64
 /* an amp: mono in (left), the same out on both. Each block has its own networks, so two lanes may run two at once
-   on two cores (og_fx.c) */
+   on two cores (a64_fx.c) */
 void nam_process(int b, float *io, const float *knobs, int enabled)
 {
     const int full = enabled && !lite_only[b] && knobs[2] >= 0.5f && running[b].big;

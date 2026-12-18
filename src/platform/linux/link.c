@@ -213,7 +213,7 @@ void link_poll(uint32_t now_ms)
             char line[32];
             send(line, snprintf(line, sizeof line, "!xruns %u\n", (unsigned)audio_xruns()));
             send(line, snprintf(line, sizeof line, "!cpu %u\n", (unsigned)audio_cpu()));
-#ifdef WAVEOD_OG                /* the two rows run on two cores: the panel counts its DSP by row */
+#ifdef WAVEOD_A64                /* the two rows run on two cores: the panel counts its DSP by row */
             send(line, snprintf(line, sizeof line, "!lanes 2\n"));
 #endif
             send(line, snprintf(line, sizeof line, "!sys %u %u\n", sys_cpu(), sys_mem()));

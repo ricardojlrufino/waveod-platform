@@ -25,6 +25,7 @@
 #include <sys/statvfs.h>
 #include <sys/sysinfo.h>
 #include <sys/utsname.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 #include "linux.h"
@@ -377,7 +378,7 @@ static void report(void)
     struct utsname u;
     struct sysinfo si;
     add("ver", "%s", WAVEOD_VERSION);
-#ifdef WAVEOD_OG
+#ifdef WAVEOD_A64
     add("motor", "vfx-arm64");
 #else
     add("motor", "vfx-gp150");
@@ -444,6 +445,89 @@ static void save(void)
     }
 }
 
+/* "#wifi join HEXSSID HEXPASS": the panel (ESP32) scanned and asked for the network; the box joins it with wpa_cli.
+   HEXPASS "-" = an open network. Hex, so that no letter can break the line; the commands run without a shell.
+   Answer: "!wifi|ok=1" or "!wifi|ok=0|err=why". */
+static int unhex(const char *h, char *to, size_t size)
+{
+    size_t n, len = strlen(h);
+    if (len % 2 || len / 2 >= size)
+        return -1;
+    for (n = 0; n < len / 2; n++) {
+        unsigned v;
+        if (sscanf(h + 2 * n, "%2x", &v) != 1)
+            return -1;
+        to[n] = (char)v;
+    }
+    to[n] = 0;
+    return (int)n;
+}
+
+/* runs argv (no shell); the first line it prints goes to out; 0 = it exited with 0 */
+static int run(char *const argv[], char *out, size_t out_size)
+{
+    int p[2];
+    char buf[128] = "";
+    int status = 0;
+    ssize_t got;
+    if (pipe(p))
+        return -1;
+    pid_t pid = fork();
+    if (pid < 0) {
+        close(p[0]);
+        close(p[1]);
+        return -1;
+    }
+    if (!pid) {
+        dup2(p[1], 1);
+        close(p[0]);
+        close(p[1]);
+        execvp(argv[0], argv);
+        _exit(127);
+    }
+    close(p[1]);
+    got = read(p[0], buf, sizeof buf - 1);
+    close(p[0]);
+    waitpid(pid, &status, 0);
+    buf[got > 0 ? got : 0] = 0;
+    buf[strcspn(buf, "\r\n")] = 0;
+    if (out)
+        snprintf(out, out_size, "%s", buf);
+    return WIFEXITED(status) && !WEXITSTATUS(status) ? 0 : -1;
+}
+
+static int wpa(const char *iface, const char *a, const char *b, const char *c, const char *d, char *out, size_t out_size)
+{
+    char *argv[9] = { "wpa_cli", "-i", (char *)iface, (char *)a, (char *)b, (char *)c, (char *)d, 0, 0 };
+    return run(argv, out, out_size);
+}
+
+static int wifi_line(const char *line, char *reply, int size)
+{
+    char sub[8] = "", hs[80] = "", hp[160] = "", ssid[40], pass[72] = "", name[16], shown[64], id[16] = "", psk[80];
+    int dbm, bad;
+    sscanf(line + 5, " %7s %79s %159s", sub, hs, hp);
+    if (strcmp(sub, "join"))
+        return 0;
+    if (unhex(hs, ssid, sizeof ssid) < 1 || (strcmp(hp, "-") && unhex(hp, pass, sizeof pass) < 0))
+        return snprintf(reply, (size_t)size, "!wifi|ok=0|err=pedido invalido\n");
+    if (access("/proc/net/wireless", F_OK))
+        return snprintf(reply, (size_t)size, "!wifi|ok=0|err=a box nao tem Wi-Fi\n");
+    if (strchr(pass, '"') || strchr(pass, '\\'))
+        return snprintf(reply, (size_t)size, "!wifi|ok=0|err=senha com aspas nao serve\n");
+    wifi(name, sizeof name, shown, sizeof shown, &dbm);
+    snprintf(psk, sizeof psk, "\"%s\"", pass);
+    if (wpa(name, "add_network", 0, 0, 0, id, sizeof id) || id[0] < '0' || id[0] > '9')
+        return snprintf(reply, (size_t)size, "!wifi|ok=0|err=wpa_supplicant parado\n");
+    bad = wpa(name, "set_network", id, "ssid", hs, 0, 0);        /* no quotes: wpa_cli reads it as hex */
+    bad |= pass[0] ? wpa(name, "set_network", id, "psk", psk, 0, 0) : wpa(name, "set_network", id, "key_mgmt", "NONE", 0, 0);
+    bad |= wpa(name, "enable_network", id, 0, 0, 0, 0);
+    bad |= wpa(name, "select_network", id, 0, 0, 0, 0);
+    if (!bad)
+        (void)wpa(name, "save_config", 0, 0, 0, 0, 0);
+    return snprintf(reply, (size_t)size, bad ? "!wifi|ok=0|err=a box recusou a rede\n" : "!wifi|ok=1\n");
+}
+
 /* "#vnc on|off|get": the browser shown to the panel over VNC (tools/tvbox/vnc). Answer: "!vnc|run=0|1|port=5900|ips=A,B" -
    run is 1 when the VNC port answers; ips are the addresses of the box the panel can try */
 static int vnc_line(const char *line, char *reply, int size)
@@ -479,6 +563,8 @@ static int vnc_line(const char *line, char *reply, int size)
 int settings_line(const char *line, char *reply, int size)
 {
     char cmd[16] = "", key[16] = "", value[32] = "";
+    if (!strncmp(line, "#wifi", 5))
+        return wifi_line(line, reply, size);
     if (!strncmp(line, "#vnc", 4))
         return vnc_line(line, reply, size);
     if (strncmp(line, "#cfg", 4))

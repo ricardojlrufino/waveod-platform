@@ -138,7 +138,8 @@ struct a64_module *a64_load(const uint8_t *rec, uint32_t len)
         uint64_t *slot = (uint64_t *)(m->base + u32(rec + rel + 4u * i));
         *slot += (uint64_t)(uintptr_t)m->base;
     }
-    __builtin___clear_cache((char *)m->base, (char *)m->base + memsz);
+    /* only the image holds code: the arena after it is zeros (flag 2: up to 2 GB), and walking its cache lines took 276 ms */
+    __builtin___clear_cache((char *)m->base, (char *)m->base + isize);
     m->init = (void (*)(const float *, const uint32_t *))(m->base + u32(rec + H_INIT));
     m->process = (void (*)(float *, uint16_t, const float *, float *, const uint8_t *, const uint32_t *, void *))
         (m->base + u32(rec + H_PROCESS));

@@ -22,7 +22,7 @@ e o `waveod-arm64` a carrega.
 3. **Instalar.** No painel (firmware `cabo`), em qualquer bloco, o primeiro item da lista é **+ Efeito VFX**: a vitrine mostra os
    efeitos que têm versão `vfx-arm64` quando a box é o `waveod-arm64`, e os da GP-150 quando é uma pedaleira. INSTALAR baixa o
    arquivo, envia (em partes de até 7980 bytes, como para a GP-150) e reinicia o `waveod`, que lê os slots de novo.
-4. O efeito entra na lista do seu bloco depois dos modelos do OpenGP150 (em AMP, depois das capturas NAM), com o tipo "VFX".
+4. O efeito entra na lista do seu bloco depois dos modelos de fábrica (em AMP, depois das capturas NAM), com o tipo "VFX".
 
 ## Sem o painel
 
@@ -42,7 +42,7 @@ Instale só o que você confia. A imagem é um objeto compartilhado sem importa�
 `tonefx-vfx-effects-sdk/src/targets/vfx-arm64/pack.py`.
 
 No `waveod-arm64` (`-DVFX_NATIVE`) o `board/gp150/vfx.c` troca só duas coisas: o alvo do container (`vfx-arm64`) e a conferência do
-registro (`vfx_native_check`, em `og_fx.c`, que usa `a64_check`). Os slots, as partes e os comandos são os de sempre.
+registro (`vfx_native_check`, em `a64_fx.c`, que usa `a64_check`). Os slots, as partes e os comandos são os de sempre.
 
 ## Medido em 2026-12-18, na box
 

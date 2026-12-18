@@ -57,7 +57,7 @@ static volatile uint32_t blocks, xruns, worst_us, recent_us;
 static float level[MAX_CH + 1];      /* peaks since the last report: each input of the card, then what is sent */
 static uint32_t turn;               /* odd while the effects run */
 /* the last late block (over LATE_US), for the main thread to print */
-#ifdef WAVEOD_OG             /* a NAM Full alone takes over 900 us: only blocks over their time are told */
+#ifdef WAVEOD_A64             /* a NAM Full alone takes over 900 us: only blocks over their time are told */
 #define LATE_US 1333
 #else
 #define LATE_US 1000

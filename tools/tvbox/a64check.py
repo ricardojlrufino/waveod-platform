@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Checks translated modules (a64xlate.py) against the GP-150 module in the emulator, bit by bit.
-    python3 a64check.py FIRMWARE.bin [NAME ...]        (all the modules when no name)
+    python3 a64check.py [-j 5] FIRMWARE.bin [NAME ...]  (all the modules when no name; -j N: N groups in parallel)
 needs: unicorn, capstone (a venv), docker with the waveod-arm64 image (the assembler and qemu-aarch64-static)."""
 import math, os, random, shutil, struct, subprocess, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -12,6 +12,8 @@ from core.emu import ModuleEmu, BLOCK
 
 IMG = 'waveod-arm64'
 BLOCKS, FRAMES = 24, 64
+# not translated: the box uses its own NAM / IR engines instead of these (and None is empty)
+SKIP = ('None', 'CAB IR', 'NS ClONE')
 
 
 def sh_docker(d, cmd):
@@ -95,18 +97,58 @@ def check(P, mi, pos, e, work):
     return 'OK' if not rounds else '; '.join(rounds)
 
 
+def run_parallel(fw, want, jobs):
+    """Splits the modules in `jobs` groups (round robin) and runs each group in its own process."""
+    procs = [subprocess.Popen([sys.executable, '-u', os.path.abspath(__file__), '--shard', '%d/%d' % (k, jobs), fw] + want,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) for k in range(jobs)]
+    import threading
+    lines, lock = [], threading.Lock()
+
+    def pump(p, k):
+        for ln in p.stdout:
+            if ln.startswith('ok ') and ', not ok ' in ln:
+                continue
+            with lock:
+                lines.append(ln)
+                print('[g%d] %s' % (k, ln), end='', flush=True)
+    ts = [threading.Thread(target=pump, args=(p, k)) for k, p in enumerate(procs)]
+    for t in ts: t.start()
+    for t in ts: t.join()
+    for p in procs: p.wait()
+    n = len(lines)
+    bad = sum(1 for ln in lines if not ln.rstrip().endswith(' OK') and ln[:2].isdigit())
+    ok = sum(1 for ln in lines if ln[:2].isdigit() and ln.rstrip().endswith(' OK'))
+    print('ok %d, not ok %d' % (ok, bad))
+    sys.exit(1 if bad or any(p.returncode for p in procs) else 0)
+
+
 def main():
-    P = GP150.open(sys.argv[1])
-    want = sys.argv[2:]
+    args = sys.argv[1:]
+    shard = None
+    jobs = 1
+    while args and args[0] in ('--shard', '-j'):
+        if args[0] == '--shard':
+            k, n = args[1].split('/'); shard = (int(k), int(n))
+        else:
+            jobs = int(args[1])
+        args = args[2:]
+    if jobs > 1 and not shard:
+        return run_parallel(args[0], args[1:], jobs)
+    P = GP150.open(args[0])
+    want = args[1:]
     work = tempfile.mkdtemp(prefix='a64chk')
     import shutil
     shutil.copy(os.path.join(HERE, 'a64run.c'), work)
     build_runner(work)
     ok = bad = 0
+    idx = -1
     for mi, pos, e in P.library.entries():
         if want and e.name not in want:
             continue
-        if e.name == 'None':
+        if e.name in SKIP:
+            continue
+        idx += 1
+        if shard and idx % shard[1] != shard[0]:
             continue
         try:
             res = check(P, mi, pos, e, work)

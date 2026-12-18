@@ -36,6 +36,7 @@ extern "C" uint32_t time_ms(void) { return now; }
 // A box que responde aos ajustes: os mesmos campos que o waveod manda (src/platform/linux/settings.c).
 static float cfgIn = 1.0f, cfgOut = 0.5f;
 static int cfgAv = 80, cfgMic = 95, cfgPcm = -1;
+void wifiSend(const char *command) { printf("wifi da box: %s\n", command); }
 void settingsRestartPanel() { printf("ajuste: reinicia o painel\n"); }
 void settingsSend(const char *command) {
   char key[16], line[1536];

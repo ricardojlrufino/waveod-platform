@@ -60,7 +60,7 @@ void sim_restart(void)
 }
 const uint8_t *fx_entry(int menu, int index, int *count, int *installed)
 {
-#ifdef WAVEOD_OG                        /* como o waveod-arm64: três por menu, todos pela lista, com este nome de tipo */
+#ifdef WAVEOD_A64                        /* como o waveod-arm64: três por menu, todos pela lista, com este nome de tipo */
     static uint8_t own[0x100];
     int some = cat_menus[menu].count < 3 ? cat_menus[menu].count : 3;
     *count = some;
@@ -74,7 +74,7 @@ const uint8_t *fx_entry(int menu, int index, int *count, int *installed)
     put32le(own + 0x3c, 0x90);
     own[0x44] = o->cost;
     strncpy((char *)own + 0x60, o->name, 31);
-    strcpy((char *)own + 0x90, "OpenGP150");
+    strcpy((char *)own + 0x90, "VFX");
     return own;
 #endif
     static uint8_t factory[0x100];      /* um de fábrica, sem parâmetros: quem pergunta só quer saber que é de fábrica */

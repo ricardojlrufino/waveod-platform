@@ -15,7 +15,7 @@ if [ "$1" = panel ]; then                       # the real panel, until Ctrl-C o
     IN=7 OUT=5,6 GANHO=0.3 PERIODOS=3 MOTOR=vfx-gp150 CARD=GP150 AV=also OUTFILL=192 AVVOL=80% INGAIN=1 MICVOL= PCMVOL=
     [ -f waveod.conf ] && . ./waveod.conf
     engine="./waveod-box --data data --store data/store --nam nam --ir irs"
-    # OpenGP150 effects: no module files, and presets of their own
+    # vfx-arm64 effects: no module files, and presets of their own
     [ "$MOTOR" = vfx-arm64 ] && engine="./waveod-arm64 --store data/vfx-arm64-store --nam nam --ir irs"
     # the Momix-Cab comes up with its capture volume at zero; the AV output needs its route
     [ "$CARD" != MomixCab ] || /usr/local/sbin/stv3000-momix.sh "$MICVOL" "$PCMVOL"

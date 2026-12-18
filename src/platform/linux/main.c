@@ -147,7 +147,7 @@ int main(int argc, char **argv)
         case 'm': importing = 1; break;
         default: usage();
         }
-#ifdef WAVEOD_OG
+#ifdef WAVEOD_A64
     if (!store)
 #else
     if (!data || !store)
@@ -160,7 +160,7 @@ int main(int argc, char **argv)
     /* khugepaged collapsing the effects' memory stalls the audio for milliseconds, mlockall or not */
     if (prctl(PR_SET_THP_DISABLE, 1, 0, 0, 0))
         perror("THP");
-#ifdef WAVEOD_OG                        /* the OpenGP150 effects (og_fx.c): no factory library; the IRs go through ir_conv.c */
+#ifdef WAVEOD_A64                        /* the vfx-arm64 effects (a64_fx.c): no factory library; the IRs go through ir_conv.c */
     (void)data;
     flash_open(store);
     if (nam)
@@ -180,7 +180,7 @@ int main(int argc, char **argv)
         return import(argv + optind, argc - optind);
     settings_init("waveod.conf", nam);
     audio_open(&audio);
-    if (mlockall(MCL_CURRENT | MCL_FUTURE))
+    if (mlockall(MCL_CURRENT | MCL_FUTURE | MCL_ONFAULT))
         perror("mlockall");
     audio_begin();
     gp_app_init();

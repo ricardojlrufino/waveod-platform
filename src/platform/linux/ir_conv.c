@@ -106,7 +106,7 @@ void irc_unload(int b)
 {
     struct run *r = running[b];
     running[b] = 0;
-    free(r);                            /* the audio left the block alone (og_fx.c unload: audio_sync) */
+    free(r);                            /* the audio left the block alone (a64_fx.c unload: audio_sync) */
 }
 
 int irc_load(int b, const uint8_t *entry)

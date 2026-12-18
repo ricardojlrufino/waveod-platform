@@ -21,7 +21,7 @@ Só um roda por vez. Cada um tem os seus presets, e trocar não apaga nada.
 | | `waveod vfx-gp150` | `waveod vfx-arm64` (ativo agora) |
 |---|---|---|
 | Programa | `waveod-box` (32 bits) | `waveod-arm64` (64 bits) |
-| Efeitos | os da GP-150, tirados do firmware da Valeton | 55 do OpenGP150 (recriações, não soam idênticos) |
+| Efeitos | os da GP-150, tirados do firmware da Valeton | os mesmos módulos da GP-150, traduzidos para AArch64 (`.va64`) |
 | Amps NAM (`.nam`) | A2 Lite e A2 Full | A2 Lite e A2 Full |
 | IRs de usuário no CAB | sim | sim (`irs/NN-nome.wav`, 48 kHz, até 2048 amostras; convolução própria, uns 8% de DSP cada) |
 | Presets | `data/store` | `data/vfx-arm64-store` |

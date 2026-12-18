@@ -1,8 +1,9 @@
 /*
- * The effects of a native build of the box: OpenGP150's (tools/tvbox/opengp150, GPL-3.0-only) behind the interface of
- * ui/gp150/gp_model.h, in place of board/gp150/fx.c and the factory's modules. Its 11 categories are the app's menus
- * in order. Each block is an instance of its own; the panel is told of the effects by records in the factory
- * library's format, made here. The NAM captures (nam_block.c) are amps after OpenGP150's.
+ * The effects of the native build of the box (waveod-arm64) behind the interface of ui/gp150/gp_model.h, in place of
+ * board/gp150/fx.c and the factory's modules: the records of the target vfx-arm64 (a64load.h; the GP-150's own modules
+ * translated to 64 bits by tools/tvbox/a64pack.py, or any other), the NAM captures (nam_block.c) among the amps and the
+ * IRs (ir_conv.c) among the cabs. Each block is an instance of its own; the panel is told of the effects by records in
+ * the factory library's format, made here from those of the target.
  *
  * GP_KNOBS is 15 and the screen's list 12: an effect with more parameters keeps the rest at their defaults.
  */
@@ -25,11 +26,8 @@
 #include "engine/chain.h"
 #include "a64load.h"
 #include "linux.h"
-#include "og.h"
-#include "cost.h"
 #include "ui/gp150/gp_app.h"
 
-#define EFFECTS     ((int)(sizeof og_cost))
 #define META        0x34u
 #define BLOCK_US    (1000000u * FX_FRAMES / 48000u)
 
@@ -44,11 +42,10 @@ struct record {
     char param_name[GP_KNOBS][24];
 };
 
-static struct record records[64];
-static int first_of[GP_MENUS], nof[GP_MENUS], nnam, nir;
+static int nnam, nir;
 
-/* The effects the user installed (platform/linux/a64load.h, the SDK's target vfx-arm64): after the models of OpenGP150 in
-   their menu, and the captures in AMP. What the panel and the presets read of one is the same library entry. */
+/* The effects installed (platform/linux/a64load.h, the SDK's target vfx-arm64): in their menu, the captures after them in
+   AMP. What the panel and the presets read of one is the same library entry. */
 #define NATIVES 192
 static struct native {
     struct record rec;                  /* first: a pointer to it is the entry the lists give */
@@ -60,7 +57,6 @@ static int nnative;
 static uint8_t native_at[GP_MENUS][NATIVES], native_n[GP_MENUS];
 static struct a64_module *nmod[GP_BLOCKS];
 static uint8_t native_run[GP_BLOCKS];   /* which of `natives` the block runs */
-static og_instance *inst[GP_BLOCKS];
 static int8_t menu_of[GP_BLOCKS];
 static uint8_t model[GP_BLOCKS], enabled[GP_BLOCKS];
 static uint8_t captured[GP_BLOCKS];             /* the block runs a NAM capture */
@@ -74,54 +70,9 @@ static struct path {
 static volatile uint8_t path_cur, no_cab;
 static volatile uint32_t peak;
 
-static void make_records(void)
-{
-    static const char *const menus[GP_MENUS] = { "PRE", "WAH", "DRIVE", "", "AMP", "GATE", "CAB", "EQ", "MOD",
-                                                 "DELAY", "REVERB", "VOL" };
-    static const uint8_t units[] = { 0, 30, 39, 25, 34 };      /* vfx.c's display codes of og_param.unit */
-    if (og_count() != EFFECTS || EFFECTS > 64) {
-        fprintf(stderr, "og: %d effects, %d costs (cost.h is of another library)\n", og_count(), EFFECTS);
-        exit(1);
-    }
-    for (int i = 0; i < EFFECTS; i++) {
-        struct record *r = &records[i];
-        struct og_info info;
-        int menu = 0;
-        og_info(i, &info);
-        while (menu < GP_MENUS - 1 && strcmp(menus[menu], info.menu))
-            menu++;
-        if (!nof[menu]++)
-            first_of[menu] = i;
-        const int n = info.nparams < GP_KNOBS ? info.nparams : GP_KNOBS;
-        r->meta.id = info.id;
-        r->meta.name = offsetof(struct record, name);
-        r->meta.type = r->meta.link = offsetof(struct record, type);
-        r->meta.cost = og_cost[i];
-        r->meta.nparams = (uint16_t)n;
-        r->meta.params = offsetof(struct record, param);
-        snprintf(r->name, sizeof r->name, "%s", info.name);
-        snprintf(r->type, sizeof r->type, "%s", "OpenGP150");
-        for (int k = 0; k < n; k++) {
-            struct og_param p;
-            og_param(i, k, &p);
-            memcpy(r->param_name[k], p.name, sizeof p.name);
-            r->param[k].name = (uint32_t)(offsetof(struct record, param_name) + 24u * (unsigned)k);
-            r->param[k].min = p.min;
-            r->param[k].max = p.max;
-            r->param[k].step = p.step > 0.0f ? p.step : 1.0f;
-            r->param[k].def = p.def;
-            r->param[k].knob = (uint8_t)k;
-            r->param[k].unit = units[p.unit];
-        }
-    }
-}
-
-/* model i of a menu: OpenGP150's and, among the amps, the captures after them */
+/* model i of a menu: the installed effects and, among the amps, the captures after them, among the cabs, the IRs */
 static const uint8_t *entry_at(int menu, int i)
 {
-    if (i < nof[menu])
-        return (const uint8_t *)&records[first_of[menu] + i];
-    i -= nof[menu];
     if (menu == NAM_MENU) {
         if (i < nnam)
             return nam_entry(i);
@@ -135,7 +86,7 @@ static const uint8_t *entry_at(int menu, int i)
     return i < native_n[menu] ? (const uint8_t *)&natives[native_at[menu][i]].rec : 0;
 }
 
-static int models_of(int menu) { return nof[menu] + (menu == NAM_MENU ? nnam : 0) + (menu == CAB_MENU ? nir : 0) + native_n[menu]; }
+static int models_of(int menu) { return (menu == NAM_MENU ? nnam : 0) + (menu == CAB_MENU ? nir : 0) + native_n[menu]; }
 
 static struct meta meta_of(const uint8_t *e);
 
@@ -318,15 +269,12 @@ static const char *text_at(const uint8_t *e, uint32_t at) { return (const char *
 /* out of the audio's way and freed */
 static void unload(int b)
 {
-    og_instance *old = inst[b];
     struct a64_module *native = nmod[b];
     const int nam = captured[b], conv = convolving[b];
-    inst[b] = 0;
     captured[b] = 0;
     convolving[b] = 0;
     nmod[b] = 0;
     audio_sync();
-    og_free(old);
     if (native)
         a64_free(native);
     if (nam)
@@ -367,15 +315,6 @@ static void load(int b)
             __atomic_store_n(&convolving[b], 1, __ATOMIC_RELEASE);
         return;
     }
-    og_instance *h = og_new(first_of[menu_of[b]] + model[b]);
-    if (!h)
-        return;
-    for (int k = 0; k < meta_of(e).nparams; k++)
-        og_set(h, k, knobs[b][k]);
-    og_tempo(h, bpm);
-    float silence[2 * FX_FRAMES] = { 0 };
-    og_process(h, silence, FX_FRAMES, 1);
-    __atomic_store_n(&inst[b], h, __ATOMIC_RELEASE);
 }
 
 static void defaults(int b)
@@ -390,8 +329,7 @@ static void lane_start(void);
 void fx_setup(int installed)
 {
     (void)installed;
-    vfx_init(1);                /* the installed effects (platform/linux/a64load.h) are listed after OpenGP150's */
-    make_records();
+    vfx_init(1);                /* the installed effects (platform/linux/a64load.h) */
     lane_start();
     while (nam_entry(nnam))         /* scanned before this (main.c) */
         nnam++;
@@ -439,8 +377,6 @@ uint32_t gp_fx_model_id(int b, int i)
 }
 uint32_t gp_fx_cab_id(int i)
 {
-    if (i >= 0 && i < nof[GP_MENU_CAB])
-        return records[first_of[GP_MENU_CAB] + i].meta.id;
     const uint8_t *e = i >= 0 && i < models_of(GP_MENU_CAB) ? entry_at(GP_MENU_CAB, i) : 0;     /* a user IR, an installed cab */
     return e ? meta_of(e).id : 0;
 }
@@ -482,8 +418,6 @@ int gp_fx_set_knob(int b, int k, float value)
     if (knobs[b][k] == value)
         return 0;
     knobs[b][k] = value;
-    if (inst[b])
-        og_set(inst[b], k, value);
     return 1;
 }
 
@@ -528,9 +462,6 @@ void gp_fx_outputs(int mono_r, int off)
 void gp_fx_tempo(int beats)
 {
     bpm = beats;
-    for (int b = 0; b < GP_BLOCKS; b++)
-        if (inst[b])
-            og_tempo(inst[b], bpm);
 }
 
 /* the panel's lists. All as installed ones: the panel has the factory's catalogue built in and asks the box for those
@@ -544,11 +475,8 @@ const uint8_t *fx_entry(int menu, int index, int *count, int *installed)
 
 static void run(uint32_t b, float *io)
 {
-    og_instance *h = __atomic_load_n(&inst[b], __ATOMIC_ACQUIRE);
     struct a64_module *m = __atomic_load_n(&nmod[b], __ATOMIC_ACQUIRE);
-    if (h) {
-        og_process(h, io, FX_FRAMES, enabled[b]);
-    } else if (m) {
+    if (m) {
         const struct native *n = &natives[native_run[b]];
         float hk[A64_KNOBS] = { 0 };
         for (int k = 0; k < n->rec.meta.nparams; k++)

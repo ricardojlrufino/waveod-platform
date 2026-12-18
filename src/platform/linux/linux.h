@@ -67,7 +67,7 @@ const char *ir_name(int i);
 int ir_slot(int i);                             /* NN */
 uint32_t ir_word(int i);                        /* what CAB IR's Init takes: the response starts 4 bytes after */
 
-/* ir_conv.c (waveod-arm64, WAVEOD_OG): the IRs ir.c read, convolved here, as models of the CAB menu after the others */
+/* ir_conv.c (waveod-arm64, WAVEOD_A64): the IRs ir.c read, convolved here, as models of the CAB menu after the others */
 const int32_t *ir_samples(int i);               /* ir.c: the response of IR i */
 void irc_setup(void);                           /* after ir_scan: the entries */
 const uint8_t *irc_entry(int i);                /* 0 past the last */

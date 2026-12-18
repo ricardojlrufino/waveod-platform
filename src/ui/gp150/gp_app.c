@@ -106,7 +106,7 @@ int gp_app_ordinal(int block)
    routing on two cores: what counts is what both share plus the heavier lane. */
 static int cost_with(int block, int cost)
 {
-#ifdef WAVEOD_OG
+#ifdef WAVEOD_A64
     int a = 0, b = 0, both = 0;
     for (int i = 0; i < GP_PLACES; i++) {
         const int k = block_at(gp_state.chain, i);
