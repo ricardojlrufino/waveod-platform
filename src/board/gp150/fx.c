@@ -17,13 +17,17 @@
 #include "board/gp150/vfx.h"
 #include "board/gp150/windows.h"
 #include "platform/safety.h"
+#include "board/gp150/nam.h"
 #include "engine/module_call.h"
+#include "ui/gp150/gp_slots.h"
 #include "ui/gp150/gp_app.h"
 #include "ui/i18n.h"
 
 #define LIBRARY     0x60800000u
 #define CABS        0x609c0000u         /* records of 0x48 bytes from 0x58, responses of 0x2000 from 0x1000 */
 #define CAB_MAX     40
+#define NAM_ID      0x03f00000u         /* + the slot: a capture, as a model of the NS menu */
+#define USER_IR_ID  0x100u              /* + the slot: a response of the user's, after the factory cabinets */
 #define MENU_NS     3
 #define MENU_CAB    6
 #define MODEL_MAX   250
@@ -59,6 +63,9 @@ static int8_t menu_of[GP_BLOCKS];               /* -1 = an empty block */
 static uint8_t model[GP_BLOCKS];
 static uint32_t place[GP_BLOCKS][KINDS];        /* where the block runs; a size of 0 takes no memory */
 static char cab_name[CAB_MAX][17];
+static uint8_t ncab;                            /* the factory's; the user's responses follow */
+static uint8_t ir_slot[GP_IR_SLOTS], nam_slot[GP_NAM_SLOTS];    /* the slots in use, in order */
+static char slot_name[GP_SLOTS][16] __attribute__((section(".sdram_bss")));      /* read once: the check is a CRC */
 static uint32_t cab_word[GP_BLOCKS];            /* CAB IR's Init: the response is in the words after this address */
 
 static float knobs[GP_BLOCKS][15];              /* each module reads its own */
@@ -138,6 +145,27 @@ static const struct {
 _Static_assert(__builtin_offsetof(__typeof__(loop_entry), text) == 0x64, "loop entry layout");
 static uint8_t is_loop[GP_BLOCKS];              /* the block holds the USB Loop */
 
+/* A NAM capture, a model of the NS menu (nam.h): the entry stands for all of them, names come from the slots */
+#define NAM_PARAM(n, k) { offsetof_text(n), 0.0f, 100.0f, 1.0f, 50.0f, k, 0, 0, 0 }
+struct param_record { uint32_t name; float min, max, step, value; uint8_t knob, f1, f2, f3; };
+static const struct {
+    uint32_t head[13];
+    uint32_t id, name, type, link;
+    uint16_t cost, nparams;
+    uint32_t params;
+    struct param_record p[5];
+    char text[12], type_text[4], pname[5][8];
+} nam_entry = {
+#define offsetof_text(n) (0x4c + 5 * 24 + 12 + 4 + 8 * (n))
+    .head = { [1] = 0x144, [4] = 0x34, [5] = NAM_ID, [9] = MAGIC },
+    .id = NAM_ID, .name = 0x4c + 5 * 24, .type = 0x4c + 5 * 24 + 12, .link = (uint32_t)-1,
+    .cost = 40, .nparams = 5, .params = 0x4c,
+    .p = { NAM_PARAM(0, 0), NAM_PARAM(1, 1), NAM_PARAM(2, 2), NAM_PARAM(3, 3), NAM_PARAM(4, 4) },
+    .text = "NAM", .type_text = "NAM", .pname = { "Gain", "Volume", "Bass", "Middle", "Treble" },
+};
+_Static_assert(__builtin_offsetof(__typeof__(nam_entry), pname) == offsetof_text(0), "nam entry layout");
+static uint8_t is_nam[GP_BLOCKS];               /* the block runs a capture */
+
 static uint32_t id_of(const uint8_t *entry) { return *(const uint32_t *)(entry + 0x34); }
 
 static int from_factory(const uint8_t *entry) { return (uint32_t)(uintptr_t)entry - LIBRARY < 0x200000u; }
@@ -196,7 +224,34 @@ static void find_cabs(void)
         for (int i = 0; i < 16; i++)
             cab_name[n][i] = name[i];
     }
-    nmodels[MENU_CAB] = (uint8_t)n;
+    nmodels[MENU_CAB] = ncab = (uint8_t)n;
+}
+
+/* the user's slots into the lists: responses after the factory cabinets, captures as the NS menu's models */
+static int used_slot(int i)
+{
+    const struct gp_slot *h = gp_slot(i);
+    for (int k = 0; h && k < 16; k++)
+        slot_name[i][k] = h->name[k];
+    return h != 0;
+}
+
+static void find_slots(void)
+{
+    int n = 0;
+    if (nmodels[MENU_CAB]) {                    /* there is an engine to play them */
+        for (int i = 0; i < GP_IR_SLOTS; i++)
+            if (used_slot(i))
+                ir_slot[n++] = (uint8_t)i;
+        nmodels[MENU_CAB] = (uint8_t)(ncab + n);
+    }
+    n = 0;
+    for (int i = 0; i < GP_NAM_SLOTS; i++)
+        if (used_slot(GP_IR_SLOTS + i)) {
+            nam_slot[n] = (uint8_t)i;
+            models[MENU_NS][n++] = (const uint8_t *)&nam_entry;
+        }
+    nmodels[MENU_NS] = (uint8_t)n;
 }
 
 static const uint8_t *entry_in(int menu, int i) { return models[menu][menu == MENU_CAB ? 0 : i]; }
@@ -282,6 +337,7 @@ static int load(int b)
 {
     process_at[b] = 0;                          /* the audio interrupt leaves the windows alone */
     is_loop[b] = 0;
+    is_nam[b] = 0;
     __asm volatile("dsb");
     int menu = menu_of[b];
     if (menu < 0 || !nmodels[menu])
@@ -290,6 +346,17 @@ static int load(int b)
     const uint8_t *entry = entry_of(b, model[b]);
     if (entry == (const uint8_t *)&loop_entry) {        /* nothing to load: the audio code is the module */
         is_loop[b] = 1;
+        return 0;
+    }
+    if (entry == (const uint8_t *)&nam_entry) {
+        for (int other = 0; other < GP_BLOCKS; other++)
+            if (is_nam[other])
+                return 0;                       /* one at a time: this one passes the signal through */
+        if (!gp_nam_load(place[b][IRAM], w->iram_size, place[b][CODE], w->code_cap,
+                         gp_slot_data(GP_IR_SLOTS + nam_slot[model[b]]), knobs[b])) {
+            __asm volatile("dsb\n isb");
+            is_nam[b] = 1;
+        }
         return 0;
     }
     const uint32_t *e = (const uint32_t *)entry;
@@ -319,7 +386,8 @@ static int load(int b)
     beat_ms[b][0] = tempo_ms;
     uint32_t *second = beat_ms[b];
     if (menu == MENU_CAB) {
-        cab_word[b] = CABS + 0x1000u + 0x2000u * ((uint32_t)model[b] + 1u) - 4u;
+        cab_word[b] = model[b] < ncab ? CABS + 0x1000u + 0x2000u * ((uint32_t)model[b] + 1u) - 4u
+                                      : 0x60000000u + gp_slot_at(ir_slot[model[b] - ncab]) - 4u;
         second = &cab_word[b];
     }
     module_call_init(init - w->code + code, knobs[b], second);
@@ -337,6 +405,7 @@ int gp_fx_assign(int b, int menu)
         return 0;
     process_at[b] = 0;
     is_loop[b] = 0;
+    is_nam[b] = 0;
     __asm volatile("dsb");
     menu_of[b] = -1;
     nshown[b] = 0;
@@ -375,6 +444,7 @@ void fx_setup(int installed)
     for (int m = 0; m < GP_MENUS; m++)
         find_models(m);
     find_cabs();
+    find_slots();
     for (int b = 0; b < GP_BLOCKS; b++)
         menu_of[b] = -1;                        /* the presets say what each one is (gp_presets_init) */
     W32(FPDSCR) = FPSCR_APP;                    /* for the FP context of the audio interrupt */
@@ -397,7 +467,11 @@ int gp_fx_model(int b) { return model[b]; }
 
 static const char *name_in(int menu, int i)
 {
-    return menu == MENU_CAB ? cab_name[i] : entry_text(models[menu][i], 1);
+    if (menu == MENU_CAB)
+        return i < ncab ? cab_name[i] : slot_name[ir_slot[i - ncab]];
+    if (menu == MENU_NS)
+        return slot_name[GP_IR_SLOTS + nam_slot[i]];
+    return entry_text(models[menu][i], 1);
 }
 
 const char *gp_fx_model_name(int b, int i) { return name_in(menu_of[b], i); }
@@ -405,7 +479,7 @@ const char *gp_fx_model_name(int b, int i) { return name_in(menu_of[b], i); }
 const char *gp_fx_model_type(int b, int i)
 {
     if (menu_of[b] == MENU_CAB)                 /* 30 guitar cabinets, then the acoustic bodies */
-        return i < 30 ? T(MSG_SETTINGS_IN_GUITAR) : T(MSG_GP150_ACOUSTIC);
+        return i >= ncab ? "USER IR" : i < 30 ? T(MSG_SETTINGS_IN_GUITAR) : T(MSG_GP150_ACOUSTIC);
     const char *type = entry_text(models[menu_of[b]][i], 2);
     return type[0] == '/' ? "Volume" : type;             /* the only one of VOL */
 }
@@ -413,13 +487,17 @@ const char *gp_fx_model_type(int b, int i)
 /* the cabinets share CAB IR's id: theirs is the position in the bank */
 uint32_t gp_fx_model_id(int b, int i)
 {
-    return menu_of[b] == MENU_CAB ? (uint32_t)i : id_of(models[menu_of[b]][i]);
+    if (menu_of[b] == MENU_NS)
+        return NAM_ID + nam_slot[i];
+    if (menu_of[b] == MENU_CAB)
+        return i < ncab ? (uint32_t)i : USER_IR_ID + ir_slot[i - ncab];
+    return id_of(models[menu_of[b]][i]);
 }
 
 uint32_t gp_fx_cab_id(int i)
 {
     const uint8_t *r = (const uint8_t *)(uintptr_t)(CABS + 0x58u + 0x48u * (uint32_t)i);
-    return i >= 0 && i < nmodels[MENU_CAB] ? *(const uint32_t *)(r + 4) : 0;
+    return i >= 0 && i < ncab ? *(const uint32_t *)(r + 4) : 0;
 }
 
 void gp_fx_knobs(int b, float out[GP_KNOBS])
@@ -559,8 +637,43 @@ void gp_fx_tempo(int bpm)
         beat_ms[b][0] = tempo_ms;               /* one word each: the next audio block reads it */
 }
 
+/* a slot was written or erased: the lists again, and the blocks that hold one of them by its id */
+void gp_fx_slots_changed(void)
+{
+    int menu[GP_BLOCKS];
+    uint32_t id[GP_BLOCKS];
+    float keep[GP_BLOCKS][GP_KNOBS];
+    gp_fx_mute(1);
+    for (int b = 0; b < GP_BLOCKS; b++) {       /* all out first: the lists are about to move */
+        menu[b] = menu_of[b] == MENU_CAB || menu_of[b] == MENU_NS ? menu_of[b] : -1;
+        if (menu[b] < 0)
+            continue;
+        id[b] = gp_fx_models(b) ? gp_fx_model_id(b, model[b]) : ~0u;
+        gp_fx_knobs(b, keep[b]);
+        gp_fx_assign(b, -1);
+    }
+    nmodels[MENU_CAB] = ncab;
+    find_slots();
+    for (int b = 0; b < GP_BLOCKS; b++) {
+        if (menu[b] < 0 || gp_fx_assign(b, menu[b]))
+            continue;
+        for (int i = 0; i < gp_fx_models(b); i++)
+            if (gp_fx_model_id(b, i) == id[b]) {
+                gp_fx_load(b, i);
+                gp_fx_set_knobs(b, keep[b]);
+                break;
+            }
+    }
+    gp_fx_mute(0);
+}
+
 static void run(uint32_t b, float *io, float *aux)
 {
+    if (is_nam[b]) {
+        if (enabled[b])
+            gp_nam_process(place[b][IRAM], io, FX_FRAMES, knobs[b]);
+        return;
+    }
     if (is_loop[b]) {
         if (enabled[b])
             audio_loop_insert(io, FX_FRAMES, knobs[b][0]);

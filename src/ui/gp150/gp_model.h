@@ -48,6 +48,9 @@ int gp_fx_set_knob(int block, int knob, float value);
 void gp_fx_knobs(int block, float out[GP_KNOBS]);               /* all the module reads, the hidden ones too */
 void gp_fx_set_knobs(int block, const float in[GP_KNOBS]);
 
+/* a slot of the user's was written or erased (gp_slots.h) */
+void gp_fx_slots_changed(void);
+
 void gp_fx_enable(int block, int on);           /* the module does its own bypass */
 void gp_fx_order(const uint8_t *blocks, int n); /* the blocks in the chain, first to last */
 void gp_fx_mute(int on);                        /* the output faded out around a change */

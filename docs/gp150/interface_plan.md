@@ -66,6 +66,9 @@ This replaces the earlier exclusion of the EXP / FS jack; MIDI over BLE beyond w
 - **5. Global EQ:** GLOBAL > EQ (`ui/gp150/gp_eq.c`, waveod's `dsp/global_eq.c` at 48 kHz), after the chain and not on
   Bluetooth / AUX / USB playback. Emulator only; to check on the pedal: the sound and the DSP load with all eight bands.
 
+- **6. NAM captures and user IRs:** [user_slots.md](user_slots.md) (`tools/gp150/slots.py`; NAM in the NS block, IRs in
+  CAB). SnapTone captures are not read. Emulator only for the sound.
+
 **waveOD base: v0.5.0** (since `s21`, 2026-12-13; before v0.2.1; the owner saw `s21` work on the pedal). Branch
 `feature/device-gp150-v050` (merge `ec7dba1`); the old branch `feature/device-gp150` (v0.2.1, `37b6c7f`) stays in
 history only. What the port changed:

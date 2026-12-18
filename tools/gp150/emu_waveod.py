@@ -18,6 +18,8 @@ import math
 import os
 import glob
 import pickle
+import random
+import zlib
 import struct
 import sys
 
@@ -130,6 +132,7 @@ class Screen:
 
 STORE_AT, STORE_SIZE = 0xd00000, 0x80000                   # GP_STORE_AT of ui/gp150/gp_presets.h
 VFX_AT, VFX_SIZE = 0xd80000, 150 * 0x2000                   # the slots of board/gp150/vfx.h, right after it
+USER_AT, USER_SIZE = 0xeb0000, 40 * 0x3000                  # ui/gp150/gp_slots.h
 
 
 class Pedal:
@@ -154,6 +157,8 @@ class Pedal:
         uc.mem_write(0x60000000 + STORE_AT, store or b'\xff' * STORE_SIZE)
         uc.mem_map(0x60000000 + VFX_AT, VFX_SIZE)
         uc.mem_write(0x60000000 + VFX_AT, slots or b'\xff' * VFX_SIZE)
+        uc.mem_map(0x60000000 + USER_AT, USER_SIZE)
+        uc.mem_write(0x60000000 + USER_AT, b'\xff' * USER_SIZE)
         self.flash_ops = []                                # (command, flash offset, bytes)
         self.busy, self.wel, self.intr, self.rx = 0, False, 0, 0
         self.read_while_busy, self.flash_reads = [], 0
@@ -212,7 +217,8 @@ class Pedal:
         elif cmd in (0x20, 0x02):
             size = 0x1000 if cmd == 0x20 else n
             self.flash_ops.append((cmd, at, size))
-            if not self.wel or not (STORE_AT <= at and at + size <= VFX_AT + VFX_SIZE) \
+            if not self.wel or not (STORE_AT <= at and at + size <= VFX_AT + VFX_SIZE or
+                                     USER_AT <= at and at + size <= USER_AT + USER_SIZE) \
                     or (cmd == 0x20 and at % 0x1000) or (cmd == 0x02 and (at & 255) + size > 256):
                 raise SystemExit('flash command %#x at %#x, %d bytes, write enable %s' % (cmd, at, size, self.wel))
             if cmd == 0x20:
@@ -2246,6 +2252,64 @@ def midi_presets(image, sym, check):
               str({os.path.basename(f)[:3]: r for f, r in zip(files, reports) if r}))
 
 
+def user_slots(image, sym, check):
+    """a cabinet response and a NAM capture sent over MIDI (tools/gp150/slots.py) are kept and play"""
+    q = Pedal(image)
+    q.replace_clocks(sym)
+    q.run(1500, sym)
+    host = emu_usb.Host(q, sym)
+    host.enumerate()
+    host.set_interface(1, 2)
+    link = emu_usb.Link(host)
+    link.sync()
+
+    def ask(payload):
+        body = struct.pack('<HHHH', 0x5756, 0x20, 0x20, 2) + payload
+        a = link.transact('slot', flash.message(body), 0x20, timeout=10.0, tries=1)[2]
+        return a[4], a[8:]
+
+    def rms():
+        w = host.record(40)
+        x = struct.unpack('<%di' % (sum(len(a) for a in w) // 4), b''.join(w))
+        return (sum(v * v for v in x[2::8]) / max(1, len(x) // 8)) ** 0.5
+
+    def only(menu):
+        q.call_args(sym['gp_fx_assign'], (0, menu))
+        q.call_args(sym['gp_fx_enable'], (0, 1))
+        q.uc.mem_write(sym['order'], b'\0')
+        q.uc.mem_write(sym['norder'], b'\1')
+        q.uc.mem_write(sym['running'], struct.pack('<i', 1))
+
+    def of_slot(op, slot, data=b'', name=b''):
+        out = struct.pack('<BBH', slot, op, len(data))
+        return ask(out + name.ljust(16, b'\0') + data if op == 1 else out)
+
+    ir = struct.pack('<2048i', *([8388607 // 4] + [0] * 2047))         # one tap: the input at a quarter
+    ok = of_slot(1, 0, ir, b'Quarter')[0]
+    status, header = of_slot(2, 0)
+    check('slots: a response written over MIDI reads back with its name', ok == 0 and status == 0
+          and header[12:19] == b'Quarter', repr((ok, status, header[:20])))
+    rng = random.Random(1)
+    weights = struct.pack('<1871f', *(rng.uniform(-0.12, 0.12) for _ in range(1871)))
+    capture = struct.pack('<IHHffII', 0x324D414E, 1, 1871, -18.0, 48000.0, zlib.crc32(weights), 0).ljust(0x88, b'\0') + weights
+    check('  and a capture', of_slot(1, 20, capture, b'Random')[0] == 0)
+    q.run(100, sym)
+
+    only(0xffffffff)
+    host.record(150)
+    dry = rms()
+    only(3)
+    host.record(150)
+    nam = rms()
+    loaded = q.uc.mem_read(sym['is_nam'], 1)[0]
+    check('  the NS block runs the capture', loaded == 1 and 0 < nam < 2 ** 29 and abs(nam - dry) > 0.02 * dry,
+          repr((loaded, round(dry), round(nam))))
+    check('  an erased slot is empty', of_slot(0, 20)[0] == 0 and of_slot(2, 20)[0] == 1)
+    q.run(100, sym)
+    check('  and its block lets the signal through', q.uc.mem_read(sym['is_nam'], 1)[0] == 0)
+    check('  nothing was read from the flash while it was busy', not q.read_while_busy, str(q.read_while_busy[:3]))
+
+
 def midi_control(image, sym, check):
     """control and program changes over USB: their fixed meanings, and the preset's links (gp_midi.h) over them"""
     q = Pedal(image)
@@ -2598,6 +2662,7 @@ def main(image_path, elf, trace_path, trace2_path, png=None):
     jack(image, elf, sym, check)
     battery(image, elf, sym, check)
     equalizer(image, elf, sym, check)
+    user_slots(image, sym, check)
     suite(image, sym, check)
     scenes(image, sym, check, png)
     stomp_and_menu(image, sym, check, png)

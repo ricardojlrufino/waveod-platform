@@ -32,7 +32,7 @@ void leds_set(int fs_a, int fs_b);
 void usb_start(void);
 void usb_stop(void);
 /* midi_in.c: call from the main loop; what the computer asked for, bits */
-enum midi_asked { MIDI_UPDATE = 1, MIDI_PRESETS = 2 };
+enum midi_asked { MIDI_UPDATE = 1, MIDI_PRESETS = 2, MIDI_SLOTS = 4 };
 int midi_poll(void);
 void midi_trs_poll(void);              /* control and program changes from the jack's MIDI IN */
 

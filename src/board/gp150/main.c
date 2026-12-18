@@ -224,6 +224,10 @@ int main(void)
         int asked = midi_poll();
         if (asked & MIDI_PRESETS)           /* a preset came from the computer */
             redraw_whole = 1;
+        if (asked & MIDI_SLOTS) {           /* a response or a capture came or went */
+            gp_fx_slots_changed();
+            redraw_whole = 1;
+        }
         if (asked & MIDI_UPDATE) {          /* the computer is about to write a new firmware */
             time_delay_ms(50);              /* for the ACK to leave */
             update_mode();
