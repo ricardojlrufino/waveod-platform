@@ -11,6 +11,7 @@
 #include "pedal.h"
 #include "ui_box.h"
 #include "ui_parts.h"
+#include "ui_settings.h"
 #include "ui_shop.h"
 
 static constexpr uint32_t USB_LOOP = 0x04ff0001;   // o modelo do AMP do waveod que manda o som para a TV box
@@ -30,7 +31,8 @@ struct Cell {
 };
 
 static struct {
-  lv_obj_t *number, *name, *dsp, *cpu, *cpuFill, *xruns, *save, *saveIcon, *bt, *wifi;
+  lv_obj_t *number, *name, *dsp, *meters, *xruns, *save, *saveIcon, *bt, *wifi;
+  struct { lv_obj_t *fill, *text; } meter[3];   // DSP, CPU e MEM
   struct { lv_obj_t *box, *icon, *tag; int key, shown; } chip[PLACES];
   lv_obj_t *ghost, *ghostIcon, *ghostTag;
   lv_obj_t *divider, *on, *onText, *model, *tag, *modelName, *cost, *edit, *tvbox;
@@ -134,7 +136,7 @@ static void toggle(int menu) {
   if (!present(menu)) return;
   const cat_effect *e = pedal_effect(menu);
   const bool on = !pedal.on[menu];
-  if (on && e && pedal_cost() + e->cost > 100) {
+  if (on && e && !pedal_fits(menu, 0, e->cost)) {
     toast("Sem DSP para ligar este bloco");
     return;
   }
@@ -619,8 +621,7 @@ static void onModel(lv_event_t *e) {
   if (!fx) return;
   const bool there = present(modelBlock), on = there && pedal.on[modelBlock];
   if (there && fx->id == pedal.id[modelBlock]) return;
-  const cat_effect *old = on ? pedal_effect(modelBlock) : nullptr;
-  if ((on || !there) && pedal_cost() - (old ? old->cost : 0) + fx->cost > 100) toast("Passa do DSP: o bloco fica desligado");
+  if ((on || !there) && !pedal_fits(there ? modelBlock : -1, addCell, fx->cost)) toast("Passa do DSP: o bloco fica desligado");
   if (there) {
     pedal_model(modelBlock, fx);
   } else if (!pedal.routed) {
@@ -662,7 +663,6 @@ static lv_obj_t *row(lv_obj_t *of, int i, int w, const char *text, bool chosen, 
 static void listShow() {
   lv_obj_clean(ui.list);
   const cat_effect *now = present(modelBlock) ? pedal_effect(modelBlock) : nullptr;
-  const int others = pedal_cost() - (now && pedal.on[modelBlock] ? now->cost : 0);
   int n = 0, chosenAt = -1;
   if (vfxSlot(modelKind) && !pedal_own()) {       // o primeiro: a vitrine do site, já neste tipo
     const VfxItem *all;
@@ -679,7 +679,7 @@ static void listShow() {
   for (int i = 0; i < pedal_effects(modelKind); i++) {
     const cat_effect &e = *pedal_effect_at(modelKind, i);
     if (strcmp(e.type, typeShown)) continue;
-    const bool chosen = now == &e, fits = others + e.cost <= 100;
+    const bool chosen = now == &e, fits = pedal_fits(present(modelBlock) ? modelBlock : -1, addCell, e.cost);
     lv_obj_t *o = row(ui.list, n, 306, e.name, chosen, onModel, i);
     char cost[12];
     snprintf(cost, sizeof cost, "%d%%", e.cost);
@@ -856,25 +856,50 @@ static void confirmCreate() {
 
 // ---- A tela de edição ------------------------------------------------------
 
-void uiXruns(unsigned n) {
-  char text[24];
-  snprintf(text, sizeof text, "XRUN %u", n);
-  lv_obj_set_y(ui.dsp, 6);                      // o DSP sobe para os dois caberem
-  setText(ui.xruns, text);
-  setColor(ui.xruns, n ? C_CLIP : C_LABEL);
+// Quem roda os efeitos diz como está: três barras no lugar da estimativa "DSP n%" (que fica sem isto, na pedaleira)
+static constexpr int METER_X = 228, METER_W = 132, METERS = 3;
+static const char *const METER_NAME[METERS] = {"DSP", "CPU", "MEM"};
+static constexpr uint32_t METER_COLOR[METERS] = {C_ACC, C_GOOD, 0xE8A33D};
+
+static void meterSet(int i, unsigned percent) {
+  char text[16];
+  snprintf(text, sizeof text, "%s %u%%", METER_NAME[i], percent);
+  setText(ui.meter[i].text, text);
+  lv_obj_set_width(ui.meter[i].fill, LV_MAX(1, (int)LV_MIN(percent, 100u) * METER_W / 100));
+  setBg(ui.meter[i].fill, percent > 90 ? C_CLIP : METER_COLOR[i]);
+  show(ui.meters, true);
+  show(ui.dsp, false);
 }
 
-// A barra de fundo do DSP: o CPU medido de quem roda os efeitos (a cost do DSP é só a estimativa).
-static constexpr int CPU_W = 108;
+void uiXruns(unsigned n) {
+  char text[24];
+  snprintf(text, sizeof text, "XRUN %u", n);       // sempre à vista: 0 também diz que está limpo
+  setText(ui.xruns, text);
+  setColor(ui.xruns, n ? C_CLIP : C_GOOD);
+}
 
-void uiCpu(unsigned percent) {
-  lv_obj_set_width(ui.cpuFill, LV_MAX(1, (int)LV_MIN(percent, 100u) * CPU_W / 100));
-  setBg(ui.cpuFill, percent > 90 ? C_CLIP : C_ACC);
-  show(ui.cpu, true);
+void uiCpu(unsigned percent) { meterSet(0, percent); }
+
+void uiSys(unsigned cpu, unsigned mem) {
+  meterSet(1, cpu);
+  meterSet(2, mem);
+}
+
+static void metersCreate(lv_obj_t *p) {
+  ui.meters = box(p, METER_X, 2, METER_W, 40);
+  for (int i = 0; i < METERS; i++) {
+    lv_obj_t *track = rect(ui.meters, 0, i * 14, METER_W, 12, C_TRACK);
+    ui.meter[i].fill = rect(track, 0, 0, 1, 12, METER_COLOR[i]);
+    lv_obj_set_style_bg_opa(ui.meter[i].fill, LV_OPA_50, 0);
+    ui.meter[i].text = label(ui.meters, &gp_bold_13, C_TEXT, METER_NAME[i]);   // a legenda, à direita
+    lv_obj_align(ui.meter[i].text, LV_ALIGN_TOP_RIGHT, -4, i * 14 - 2);
+  }
+  ui.xruns = at(ui.meters, 4, -2, &gp_bold_13, C_TEXT);
+  show(ui.meters, false);                           // até o primeiro "!cpu"
 }
 
 static void editCreate(lv_obj_t *p) {
-  lv_obj_t *b = button(p, 4, 2, 246, 40, [](lv_event_t *) {
+  lv_obj_t *b = button(p, 4, 2, 220, 40, [](lv_event_t *) {
     presetsAt = pedal.preset < PEDAL_PRESETS ? pedal.preset / 10 : 0;
     presetsShow();
     show(ui.presets, true);
@@ -882,14 +907,10 @@ static void editCreate(lv_obj_t *p) {
   ui.number = at(b, 12, 9, &gp_value_20, C_ACC);
   ui.name = at(b, 52, 9, &gp_value_20, C_TEXT);
   lv_label_set_long_mode(ui.name, LV_LABEL_LONG_DOT);
-  lv_obj_set_size(ui.name, 166, 24);
+  lv_obj_set_size(ui.name, 140, 24);
   lv_obj_align(chevron(b, 4, true), LV_ALIGN_RIGHT_MID, -10, 0);
-  ui.cpu = rect(p, 253, 2, CPU_W, 40, C_TRACK);   // antes dos textos: fica atrás deles
-  ui.cpuFill = rect(ui.cpu, 0, 0, 1, 40, C_ACC);
-  lv_obj_set_style_bg_opa(ui.cpuFill, LV_OPA_40, 0);
-  show(ui.cpu, false);                              // até o primeiro "!cpu"
   ui.dsp = at(p, 257, 14, &gp_bold_16, C_LABEL);
-  ui.xruns = at(p, 257, 25, &gp_bold_13, C_OFF);
+  metersCreate(p);
   ui.save = button(p, 364, 2, 44, 40, [](lv_event_t *) {
     char text[48];
     if (!pedal.changed) return;
@@ -902,7 +923,12 @@ static void editCreate(lv_obj_t *p) {
   ui.wifi = box(p, 410, 2, 36, 40);
   onTap(ui.wifi, [](lv_event_t *) { shopWifi(); });
   ui.wifi = icon(ui.wifi, &icon_wifi_20, C_DIM);
-  ui.bt = icon(box(p, 446, 2, 30, 40), &icon_bt_20, C_OFF);
+  lv_obj_t *link = box(p, 446, 2, 30, 40);
+#ifdef PEDAL_UART
+  onTap(link, [](lv_event_t *) { settingsOpen(); });   // pelo cabo, o ícone do enlace abre os ajustes da box
+  lv_obj_set_ext_click_area(link, 8);
+#endif
+  ui.bt = icon(link, &icon_bt_20, C_OFF);
 
   // os fios: o caminho é refeito a cada mudança do roteamento (wiresShow)
   const int first = ROW_1 + CHIP_H / 2, second = ROW_2 + CHIP_H / 2;
@@ -1183,6 +1209,7 @@ void uiCreate() {
   show(ui.link, true);
   shopCreate();
   boxCreate();
+  settingsCreate();
 
   ui.toast = frame(s, 0, 0, 340, 44, C_CLIP, 8);
   lv_obj_align(ui.toast, LV_ALIGN_BOTTOM_MID, 0, -12);
@@ -1194,6 +1221,7 @@ void uiShow(int link, uint32_t nowMs) {
   now = nowMs;
   shopShow();
   boxScreenShow(nowMs);
+  settingsShow(nowMs);
   const bool ready = !link && pedal.ready;
   if (!ready && !visible(ui.link)) {
     for (lv_obj_t *o : {ui.full, ui.models, ui.fine, ui.presets, ui.confirm, ui.ghost}) show(o, false);

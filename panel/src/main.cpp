@@ -4,6 +4,7 @@
 
 #include "box.h"
 #include "ui_box.h"
+#include "ui_settings.h"
 
 #include "ble.h"
 #include "display.h"
@@ -45,11 +46,14 @@ static void touchCb(lv_indev_t *, lv_indev_data_t *data) {
   }
 }
 
+// Os ajustes da box: um pedido do painel é uma linha "#cfg ..." fora dos quadros (src/platform/linux/settings.c).
+void settingsSend(const char *command) { Serial.printf("\n#cfg %s\n", command); }
+
 void setup() {
   Serial.setRxBufferSize(RX_BUFFER);
   Serial.begin(BAUD);
   lcd.init();
-  lcd.setRotation(1);  // paisagem; use 3 para girar 180 graus
+  lcd.setRotation(3);  // paisagem, girada 180 graus (1 = a posição anterior); o touch acompanha
   lcd.setBrightness(200);
 
   lv_init();
@@ -89,7 +93,13 @@ static void remote(bool ready) {
     n = 0;
     if (line[0] == '@') boxSerialLine(line);
     else if (!strncmp(line, "!cpu ", 5)) uiCpu(strtoul(line + 5, nullptr, 10));
+    else if (!strncmp(line, "!sys ", 5)) {
+      unsigned cpu, mem;
+      if (sscanf(line + 5, "%u %u", &cpu, &mem) == 2) uiSys(cpu, mem);
+    }
+    else if (!strncmp(line, "!lanes ", 7)) pedal_lanes(atoi(line + 7));
     else if (!strncmp(line, "!xruns ", 7)) uiXruns(strtoul(line + 7, nullptr, 10));
+    else if (!strncmp(line, "!cfg|", 5)) settingsLine(line);
     else if (!strcmp(line, "box")) boxScreenOpen(), open = true;
     else if (!strcmp(line, "ligar") && open) boxPower(true);
     else if (!strcmp(line, "parar") && open) boxPower(false);

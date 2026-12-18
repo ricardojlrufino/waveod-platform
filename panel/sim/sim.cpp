@@ -10,6 +10,7 @@
 #include "../src/net.h"
 #include "../src/pedal.h"
 #include "../src/ui.h"
+#include "../src/ui_settings.h"
 extern "C" {
 #include "board/gp150/bt_link.h"
 #include "ui/gp150/gp_app.h"
@@ -32,6 +33,29 @@ static uint8_t to[64][PEDAL_PACKET], from[64][PEDAL_PACKET], last[PEDAL_PACKET];
 static int toLen[64], fromLen[64], toN, fromN;
 
 extern "C" uint32_t time_ms(void) { return now; }
+// A box que responde aos ajustes: os mesmos campos que o waveod manda (src/platform/linux/settings.c).
+static float cfgIn = 1.0f, cfgOut = 0.5f;
+static int cfgAv = 80, cfgMic = 95, cfgPcm = -1;
+void settingsSend(const char *command) {
+  char key[16], line[1536];
+  float v;
+  if (sscanf(command, "set %15s %f", key, &v) == 2) {
+    printf("ajuste: %s\n", command);
+    if (!strcmp(key, "ingain")) cfgIn = v;
+    else if (!strcmp(key, "outgain")) cfgOut = v;
+    else if (!strcmp(key, "av")) cfgAv = (int)v;
+    else if (!strcmp(key, "mic")) cfgMic = (int)v;
+    else if (!strcmp(key, "pcm") && cfgPcm >= 0) cfgPcm = (int)v;
+  } else if (!strcmp(command, "save")) {
+    printf("ajuste: salvo\n");
+  }
+  snprintf(line, sizeof line,
+           "!cfg|ingain=%.2f|outgain=%.2f|av=%d|mic=%d|pcm=%d|card=MomixCab|outcard=aq222|cardup=1|wssid=CasaWiFi|wdbm=-58|"
+           "wip=192.168.0.45|wmac=00:01:12:25:c9:f2|wlink=1|eip=|emac=3c:e5:b4:24:16:fb|elink=0|dtotal=14500|dfree=9320|mtotal=1900|"
+           "mfree=1250|nam=3|nammb=21|ver=0.5.0|motor=og|build=Dec 17 2026 23:34:14|kernel=6.18.55-meson64 aarch64|host=tvbox|"
+           "up=2754|temp=61.9\n", (double)cfgIn, (double)cfgOut, cfgAv, cfgMic, cfgPcm);
+  settingsLine(line);
+}
 static bool lost() { return rand() % 100 < lose; }
 extern "C" {
 int bt_link_ble_up(const struct bt_link *) { return up; }
@@ -157,7 +181,9 @@ int main(int argc, char **argv) {
     else if (sscanf(line, "lose %d", &a) == 1) lose = a;
     else if (sscanf(line, "xruns %d", &a) == 1) uiXruns(a);
     else if (sscanf(line, "cpu %d", &a) == 1) uiCpu(a);
+    else if (sscanf(line, "sys %d %d", &a, &b) == 2) uiSys(a, b);
     else if (sscanf(line, "link %d", &a) == 1) up = a;
+    else if (sscanf(line, "pcm %d", &a) == 1) cfgPcm = a;      // a Momix: -1 = sem placa
     else if (!strncmp(line, "usbloop", 7)) pedal.id[4] = 0x04ff0001, pedal.present[4] = 1, pedal.revision++;   // só a tela
     else if (sscanf(line, "on %d %d", &a, &b) == 2) gp_app_remote_on(a, b);
     else if (sscanf(line, "remove %d", &a) == 1) {

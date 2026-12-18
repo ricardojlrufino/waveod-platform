@@ -829,14 +829,53 @@ int pedal_synced(void)
     return pedal.ready && !queued && !want_preset && !asked_preset && have <= 0;
 }
 
-int pedal_cost(void)
+static int lanes = 1;
+static int r_cell(int m) { return pedal.route.cell[m]; }
+void pedal_lanes(int n)
 {
-    int sum = 0;
-    for (int m = 0; m < CAT_MENUS; m++) {
-        const struct cat_effect *e = pedal_effect(m);
-        sum += e && pedal.on[m] ? e->cost : 0;
+    if (n != lanes) {
+        lanes = n;
+        pedal.revision++;
     }
-    return sum;
+}
+
+/* The DSP with `block` (at `cell`) on at `cost`; block -1: as it is, -2: one more. A box that runs the two rows on two
+   cores counts what they share plus the heavier one, as gp_app.c does. */
+static int cost_with(int block, int cell, int cost)
+{
+    int both = 0, a = 0, b = 0;
+    const struct pedal_route *r = &pedal.route;
+    const int split_up = lanes > 1 && pedal.routed && r->mode != PEDAL_SERIES;
+    for (int m = -1; m < CAT_MENUS; m++) {
+        int c, at;
+        if (m < 0) {                            /* the one asked about */
+            if (block == -1)
+                continue;
+            c = cost;
+            at = cell;
+        } else {
+            const struct cat_effect *e = pedal_effect(m);
+            if (m == block || !e || !pedal.on[m])
+                continue;
+            c = e->cost;
+            at = pedal.routed ? r->cell[m] : 0;
+        }
+        if (split_up && at >= 6 && at < 12)
+            b += c;
+        else if (split_up && at < 6 && at >= r->split && !(r->mode == PEDAL_PARALLEL && at >= r->merge))
+            a += c;
+        else
+            both += c;
+    }
+    return both + (a > b ? a : b);
+}
+
+int pedal_cost(void) { return cost_with(-1, 0, 0); }
+
+int pedal_fits(int menu, int cell, int cost)
+{
+    const int there = menu >= 0 && pedal.routed && r_cell(menu) != 0xff;
+    return cost_with(menu < 0 ? -2 : menu, there ? r_cell(menu) : cell, cost) <= 100;
 }
 
 static void touched(void)

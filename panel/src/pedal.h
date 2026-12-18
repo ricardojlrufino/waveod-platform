@@ -87,6 +87,8 @@ int pedal_own(void);                                     /* a box traz o catálo
 const struct cat_effect *pedal_effect(int menu);         /* 0 = nenhum, ou desconhecido */
 int pedal_synced(void);                  /* nada por ler nem por confirmar: o que está aqui é o que está lá */
 int pedal_cost(void);                                    /* custo de DSP do que está ligado */
+int pedal_fits(int menu, int cell, int cost);     /* whether the DSP holds that block on at that cost */
+void pedal_lanes(int n);                        /* cores the box runs the rows on (2 = DSP by row) */
 
 #ifdef __cplusplus
 }
