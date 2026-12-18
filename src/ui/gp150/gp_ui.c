@@ -480,12 +480,12 @@ static void battery_create(lv_obj_t *p)
     lv_obj_set_style_text_align(ui.bat_text, LV_TEXT_ALIGN_CENTER, 0);
 }
 
-/* the level as OpenGP150 draws it: accent while charging, red up to 20 %, amber up to 50 %, green above, grey while
+/* the level as OpenGP150 draws it: green while charging, red up to 20 %, amber up to 50 %, green above, grey while
    calibrating; "NN%+" while charging; the fill is 1 to 9 ninths of the cell */
 static uint32_t battery_color(void)
 {
     int pct = gp_battery_pct();
-    return pct == GP_BATTERY_CALIBRATING ? C_OFF : gp_battery_charging() ? C_ACC : pct <= 20 ? C_CLIP : pct <= 50 ? 0xF2B544 : C_TUNED;
+    return pct == GP_BATTERY_CALIBRATING ? C_OFF : gp_battery_charging() ? C_TUNED : pct <= 20 ? C_CLIP : pct <= 50 ? 0xF2B544 : C_TUNED;
 }
 
 static void battery_text(char *to, size_t n)
