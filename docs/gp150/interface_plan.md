@@ -74,6 +74,10 @@ This replaces the earlier exclusion of the EXP / FS jack; MIDI over BLE beyond w
   overdubs, B stops / plays, B held erases; buffer in the SDRAM at `0x82000000` (about 164 s mono), undo, half speed,
   reverse, auto record, PRE / POST. No drum sync (no drums), levels not kept. To check on the pedal: the sound.
 
+- **Battery indicator:** a panel on the home bar (cell filled to the level, "NN%", "+" while charging; colours and
+  rules as OpenGP150: `ui/gp150/gp_battery.h`). The edit bar keeps the text. Its power controller's flags are not
+  read, so a plug is the charger pin; no blinking animation (OpenGP150 has none, only the "+" and the colours).
+
 **waveOD base: v0.5.0** (since `s21`, 2026-12-13; before v0.2.1; the owner saw `s21` work on the pedal). Branch
 `feature/device-gp150-v050` (merge `ec7dba1`); the old branch `feature/device-gp150` (v0.2.1, `37b6c7f`) stays in
 history only. What the port changed:

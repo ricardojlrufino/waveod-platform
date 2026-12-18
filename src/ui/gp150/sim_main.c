@@ -15,6 +15,7 @@
  *   the second argument is a file that keeps the flash between runs.
  *   without a script on the input: the home and the edit screen.
  */
+#include "ui/gp150/gp_battery.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -260,6 +261,12 @@ int main(int argc, char **argv)
             gp_app_global();
         } else if (sscanf(line, "battery %d", &a) == 1) {
             gp_status.battery_mv = a;
+        } else if (sscanf(line, "charge %d", &a) == 1) {
+            gp_status.charging = a;
+        } else if (sscanf(line, "soak %d", &a) == 1) {          /* seconds with the voltage and pin as they are */
+            for (int t = 0; t < a; t++)
+                gp_battery_step((int)gp_status.battery_mv, (int)gp_status.charging, now += 1000);
+            printf("battery %d charging %d\n", gp_battery_pct(), gp_battery_charging());
         } else if (sscanf(line, "ext %d", &a) == 1) {
             gp_app_ext(a);
         } else if (sscanf(line, "pedal %d", &a) == 1) {

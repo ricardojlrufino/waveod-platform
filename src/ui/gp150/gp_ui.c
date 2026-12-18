@@ -3,6 +3,7 @@
 #include "ui/gp150/gp_app.h"
 #include "ui/gp150/gp_midi.h"
 #include "ui/gp150/gp_eq.h"
+#include "ui/gp150/gp_battery.h"
 #include "ui/gp150/gp_looper.h"
 #include "engine/looper.h"
 #include "dsp/global_eq.h"
@@ -84,6 +85,7 @@ static void presets_create(lv_obj_t *p);
 static void save_create(lv_obj_t *p);
 static void name_create(lv_obj_t *p);
 static void more_create(lv_obj_t *s);
+static void battery_create(lv_obj_t *p);
 static void more_show(int screen);
 static void stomp_show(void);
 static lv_area_t more_focus(int screen, int f);
@@ -115,7 +117,7 @@ static struct {
     lv_obj_t *meter[2][METERS], *dsp, *dsp_track;
     int lit[2];
     /* home */
-    lv_obj_t *volume, *bpm, *top_no, *top_name, *hero_no, *hero_name, *sub, *bench, *warning;
+    lv_obj_t *volume, *bpm, *top_no, *top_name, *bat_body, *bat_fill, *bat_nub, *bat_text, *hero_no, *hero_name, *sub, *bench, *warning;
     lv_obj_t *home_scene, *scene_bar[GP_SCENES];
     struct strip home_chain;
     struct cell knob[3];
@@ -402,11 +404,14 @@ static void home_create(lv_obj_t *p)
     icon(o, &icon_menu, C_TEXT);
     o = frame(p, 31, 2, 28, 27, C_BORDER_OFF, 3);
     ui.mode_icon = icon(o, &icon_mode_preset, C_WHITE);
-    frame(p, 60, 2, 203, 27, C_BORDER_OFF, 3);
+    frame(p, 60, 2, 163, 27, C_BORDER_OFF, 3);
     ui.top_no = at(p, 66, 5, &gp_bold_16, C_ACC, "");
     ui.top_name = at(p, 93, 6, &gp_text_15, C_TEXT, "");
-    ui.bpm = at_right(p, 257, 3, &gp_tag_10, C_OFF, "");
-    ui.volume = at_right(p, 257, 15, &gp_tag_10, C_LABEL, "");
+    lv_label_set_long_mode(ui.top_name, LV_LABEL_LONG_DOT);
+    lv_obj_set_size(ui.top_name, 84, 17);
+    ui.bpm = at_right(p, 217, 3, &gp_tag_10, C_OFF, "");
+    ui.volume = at_right(p, 217, 15, &gp_tag_10, C_LABEL, "");
+    battery_create(p);
     o = frame(p, 265, 2, 23, 27, C_BORDER_OFF, 3);
     ui.home_scene = in(o, &gp_bold_13, C_TEXT, "C1");
     o = frame(p, 290, 2, 28, 27, C_BORDER_OFF, 3);
@@ -461,6 +466,50 @@ static lv_obj_t *chevron(lv_obj_t *parent, int x, int y, int size, int way)     
                 rect(o, way ? size - i : i, across, 2, 1, C_LABEL);
         }
     return o;
+}
+
+/* the battery panel of the home bar: a cell that fills with the level, and the level below it */
+static void battery_create(lv_obj_t *p)
+{
+    frame(p, 225, 2, 38, 27, C_BORDER_OFF, 3);
+    ui.bat_body = frame(p, 231, 6, 20, 9, C_LABEL, 2);
+    ui.bat_fill = rect(p, 233, 8, 0, 5, C_LABEL);
+    ui.bat_nub = rect(p, 251, 8, 2, 5, C_LABEL);
+    ui.bat_text = at(p, 227, 16, &gp_tag_10, C_LABEL, "");
+    lv_obj_set_width(ui.bat_text, 34);
+    lv_obj_set_style_text_align(ui.bat_text, LV_TEXT_ALIGN_CENTER, 0);
+}
+
+/* the level as OpenGP150 draws it: accent while charging, red up to 20 %, amber up to 50 %, green above, grey while
+   calibrating; "NN%+" while charging; the fill is 1 to 9 ninths of the cell */
+static uint32_t battery_color(void)
+{
+    int pct = gp_battery_pct();
+    return pct == GP_BATTERY_CALIBRATING ? C_OFF : gp_battery_charging() ? C_ACC : pct <= 20 ? C_CLIP : pct <= 50 ? 0xF2B544 : C_TUNED;
+}
+
+static void battery_text(char *to, size_t n)
+{
+    int pct = gp_battery_pct();
+    if (pct == GP_BATTERY_CALIBRATING)
+        lv_snprintf(to, n, "--%%");
+    else
+        lv_snprintf(to, n, "%d%%%s", pct, gp_battery_charging() ? "+" : "");
+}
+
+static void battery_show(void)
+{
+    char text[8];
+    uint32_t color = battery_color();
+    int pct = gp_battery_pct();
+    battery_text(text, sizeof text);
+    set_text(ui.bat_text, text);
+    set_color(ui.bat_text, color);
+    lv_obj_set_style_border_color(ui.bat_body, rgb(color), 0);
+    lv_obj_set_style_bg_color(ui.bat_fill, rgb(color), 0);
+    lv_obj_set_style_bg_color(ui.bat_nub, rgb(color), 0);
+    set_width(ui.bat_fill, pct == GP_BATTERY_CALIBRATING ? 0 : LV_CLAMP(1, 16 * pct / 100, 16));
+    show(ui.bat_body, gp_status.battery_mv != 0);
 }
 
 static void edit_create(lv_obj_t *p)
@@ -699,6 +748,7 @@ static void number_text(char *to, int preset, int scene)
 }
 
 static void volume_text(char *to, size_t n);
+static void battery_text(char *to, size_t n);
 
 static void home_show(void)
 {
@@ -723,6 +773,8 @@ static void home_show(void)
     lv_snprintf(text, sizeof text, "%s%s", gp_app_preset_name(), gp_state.changed ? " *" : "");
     set_text(ui.top_name, text);
     bt_show(ui.home_bt);
+    gp_battery_step((int)gp_status.battery_mv, (int)gp_status.charging, lv_tick_get());
+    battery_show();
     grid_show(&ui.home_chain);
     int used = 0;                       /* the effects that are on, in the order of the chain */
     text[0] = 0;
@@ -1699,8 +1751,11 @@ static void tuner_show(void)
 static void volume_text(char *to, size_t n)
 {
     unsigned vol = (unsigned)((gp_status.volume * 100 + 127) / 255);
+    char level[8];
+    battery_text(level, sizeof level);
+    gp_battery_step((int)gp_status.battery_mv, (int)gp_status.charging, lv_tick_get());
     if (gp_status.battery_mv)
-        lv_snprintf(to, n, "%d%% · VOL %u", gp_app_battery((int)gp_status.battery_mv), vol);
+        lv_snprintf(to, n, "%s · VOL %u", level, vol);
     else
         lv_snprintf(to, n, "VOL %u", vol);
 }
@@ -1762,7 +1817,7 @@ static void global_show(void)
         more = T(MSG_GP150_FACTORY_EFFECTS);
         if (gp_status.battery_mv) {
             lv_snprintf(battery, sizeof battery, "%s %d%% · %d.%02d V%s%s", T(MSG_GP150_BATTERY),
-                        gp_app_battery((int)gp_status.battery_mv), (int)gp_status.battery_mv / 1000,
+                        gp_battery_pct() == GP_BATTERY_CALIBRATING ? 0 : gp_battery_pct(), (int)gp_status.battery_mv / 1000,
                         (int)gp_status.battery_mv % 1000 / 10, gp_status.charging ? " · " : "",
                         gp_status.charging ? T(MSG_GP150_CHARGING) : "");
             more = battery;

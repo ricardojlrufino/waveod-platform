@@ -22,7 +22,7 @@ endif()
 
 # the GP-150's screen: the same sources on the pedal and in its simulator
 file(GLOB GP150_UI_SOURCES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/ui/gp150/fonts/*.c")
-list(APPEND GP150_UI_SOURCES src/ui/gp150/gp_ui.c src/ui/gp150/gp_app.c src/ui/gp150/gp_presets.c src/ui/gp150/gp_midi.c src/ui/gp150/gp_eq.c src/ui/gp150/gp_looper.c src/engine/looper.c src/dsp/global_eq.c src/dsp/biquad.c src/fw/globals_default.c src/ui/images/icons.c
+list(APPEND GP150_UI_SOURCES src/ui/gp150/gp_ui.c src/ui/gp150/gp_app.c src/ui/gp150/gp_presets.c src/ui/gp150/gp_midi.c src/ui/gp150/gp_eq.c src/ui/gp150/gp_battery.c src/ui/gp150/gp_looper.c src/engine/looper.c src/dsp/global_eq.c src/dsp/biquad.c src/fw/globals_default.c src/ui/images/icons.c
      src/ui/i18n.c src/ui/i18n_msgs.c
      src/fw/preset_format.c src/fw/preset_default.c src/fw/preset_controls.c
      src/fw/wv_store.c src/fw/wv_preset.c src/fw/crc32.c)
