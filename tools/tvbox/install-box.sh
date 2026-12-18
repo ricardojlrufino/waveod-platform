@@ -40,6 +40,13 @@ if [ -n "$url" ]; then
     rm -rf "$tmp"
 fi
 
+# The panel's browser (tools/tvbox/vnc): Xvfb, x11vnc and Chromium on a virtual screen, turned on by the panel. Skip: WAVEOD_VNC=0
+if [ "${WAVEOD_VNC-1}" = 1 ]; then
+    scp -q $q "$here/vnc/waveod-vnc.sh" "$box:/usr/local/sbin/"
+    scp -q $q "$here/vnc/waveod-vnc.service" "$box:/etc/systemd/system/"
+    ssh $q "$box" "chmod +x /usr/local/sbin/waveod-vnc.sh; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends xvfb x11vnc chromium openbox fonts-dejavu-core >/dev/null && systemctl daemon-reload"
+fi
+
 # usbsr, python3 and alsa-utils (apt), and the AV routing / udev rules / asound.conf of linux-gp150
 "$gp/usb-send-return/box-kit/instalar.sh" "${box#*@}"
 b=$gp/box-files

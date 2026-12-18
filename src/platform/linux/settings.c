@@ -20,6 +20,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <sys/sysinfo.h>
@@ -443,9 +444,43 @@ static void save(void)
     }
 }
 
+/* "#vnc on|off|get": the browser shown to the panel over VNC (tools/tvbox/vnc). Answer: "!vnc|run=0|1|port=5900|ips=A,B" -
+   run is 1 when the VNC port answers; ips are the addresses of the box the panel can try */
+static int vnc_line(const char *line, char *reply, int size)
+{
+    char cmd[8] = "", ips[96] = "";
+    sscanf(line + 4, " %7s", cmd);
+    if (!strcmp(cmd, "on"))
+        (void)system("systemctl start --no-block waveod-vnc");
+    else if (!strcmp(cmd, "off"))
+        (void)system("systemctl stop --no-block waveod-vnc");
+    else if (strcmp(cmd, "get"))
+        return 0;
+    int run = 0, s = socket(AF_INET, SOCK_STREAM, 0);
+    if (s >= 0) {
+        struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons(5900), .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
+        run = !connect(s, (struct sockaddr *)&a, sizeof a);
+        close(s);
+    }
+    struct ifaddrs *all, *i;
+    if (!getifaddrs(&all)) {
+        for (i = all; i; i = i->ifa_next)
+            if (i->ifa_addr && i->ifa_addr->sa_family == AF_INET && !(i->ifa_flags & IFF_LOOPBACK) && (i->ifa_flags & IFF_UP)) {
+                char ip[INET_ADDRSTRLEN];
+                inet_ntop(AF_INET, &((struct sockaddr_in *)(void *)i->ifa_addr)->sin_addr, ip, sizeof ip);
+                if (strlen(ips) + strlen(ip) + 2 < sizeof ips)
+                    strcat(strcat(ips, ips[0] ? "," : ""), ip);
+            }
+        freeifaddrs(all);
+    }
+    return snprintf(reply, (size_t)size, "!vnc|run=%d|port=5900|ips=%s\n", run, ips);
+}
+
 int settings_line(const char *line, char *reply, int size)
 {
     char cmd[16] = "", key[16] = "", value[32] = "";
+    if (!strncmp(line, "#vnc", 4))
+        return vnc_line(line, reply, size);
     if (strncmp(line, "#cfg", 4))
         return 0;
     sscanf(line + 4, " %15s %15s %31s", cmd, key, value);

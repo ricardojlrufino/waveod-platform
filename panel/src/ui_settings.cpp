@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "ui_parts.h"
+#include "ui_vnc.h"
 
 #ifndef PANEL_VERSION
 #define PANEL_VERSION "dev"
@@ -279,6 +280,9 @@ void settingsCreate() {
   for (int i = 0; i < 4; i++) ui.wifi[i] = line(ui.body[1], 24 + i * 22, WIFI[i]);
   at(ui.body[1], 10, 120, &gp_bold_13, C_ACC, "CABO");
   for (int i = 0; i < 3; i++) ui.cable[i] = line(ui.body[1], 142 + i * 22, CABLE[i]);
+
+  lv_obj_t *vnc = button(ui.body[1], 10, 202, 224, 26, [](lv_event_t *) { vncScreenOpen(); });
+  in(vnc, &gp_bold_13, C_LABEL, "NAVEGADOR DA BOX (VNC)");
 
   at(ui.body[2], 10, 6, &gp_bold_13, C_ACC, "ARMAZENAMENTO (/)");
   ui.diskBar = meter(ui.body[2], 28, &ui.diskFill);

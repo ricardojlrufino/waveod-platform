@@ -28,7 +28,7 @@ static int queued;
 static volatile uint32_t revision;
 static volatile bool wanted, running;
 static constexpr int REPLY_MAX = 4096;
-static char reply[REPLY_MAX];                     // a última linha "@..." da serial, sem o "@"
+static char *reply;                               // a última linha "@..." da serial, sem o "@"; na PSRAM: a RAM interna está no limite
 static SemaphoreHandle_t arrived;
 
 static void publish(BoxLink link, const char *error = "") {
@@ -256,13 +256,14 @@ static void task(void *) {
 
 void boxSerialLine(const char *line) {
   if (!arrived) return;
-  strlcpy(reply, line + 1, sizeof reply);
+  strlcpy(reply, line + 1, REPLY_MAX);
   xSemaphoreGive(arrived);
 }
 
 void boxOpen() {
   if (!lock) lock = xSemaphoreCreateMutex();
-  if (!arrived) arrived = xSemaphoreCreateBinary();
+  if (!reply) reply = (char *)ps_malloc(REPLY_MAX);
+  if (!arrived && reply) arrived = xSemaphoreCreateBinary();
   if (netState() == NetState::Pictures) netCancel();
   wanted = true;
   if (running) return;                            // ainda fechando: a mesma tarefa continua

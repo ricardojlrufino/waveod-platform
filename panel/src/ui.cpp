@@ -12,6 +12,7 @@
 #include "ui_box.h"
 #include "ui_parts.h"
 #include "ui_settings.h"
+#include "ui_vnc.h"
 #include "ui_shop.h"
 
 static constexpr uint32_t USB_LOOP = 0x04ff0001;   // o modelo do AMP do waveod que manda o som para a TV box
@@ -1211,6 +1212,7 @@ void uiCreate() {
   shopCreate();
   boxCreate();
   settingsCreate();
+  vncScreenCreate();
 
   ui.toast = frame(s, 0, 0, 340, 44, C_CLIP, 8);
   lv_obj_align(ui.toast, LV_ALIGN_BOTTOM_MID, 0, -12);
@@ -1223,6 +1225,7 @@ void uiShow(int link, uint32_t nowMs) {
   shopShow();
   boxScreenShow(nowMs);
   settingsShow(nowMs);
+  vncScreenShow(nowMs);
   const bool ready = !link && pedal.ready;
   if (!ready && !visible(ui.link)) {
     for (lv_obj_t *o : {ui.full, ui.models, ui.fine, ui.presets, ui.confirm, ui.ghost}) show(o, false);

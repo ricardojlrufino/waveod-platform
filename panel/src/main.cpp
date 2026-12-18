@@ -5,6 +5,7 @@
 #include "box.h"
 #include "ui_box.h"
 #include "ui_settings.h"
+#include "ui_vnc.h"
 
 #include "ble.h"
 #include "display.h"
@@ -48,6 +49,7 @@ static void touchCb(lv_indev_t *, lv_indev_data_t *data) {
 
 // Os ajustes da box: um pedido do painel é uma linha "#cfg ..." fora dos quadros (src/platform/linux/settings.c).
 void settingsSend(const char *command) { Serial.printf("\n#cfg %s\n", command); }
+void vncSend(const char *command) { Serial.printf("\n#vnc %s\n", command); }
 
 void setup() {
   Serial.setRxBufferSize(RX_BUFFER);
@@ -100,6 +102,7 @@ static void remote(bool ready) {
     else if (!strncmp(line, "!lanes ", 7)) pedal_lanes(atoi(line + 7));
     else if (!strncmp(line, "!xruns ", 7)) uiXruns(strtoul(line + 7, nullptr, 10));
     else if (!strncmp(line, "!cfg|", 5)) settingsLine(line);
+    else if (!strncmp(line, "!vnc|", 5)) vncScreenLine(line);
     else if (!strcmp(line, "box")) boxScreenOpen(), open = true;
     else if (!strcmp(line, "ligar") && open) boxPower(true);
     else if (!strcmp(line, "parar") && open) boxPower(false);
