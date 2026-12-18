@@ -7,6 +7,7 @@
 #include "icons.h"
 
 LV_IMAGE_DECLARE(icon_wifi_20);
+LV_IMAGE_DECLARE(icon_gear_20);
 LV_FONT_DECLARE(gp_bold_13)
 LV_FONT_DECLARE(gp_text_15)
 LV_FONT_DECLARE(gp_bold_16)

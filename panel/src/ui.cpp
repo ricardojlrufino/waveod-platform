@@ -924,11 +924,13 @@ static void editCreate(lv_obj_t *p) {
   onTap(ui.wifi, [](lv_event_t *) { shopWifi(); });
   ui.wifi = icon(ui.wifi, &icon_wifi_20, C_DIM);
   lv_obj_t *link = box(p, 446, 2, 30, 40);
-#ifdef PEDAL_UART
-  onTap(link, [](lv_event_t *) { settingsOpen(); });   // pelo cabo, o ícone do enlace abre os ajustes da box
+#ifdef PEDAL_UART        // pelo cabo não há Bluetooth: no lugar dele, a engrenagem dos ajustes da box, com a cor do enlace
+  onTap(link, [](lv_event_t *) { settingsOpen(); });
   lv_obj_set_ext_click_area(link, 8);
-#endif
+  ui.bt = icon(link, &icon_gear_20, C_OFF);
+#else
   ui.bt = icon(link, &icon_bt_20, C_OFF);
+#endif
 
   // os fios: o caminho é refeito a cada mudança do roteamento (wiresShow)
   const int first = ROW_1 + CHIP_H / 2, second = ROW_2 + CHIP_H / 2;

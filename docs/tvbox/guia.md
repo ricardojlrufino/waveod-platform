@@ -94,7 +94,7 @@ nenhum xrun em cerca de 90 s. O número de DSP na tela não muda com o Full: con
 
 ## Painel (ESP32)
 
-**Ajustes** (firmware do cabo): o ícone do enlace, no canto superior direito, abre a tela com quatro abas: **Áudio**
+**Ajustes** (firmware do cabo): a engrenagem, no canto superior direito (verde = box conectada), abre a tela com quatro abas: **Áudio**
 (ganho de entrada e de saída, volume da saída AV, mic e saída da Momix), **Rede** (Wi-Fi e cabo), **Disco** (`/`, RAM,
 modelos NAM) e **Sobre** (versões, kernel, temperatura). Os valores valem na hora e são gravados no `waveod.conf` ao
 soltar o controle. O painel pede ao `waveod` por linhas `#cfg get | set CHAVE VALOR | save` e ele responde com `!cfg|...`

@@ -6,7 +6,7 @@ OUT := build$(if $(BOX),-box)
 FW := $(addprefix $(WAVEOD)/src/,model/route.c model/route_prog.c ui/gp150/gp_app.c ui/gp150/gp_presets.c board/gp150/bt_suite.c board/gp150/vfx.c \
       ui/i18n.c ui/i18n_msgs.c fw/preset_format.c fw/preset_default.c fw/preset_controls.c fw/wv_store.c fw/wv_preset.c \
       fw/crc32.c host/png.c)
-HERE := ../src/icon_wifi.c fx.c sim.cpp ../src/pedal.c ../src/catalog.c ../src/icons.c ../src/ui.cpp ../src/ui_shop.cpp ../src/ui_box.cpp ../src/ui_settings.cpp box_sim.cpp ../src/vfx.cpp ../src/cover.cpp $(wildcard ../lib/libwebp/src/*/*.c) net_sim.cpp $(wildcard ../src/fonts/*.c)
+HERE := ../src/icon_wifi.c ../src/icon_gear.c fx.c sim.cpp ../src/pedal.c ../src/catalog.c ../src/icons.c ../src/ui.cpp ../src/ui_shop.cpp ../src/ui_box.cpp ../src/ui_settings.cpp box_sim.cpp ../src/vfx.cpp ../src/cover.cpp $(wildcard ../lib/libwebp/src/*/*.c) net_sim.cpp $(wildcard ../src/fonts/*.c)
 SRC := $(abspath $(HERE)) $(FW) $(abspath $(shell find $(LVGL)/src -name '*.c'))
 OBJ := $(addprefix $(OUT),$(addsuffix .o,$(SRC)))
 FLAGS := -DHAVE_CONFIG_H -I../lib/libwebp -I../lib/libwebp/src -g -O1 -fsanitize=address,undefined -I../include -I$(LVGL) -I../.pio/libdeps/wt32-sc01/ArduinoJson/src -DLV_CONF_INCLUDE_SIMPLE -DWAVEOD_HOST -DPANEL_VERSION=\"$(shell cat ../../VERSION)\" $(if $(BOX),-DPEDAL_UART) \
