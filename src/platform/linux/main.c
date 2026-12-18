@@ -68,7 +68,7 @@ static void one_cpu(int cpu)
         perror("affinity");
 }
 
-/* NNN.wp (tools/tvbox/prst.py) into preset NNN of the store */
+/* NNN.wp (tools/tvbox/preset-converter.py) into preset NNN of the store */
 static int import(char **files, int n)
 {
     static uint8_t record[0x10000];
@@ -102,6 +102,7 @@ static void usage(void)
             "waveod-box --data DIR (library.bin, cabs.bin) --store FILE [--nam DIR] [--ir DIR] [--tty DEV] [--baud 921600]\n"
             "           [--card GP150 | --card none] [--in 2] [--out 1,2] [--periods 3] [--in-gain 1] [--out-gain 0.3]\n"
             "           [--outcard CARD [--outfill 192]]  playback on another card\n"
+            "           [--av CARD]  the same sound also on this card (the box's AV), at --outfill\n"
             "           [--cpu 3] [--rt 80]\n"
             "waveod-box --data DIR --store FILE --import NNN.wp...   presets into the store, with no other one running\n");
     exit(2);
@@ -114,7 +115,7 @@ int main(int argc, char **argv)
         { "baud", 1, 0, 'b' }, { "card", 1, 0, 'c' }, { "in", 1, 0, 'i' }, { "out", 1, 0, 'o' },
         { "periods", 1, 0, 'p' }, { "in-gain", 1, 0, 'I' }, { "out-gain", 1, 0, 'O' }, { "cpu", 1, 0, 'C' },
         { "rt", 1, 0, 'R' }, { "import", 0, 0, 'm' }, { "ir", 1, 0, 'r' },
-        { "outcard", 1, 0, 'P' }, { "outfill", 1, 0, 'F' }, { 0, 0, 0, 0 } };
+        { "outcard", 1, 0, 'P' }, { "outfill", 1, 0, 'F' }, { "av", 1, 0, 'A' }, { 0, 0, 0, 0 } };
     struct audio_options audio = { .card = "GP150", .in = 1, .out_l = 0, .out_r = 1, .periods = 3, .cpu = 3,
                                    .rt = 80, .in_gain = 1.0f, .out_gain = 0.3f,
                                    .outfill = 192 };
@@ -130,6 +131,7 @@ int main(int argc, char **argv)
         case 'b': baud = atoi(optarg); break;
         case 'c': audio.card = strcmp(optarg, "none") ? optarg : 0; break;
         case 'P': audio.outcard = optarg; break;
+        case 'A': audio.avcard = optarg; break;
         case 'F': audio.outfill = atoi(optarg); break;
         case 'i': audio.in = atoi(optarg) - 1; break;
         case 'o':
@@ -158,11 +160,13 @@ int main(int argc, char **argv)
     /* khugepaged collapsing the effects' memory stalls the audio for milliseconds, mlockall or not */
     if (prctl(PR_SET_THP_DISABLE, 1, 0, 0, 0))
         perror("THP");
-#ifdef WAVEOD_OG                        /* the OpenGP150 effects (og_fx.c): no factory library, no user IRs yet */
-    (void)data, (void)ir;
+#ifdef WAVEOD_OG                        /* the OpenGP150 effects (og_fx.c): no factory library; the IRs go through ir_conv.c */
+    (void)data;
     flash_open(store);
     if (nam)
         nam_scan(nam);
+    if (ir)
+        ir_scan(ir);
 #else
     memory_init(data);
     flash_open(store);

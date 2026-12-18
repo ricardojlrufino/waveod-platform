@@ -1,7 +1,9 @@
 /*
  * The converters: ALSA capture and playback, 64 frames a period, in a SCHED_FIFO thread, in S32_LE or, if the card
  * has no such thing, S16_LE. One card, its two streams linked; or (outcard) the playback on a second card with a
- * clock of its own: the capture sets the pace and the output is resampled to follow. The ALSA set-up, the resampler
+ * clock of its own: the capture sets the pace and the output is resampled to follow. Or (avcard) the card as above and
+ * the same sound also on a second playback, the box's AV output, which may fail or be missing without the card
+ * noticing. The ALSA set-up, the resampler
  * and the restarts after an xrun are those of linux-gp150/scripts/kvm32/gpchain.c, proven on the box.
  *
  * The card may be missing at the start or leave (a USB one unplugged): the thread then runs the effects on the
@@ -36,7 +38,13 @@ static struct audio_options opt;
 static snd_pcm_t *pb, *cp;
 static unsigned cap_ch, play_ch;
 static long q_min = 1L << 30, q_max;     /* the output card's queue since the last report, frames */
-static volatile double q_ppm;       /* and the correction of its clock */
+static double q_ppm;                /* and the correction of its clock */
+static int out_l, out_r;            /* the output channels in use: a card with one output plays both on it */
+struct resampler { float h[4][2]; double t; };
+static struct resampler main_rs;
+/* the AV output, beside the card's own playback: a clock, a queue and a resampler of its own */
+static struct { snd_pcm_t *h; unsigned ch; int s16; double queued, sum, ratio; long qmin, qmax; double ppm;
+                uint32_t xruns; struct resampler rs; } av;
 static volatile float in_gain = 1.0f, out_gain = 0.3f;     /* the options, changed from the panel */
 static volatile int card_up;
 static int told;                     /* the reason the card did not open has been printed */
@@ -160,11 +168,11 @@ static void block(const float *x, float *out)
     blocks++;
 }
 
-static void silence(snd_pcm_uframes_t frames)
+static void silence(snd_pcm_t *h, snd_pcm_uframes_t frames)
 {
     static int32_t zero[FRAMES * MAX_CH];
     for (snd_pcm_uframes_t done = 0; done < frames; done += FRAMES)
-        snd_pcm_writei(pb, zero, frames - done < FRAMES ? frames - done : FRAMES);
+        snd_pcm_writei(h, zero, frames - done < FRAMES ? frames - done : FRAMES);
 }
 
 /* one card: the whole buffer queued, the link starts both. Two: the queue at its target, each one started */
@@ -174,7 +182,7 @@ static void restart(void)
     snd_pcm_drop(cp);
     snd_pcm_prepare(pb);
     snd_pcm_prepare(cp);
-    silence(opt.outcard ? (snd_pcm_uframes_t)opt.outfill : buffer);
+    silence(pb, opt.outcard ? (snd_pcm_uframes_t)opt.outfill : buffer);
     if (opt.outcard)
         snd_pcm_start(pb);
     snd_pcm_start(cp);
@@ -185,15 +193,15 @@ static void restart_playback(void)
 {
     snd_pcm_drop(pb);
     snd_pcm_prepare(pb);
-    silence((snd_pcm_uframes_t)opt.outfill);
+    silence(pb, (snd_pcm_uframes_t)opt.outfill);
     snd_pcm_start(pb);
 }
 
 /* cubic (Catmull-Rom) interpolation, stereo; step = input frames per output frame, about 1 */
-static int resample(const float *in, double step, float *out)
+static int resample(struct resampler *rs, const float *in, double step, float *out)
 {
-    static float h[4][2];
-    static double t;
+    float (*h)[2] = rs->h;
+    double t = rs->t;
     int m = 0;
     for (int i = 0; i < FRAMES; i++) {
         memmove(h[0], h[1], 3 * sizeof h[0]);
@@ -207,7 +215,76 @@ static int resample(const float *in, double step, float *out)
             }
         t -= 1.0;
     }
+    rs->t = t;
     return m;
+}
+
+/* PI on the queue's error, at most 0.5%: the ratio of input frames per output frame that keeps the queue at outfill */
+static void queue_pi(snd_pcm_t *h, double *queued, double *sum, double *ratio, long *lo, long *hi, double *ppm)
+{
+    snd_pcm_sframes_t q;
+    if (snd_pcm_delay(h, &q))
+        return;
+    if (q < *lo)
+        *lo = q;
+    if (q > *hi)
+        *hi = q;
+    *queued += ((double)q - *queued) * (FRAMES / (RATE * 0.2));
+    double err = *queued - opt.outfill;
+    *sum += 5.2e-6 * err * FRAMES / RATE;
+    *sum = *sum > 4e-3 ? 4e-3 : *sum < -4e-3 ? -4e-3 : *sum;
+    double d = 2.1e-5 * err + *sum;
+    *ratio = 1.0 - (d > 5e-3 ? 5e-3 : d < -5e-3 ? -5e-3 : d);
+    *ppm = 1e6 * (*ratio - 1.0);
+}
+
+static void av_close(void)
+{
+    if (av.h)
+        snd_pcm_close(av.h);
+    av.h = 0;
+}
+
+static void av_restart(void)
+{
+    snd_pcm_drop(av.h);
+    snd_pcm_prepare(av.h);
+    silence(av.h, (snd_pcm_uframes_t)opt.outfill);
+    snd_pcm_start(av.h);
+    av.queued = opt.outfill;
+    av.sum = 0.0;
+    av.ratio = 1.0;
+}
+
+/* the block to the AV output; it does not take the card down with it */
+static void av_write(const float *y)
+{
+    static int32_t buf[(FRAMES + 8) * MAX_CH];
+    int16_t *b16 = (int16_t *)buf;
+    float res[2 * (FRAMES + 8)];
+    int n = resample(&av.rs, y, 1.0 / av.ratio, res);
+    for (int f = 0; f < n; f++)
+        for (int c = 0; c < 2; c++) {
+            float s = res[2 * f + c];
+            s = s > CLIP ? CLIP : s < -CLIP ? -CLIP : s;
+            unsigned k = (unsigned)f * av.ch + (unsigned)c;
+            if (av.s16)
+                b16[k] = (int16_t)(s * 32767.0f);
+            else
+                buf[k] = (int32_t)(s * 2147483392.0f);
+        }
+    snd_pcm_sframes_t w = snd_pcm_writei(av.h, buf, (snd_pcm_uframes_t)n);
+    if (w != n) {
+        av.xruns++;
+        if (w == -ENODEV || w == -ESHUTDOWN || av.xruns > 100000) {
+            fprintf(stderr, "audio: the AV output is gone\n");
+            av_close();
+        } else {
+            av_restart();
+        }
+        return;
+    }
+    queue_pi(av.h, &av.queued, &av.sum, &av.ratio, &av.qmin, &av.qmax, &av.ppm);
 }
 
 static void *card_loop(void *unused)
@@ -219,6 +296,8 @@ static void *card_loop(void *unused)
     double queued = opt.outfill, sum = 0.0, ratio = 1.0;    /* two cards: the output's queue, and its correction */
     (void)unused;
     restart();
+    if (av.h)
+        av_restart();
     while (running) {
         snd_pcm_sframes_t r = snd_pcm_readi(cp, in, FRAMES);
         if (r != FRAMES) {
@@ -244,13 +323,13 @@ static void *card_loop(void *unused)
                 level[MAX_CH] = fabsf(y[f]);
         int n = FRAMES;
         if (opt.outcard)
-            n = resample(y, 1.0 / ratio, res);
+            n = resample(&main_rs, y, 1.0 / ratio, res);
         const float *from = opt.outcard ? res : y;
         for (int f = 0; f < n; f++)
             for (int c = 0; c < 2; c++) {
                 float s = from[2 * f + c];
                 s = s > CLIP ? CLIP : s < -CLIP ? -CLIP : s;    /* the interpolation can overshoot */
-                unsigned k = (unsigned)f * play_ch + (unsigned)(c ? opt.out_r : opt.out_l);
+                unsigned k = (unsigned)f * play_ch + (unsigned)(c ? out_r : out_l);
                 if (play_16)
                     out16[k] = (int16_t)(s * 32767.0f);
                 else
@@ -270,20 +349,10 @@ static void *card_loop(void *unused)
         }
         if (!(blocks % 7500))
             failures = 0;
-        snd_pcm_sframes_t q;
-        if (opt.outcard && !snd_pcm_delay(pb, &q)) {     /* PI on the queue's error, at most 0.5% */
-            if (q < q_min)
-                q_min = q;
-            if (q > q_max)
-                q_max = q;
-            queued += ((double)q - queued) * (FRAMES / (RATE * 0.2));
-            double err = queued - opt.outfill;
-            sum += 5.2e-6 * err * FRAMES / RATE;
-            sum = sum > 4e-3 ? 4e-3 : sum < -4e-3 ? -4e-3 : sum;
-            double d = 2.1e-5 * err + sum;
-            ratio = 1.0 - (d > 5e-3 ? 5e-3 : d < -5e-3 ? -5e-3 : d);
-            q_ppm = 1e6 * (ratio - 1.0);
-        }
+        if (opt.outcard)
+            queue_pi(pb, &queued, &sum, &ratio, &q_min, &q_max, &q_ppm);
+        if (av.h)
+            av_write(y);
     }
     return 0;
 }
@@ -303,7 +372,8 @@ static void idle(unsigned ms)
     }
 }
 
-static snd_pcm_t *open_pcm(const char *card, snd_pcm_stream_t dir, unsigned *channels, int *s16)
+/* fill != 0: a playback with its own clock, a buffer for that many frames queued */
+static snd_pcm_t *open_pcm(const char *card, snd_pcm_stream_t dir, unsigned *channels, int *s16, int fill)
 {
     char name[128];
     snd_pcm_t *h;
@@ -317,8 +387,8 @@ static snd_pcm_t *open_pcm(const char *card, snd_pcm_stream_t dir, unsigned *cha
     snd_pcm_hw_params_any(h, hw);
     snd_pcm_uframes_t period = FRAMES, size = (snd_pcm_uframes_t)(FRAMES * opt.periods);
     unsigned rate = RATE;
-    if (opt.outcard && dir == SND_PCM_STREAM_PLAYBACK)      /* room above the target, so a write does not block */
-        size = (snd_pcm_uframes_t)((opt.outfill + FRAMES - 1) / FRAMES + 2) * FRAMES;
+    if (fill && dir == SND_PCM_STREAM_PLAYBACK)             /* room above the target, so a write does not block */
+        size = (snd_pcm_uframes_t)((fill + FRAMES - 1) / FRAMES + 2) * FRAMES;
     *s16 = snd_pcm_hw_params_test_format(h, hw, SND_PCM_FORMAT_S32_LE) < 0;
     if ((e = snd_pcm_hw_params_set_access(h, hw, SND_PCM_ACCESS_RW_INTERLEAVED)) < 0 ||
         (e = snd_pcm_hw_params_set_format(h, hw, *s16 ? SND_PCM_FORMAT_S16_LE : SND_PCM_FORMAT_S32_LE)) < 0 ||
@@ -336,7 +406,7 @@ static snd_pcm_t *open_pcm(const char *card, snd_pcm_stream_t dir, unsigned *cha
         snd_pcm_close(h);
         return 0;
     }
-    if (dir == SND_PCM_STREAM_PLAYBACK)
+    if (dir == SND_PCM_STREAM_PLAYBACK && !fill)
         buffer = size;
     snd_pcm_sw_params_alloca(&sw);
     snd_pcm_sw_params_current(h, sw);
@@ -354,6 +424,7 @@ fail_open:
 
 static void card_close(void)
 {
+    av_close();
     if (pb)
         snd_pcm_close(pb);
     if (cp)
@@ -366,9 +437,14 @@ static void card_close(void)
 /* 1 = the card is open and set up; 0 = not there (yet) */
 static int card_open(void)
 {
-    pb = open_pcm(opt.outcard ? opt.outcard : opt.card, SND_PCM_STREAM_PLAYBACK, &play_ch, &play_16);
-    cp = pb ? open_pcm(opt.card, SND_PCM_STREAM_CAPTURE, &cap_ch, &cap_16) : 0;
-    if (!pb || !cp || (unsigned)opt.in >= cap_ch || (unsigned)opt.out_l >= play_ch || (unsigned)opt.out_r >= play_ch) {
+    pb = open_pcm(opt.outcard ? opt.outcard : opt.card, SND_PCM_STREAM_PLAYBACK, &play_ch, &play_16,
+                  opt.outcard ? opt.outfill : 0);
+    cp = pb ? open_pcm(opt.card, SND_PCM_STREAM_CAPTURE, &cap_ch, &cap_16, 0) : 0;
+    out_l = opt.out_l;
+    out_r = opt.out_r;
+    if (play_ch == 1)                                /* a card with one output: both sides on it */
+        out_l = out_r = 0;
+    if (!pb || !cp || (unsigned)opt.in >= cap_ch || (unsigned)out_l >= play_ch || (unsigned)out_r >= play_ch) {
         if (pb && cp && !told)
             fprintf(stderr, "audio: %u inputs and %u outputs\n", cap_ch, play_ch);
         if (pb && cp)
@@ -380,8 +456,24 @@ static int card_open(void)
         snd_pcm_link(pb, cp);
     told = 0;
     card_up = 1;
+    if (opt.avcard && !opt.outcard) {               /* the same sound on the box's AV too; without it, as it is */
+        av.h = open_pcm(opt.avcard, SND_PCM_STREAM_PLAYBACK, &av.ch, &av.s16, opt.outfill);
+        if (av.h && av.ch < 2) {
+            snd_pcm_close(av.h);
+            av.h = 0;
+        }
+        memset(&av.rs, 0, sizeof av.rs);
+        av.ratio = 1.0;
+        av.queued = opt.outfill;
+        av.sum = 0.0;
+        av.qmin = 1L << 30;
+        av.qmax = 0;
+        if (av.h)
+            printf("audio: also hw:%s %s, %lu frames queued, resampled\n", opt.avcard, av.s16 ? "S16" : "S32",
+                   (unsigned long)opt.outfill);
+    }
     printf("audio: hw:%s %s, in %d; hw:%s %s, out %d %d, %lu frames queued%s\n", opt.card, cap_16 ? "S16" : "S32",
-           opt.in + 1, opt.outcard ? opt.outcard : opt.card, play_16 ? "S16" : "S32", opt.out_l + 1, opt.out_r + 1,
+           opt.in + 1, opt.outcard ? opt.outcard : opt.card, play_16 ? "S16" : "S32", out_l + 1, out_r + 1,
            opt.outcard ? (unsigned long)opt.outfill : (unsigned long)buffer, opt.outcard ? ", resampled" : "");
     return 1;
 }
@@ -416,7 +508,7 @@ void audio_open(const struct audio_options *o)
     in_gain = opt.in_gain;
     out_gain = opt.out_gain;
     snd_lib_error_set_handler(quiet);
-    if (opt.card && opt.outcard && (opt.outfill < 80 || opt.outfill > 1024)) {
+    if (opt.card && (opt.outcard || opt.avcard) && (opt.outfill < 80 || opt.outfill > 1024)) {
         fprintf(stderr, "audio: --outfill is 80 to 1024\n");
         exit(1);
     }
@@ -473,6 +565,12 @@ void audio_report(void)
         printf("out queue: min %ld max %ld frames, clock %+.0f ppm\n", q_min, q_max, q_ppm);
         q_min = 1L << 30;
         q_max = 0;
+    }
+    if (av.h && av.qmax) {
+        printf("av queue: min %ld max %ld frames, clock %+.0f ppm, %u xruns\n", av.qmin, av.qmax, av.ppm,
+               (unsigned)av.xruns);
+        av.qmin = 1L << 30;
+        av.qmax = 0;
     }
     if (cap_ch) {                               /* dBFS; -99 = nothing */
         printf("levels:");

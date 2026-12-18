@@ -5,7 +5,8 @@
  *     #cfg get              answer: one line, "!cfg|key=value|key=value..."
  *     #cfg set KEY VALUE    sets it now, answers as get
  *     #cfg save             keeps the values in waveod.conf, which run-box.sh reads when it starts
- * Keys: ingain outgain (this program's gains) av (the box's analog output) mic pcm (the Momix-Cab's capture and
+ * Keys: restart (set only: box = reboot the TV box), card (set only: auto, gp150, momix, momixusb: runs "./waveod auto|loop|momix", which restarts this program),
+ * ingain outgain (this program's gains) av (the box's analog output) mic pcm (the Momix-Cab's capture and
  * playback volume), 0..100. Main thread only: the mixers go through the ALSA library, no process is started but "iw".
  */
 #define _GNU_SOURCE
@@ -142,6 +143,61 @@ static void conf_set(const char *key, const char *value)
         unlink(tmp);
 }
 
+/* the value of KEY in waveod.conf, up to the first blank; "" if there is none */
+static void conf_get(const char *key, char *value, size_t size)
+{
+    char line[256];
+    size_t klen = strlen(key);
+    FILE *f = fopen(conf_path, "r");
+    value[0] = 0;
+    if (!f)
+        return;
+    while (fgets(line, sizeof line, f))
+        if (!strncmp(line, key, klen) && line[klen] == '=') {
+            snprintf(value, size, "%s", line + klen + 1);
+            value[strcspn(value, " \t\r\n")] = 0;
+            break;
+        }
+    fclose(f);
+}
+
+/* what the panel offers for the card: auto | gp150 | momix (sound only out of the box's AV) | momixusb; any other card
+   waveod uses (waveod card NAME) shows as gp150 */
+static const char *card_mode(void)
+{
+    char v[32], out[32];
+    conf_get("AUTO", v, sizeof v);
+    if (!strcmp(v, "1"))
+        return "auto";
+    conf_get("CARD", v, sizeof v);
+    conf_get("AV", out, sizeof out);
+    return !strcmp(v, "MomixCab") ? (!strcmp(out, "only") ? "momix" : "momixusb") : "gp150";
+}
+
+/* the "waveod" command does it, and restarts this program: it is started on its own, so it outlives it */
+static void choose_card(const char *mode)
+{
+    const char *cmd = !strcmp(mode, "auto")      ? "./waveod auto"
+                      : !strcmp(mode, "gp150")   ? "./waveod loop"
+                      : !strcmp(mode, "momix")   ? "./waveod momix av"
+                      : !strcmp(mode, "momixusb") ? "./waveod momix usb" : 0;
+    char line[96];
+    if (!cmd || !strcmp(mode, card_mode()))
+        return;
+    snprintf(line, sizeof line, "setsid %s >/dev/null 2>&1 </dev/null &", cmd);
+    if (system(line) < 0)
+        perror("settings: waveod");
+}
+
+/* the box restarts: the disk is written first (the root file system commits every 180 s), the answer goes out, then
+   systemctl, from a shell of its own. The waveod.service brings this program back */
+static void restart_box(void)
+{
+    sync();
+    if (system("setsid sh -c 'sleep 1; systemctl reboot' >/dev/null 2>&1 </dev/null &") < 0)
+        perror("settings: reboot");
+}
+
 /* ---- what the panel is told ---- */
 
 static char *out;
@@ -270,6 +326,7 @@ static void report(void)
     add("card", "%s", card ? card : "nenhuma");
     add("outcard", "%s", outcard ? outcard : card ? card : "nenhuma");
     add("cardup", "%d", audio_card_up());
+    add("mode", "%s", card_mode());
 
     wifi(name, sizeof name, ssid, sizeof ssid, &dbm);
     iface(name, ip, sizeof ip, mac, sizeof mac, &link);
@@ -320,9 +377,9 @@ static void report(void)
     struct sysinfo si;
     add("ver", "%s", WAVEOD_VERSION);
 #ifdef WAVEOD_OG
-    add("motor", "og");
+    add("motor", "vfx-arm64");
 #else
-    add("motor", "gp150");
+    add("motor", "vfx-gp150");
 #endif
     add("build", "%s %s", __DATE__, __TIME__);
     if (!uname(&u)) {
@@ -348,7 +405,11 @@ static void set(const char *key, const char *value)
 {
     float in, outg, v = (float)atof(value);
     audio_gains(&in, &outg);
-    if (!strcmp(key, "ingain"))
+    if (!strcmp(key, "card"))
+        choose_card(value);
+    else if (!strcmp(key, "restart") && !strcmp(value, "box"))
+        restart_box();
+    else if (!strcmp(key, "ingain"))
         audio_set_gains(clamp(v, 4.0f), outg);
     else if (!strcmp(key, "outgain"))
         audio_set_gains(in, clamp(v, 3.0f));

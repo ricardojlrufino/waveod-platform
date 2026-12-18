@@ -16,7 +16,8 @@ uint32_t flash_written_at(void);                /* time_ms of the last write, 0 
 
 /* audio.c: the block of 64 in a real-time thread. card 0 = no sound card: blocks of silence, on the clock */
 struct audio_options { const char *card; int in, out_l, out_r, periods, cpu, rt; float in_gain, out_gain;
-                       const char *outcard; int outfill; };   /* outcard 0 = the same card */
+                       const char *outcard; int outfill;      /* outcard 0 = the same card */
+                       const char *avcard; };                  /* avcard: the same sound also on this card, 0 = not */
 void audio_open(const struct audio_options *o);
 void audio_begin(void);
 void audio_end(void);
@@ -50,8 +51,8 @@ int nam_is(const uint8_t *entry);
 int nam_load(int block, const uint8_t *entry);  /* 0 = it did not load */
 void nam_unload(int block);
 void nam_report(void);
-int nam_delay(int block);                       /* waveod-og: blocks its result comes late by (A2 Full) */
-void nam_keep_lite(int block, int on);          /* waveod-og: this one does not play Full now */
+int nam_delay(int block);                       /* waveod-arm64: blocks its result comes late by (A2 Full) */
+void nam_keep_lite(int block, int on);          /* waveod-arm64: this one does not play Full now */
 void nam_process(int block, float *io, const float *knobs, int enabled);
 
 /* ir.c: each DIR/NN-name.wav (48 kHz, mono or the first channel) as a model of the CAB menu, after the factory's
@@ -65,3 +66,12 @@ const uint8_t *ir_entry(int i);
 const char *ir_name(int i);
 int ir_slot(int i);                             /* NN */
 uint32_t ir_word(int i);                        /* what CAB IR's Init takes: the response starts 4 bytes after */
+
+/* ir_conv.c (waveod-arm64, WAVEOD_OG): the IRs ir.c read, convolved here, as models of the CAB menu after the others */
+const int32_t *ir_samples(int i);               /* ir.c: the response of IR i */
+void irc_setup(void);                           /* after ir_scan: the entries */
+const uint8_t *irc_entry(int i);                /* 0 past the last */
+int irc_is(const uint8_t *entry);
+int irc_load(int block, const uint8_t *entry);  /* 0 = it did not load */
+void irc_unload(int block);
+void irc_process(int block, float *io, const float *knobs, int enabled);

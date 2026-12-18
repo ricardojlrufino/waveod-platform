@@ -1,0 +1,4 @@
+# A USB sound card is plugged in: "waveod plug CARD" makes it the card of waveod (AUTO=1 in waveod.conf; the GP-150 with
+# its own channels, any other with input 1 and outputs 1,2). 12 s after the card appears, when the volume scripts of
+# 90-valeton-gp150.rules and 91-momix-cab.rules (10 s) have run. $attr{id} is the card's id, the name of hw:ID.
+SUBSYSTEM=="sound", ACTION=="add", KERNEL=="controlC*", DEVPATH=="*/usb[0-9]*/*", ATTRS{id}=="?*", ENV{WAVEOD_CARD}="$attr{id}", RUN+="/usr/bin/systemd-run --on-active=12s --description=waveod-plug /root/waveod-tvbox/waveod plug $env{WAVEOD_CARD}"
