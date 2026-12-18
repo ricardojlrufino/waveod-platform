@@ -2192,6 +2192,32 @@ def midi_update(image, sym, check):
     check('  muted first, as by A + B', q.regs.get(GPIO1, 0) >> 27 & 1 and not q.regs.get(GPIO2, 0) >> 5 & 1)
 
 
+def usb_full_speed(image, sym, check):
+    """a host without high speed (the ESP32-S3 bridge): MIDI-only configuration, 64-byte bulk, and the MIDI port works"""
+    q = Pedal(image)
+    q.audio = False
+    q.replace_clocks(sym)
+    q.run(700, sym)
+    host = emu_usb.Host(q, sym)
+    q.usb.speed = 0
+    device, config, product = host.enumerate()
+    at, ends, ifaces = 0, [], []
+    while at < len(config):
+        if config[at + 1] == 5:
+            ends.append((config[at + 2], struct.unpack_from('<H', config, at + 4)[0]))
+        if config[at + 1] == 4:
+            ifaces.append(config[at + 2])
+        at += config[at] or len(config)
+    check('full speed: the MIDI-only configuration, interfaces 0 (control) and 1 (MIDI), bulk 0x03 / 0x83 of 64 bytes',
+          product == 'GP-150' and len(config) == 0x65 and at == len(config) and ifaces == [0, 1]
+          and ends == [(0x03, 64), (0x83, 64)], repr((product, len(config), ifaces, ends)))
+    check('  and no audio: setting an audio alternate is refused', not host.set_interface(1, 1))
+    link = emu_usb.Link(host)
+    synced = link.sync()
+    opened = link.transact('open', flash.msg_open(), 0x1070)[1] == 0x1070
+    check('  the editor\'s protocol answers over it', synced and opened, repr((synced, opened)))
+
+
 def midi_presets(image, sym, check):
     """presets of the original arrive over MIDI (utils/presets.py), are saved and, the current one, loaded"""
     def synthetic(name, order, slots):
@@ -2701,6 +2727,7 @@ def main(image_path, elf, trace_path, trace2_path, png=None):
         print('     screen saved to %s' % png)
     effects(image, sym, check, png)
     midi_update(image, sym, check)
+    usb_full_speed(image, sym, check)
     midi_presets(image, sym, check)
     midi_control(image, sym, check)
     jack(image, elf, sym, check)

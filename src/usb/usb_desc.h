@@ -9,6 +9,7 @@
  *   1  "2-In 2-Out": stereo recording and playback only (no MIDI, so no editor);
  *   2  "8-In 6-Out" (waveod's, not the original's): 6-In 4-Out plus the USB loop's channels, recording 7 / 8 and
  *      playback 5 / 6. The original reads any value but 0 as 2-In 2-Out (FUN_000361AC).
+ * At full speed (the host has no high speed) any mode serves one more configuration, MIDI alone (usb_desc_config_fs).
  * Audio is UAC 2.0 at 44.1 kHz (48 kHz in the GP-150 build: USB_AUDIO_RATE), high speed, asynchronous isochronous endpoints with implicit feedback.
  */
 #pragma once
@@ -18,6 +19,7 @@
 #define USB_DESC_CONFIG_2X2_LEN   0xF7
 #define USB_DESC_CONFIG_6X4_LEN   0x1B5
 #define USB_DESC_CONFIG_8X6_LEN   0x1C5
+#define USB_DESC_CONFIG_FS_LEN    0x65
 #define USB_STRINGS               7
 
 /* interfaces and endpoints of the configurations */
@@ -40,6 +42,7 @@ extern const uint8_t usb_desc_qualifier[10];
 extern const uint8_t usb_desc_config_2x2[USB_DESC_CONFIG_2X2_LEN];
 extern const uint8_t usb_desc_config_6x4[USB_DESC_CONFIG_6X4_LEN];
 extern const uint8_t usb_desc_config_8x6[USB_DESC_CONFIG_8X6_LEN];
+extern const uint8_t usb_desc_config_fs[USB_DESC_CONFIG_FS_LEN];     /* full speed: MIDI only, 64-byte bulk */
 
 /* string descriptor `index` into out; its length, -1 = no such string */
 int usb_desc_string(int index, uint8_t *out, int max);

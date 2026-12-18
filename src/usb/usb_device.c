@@ -27,6 +27,7 @@ static struct {
     volatile uint8_t mode;                  /* enum usb_mode the descriptors describe */
     volatile uint8_t want_mode;
     volatile uint8_t configured;
+    volatile uint8_t fs;                    /* configured at full speed: the MIDI-only configuration */
     uint8_t alt[4];                         /* alternate setting of each interface */
     uint8_t halted[2];                      /* bit n: endpoint n halted (OUT, IN) */
     uint32_t off_since;                     /* main loop: when the bus was left for a mode change */
@@ -38,6 +39,10 @@ static struct {
 
 static const uint8_t *config_desc(int *len)
 {
+    if (!usb_dcd_high_speed()) {
+        *len = USB_DESC_CONFIG_FS_LEN;
+        return usb_desc_config_fs;
+    }
     if (dev.mode == USB_MODE_2X2) {
         *len = USB_DESC_CONFIG_2X2_LEN;
         return usb_desc_config_2x2;
@@ -73,11 +78,15 @@ static void reply(const void *data, int len)
 
 static int interfaces(void)
 {
+    if (dev.fs)
+        return 2;
     return dev.mode == USB_MODE_2X2 ? 3 : 4;
 }
 
 static int max_alt(int iface)
 {
+    if (dev.fs)
+        return 0;
     if (iface == USB_IF_AUDIO_REC || iface == USB_IF_AUDIO_PLAY)
         return dev.mode == USB_MODE_2X2 ? 1 : 2;
     return 0;
@@ -93,7 +102,8 @@ static void set_configuration(int on)
     memset(dev.alt, 0, sizeof dev.alt);
     dev.halted[0] = dev.halted[1] = 0;
     dev.configured = (uint8_t)on;
-    if (on && dev.mode != USB_MODE_2X2)
+    dev.fs = (uint8_t)(on && !usb_dcd_high_speed());
+    if (on && (dev.fs || dev.mode != USB_MODE_2X2))
         usb_midi_start();
 }
 
@@ -102,10 +112,12 @@ static int endpoint_valid(uint8_t ep)
     if (!dev.configured)
         return (ep & 0x7f) == 0;
     switch (ep) {
-    case 0x00: case 0x80: case USB_EP_AUDIO_REC: case USB_EP_AUDIO_PLAY:
+    case 0x00: case 0x80:
         return 1;
+    case USB_EP_AUDIO_REC: case USB_EP_AUDIO_PLAY:
+        return !dev.fs;
     case USB_EP_MIDI_OUT: case USB_EP_MIDI_IN:
-        return dev.mode != USB_MODE_2X2;
+        return dev.fs || dev.mode != USB_MODE_2X2;
     }
     return 0;
 }
@@ -253,6 +265,7 @@ static void on_done(uint8_t ep, const uint8_t *data, uint32_t len, int ok)
 static void on_reset(void)
 {
     dev.configured = 0;
+    dev.fs = 0;
     dev.out_pending = 0;
     memset(dev.alt, 0, sizeof dev.alt);
     usb_audio_reset();

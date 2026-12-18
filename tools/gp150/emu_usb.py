@@ -9,7 +9,7 @@ from core import flash
 USB1, PLL_USB1 = 0x402e0000, 0x400d8010
 USBCMD, USBSTS, QHLIST, PORTSC, SETUPSTAT, PRIME, FLUSH, STAT, COMPLETE = (
     USB1 + x for x in (0x140, 0x144, 0x158, 0x184, 0x1ac, 0x1b0, 0x1b4, 0x1b8, 0x1bc))
-UI, URI = 1, 1 << 6
+UI, PCI, URI = 1, 4, 1 << 6
 CIN_LEN = (0, 0, 2, 3, 3, 1, 2, 3, 3, 3, 3, 3, 2, 2, 3, 1)
 
 
@@ -18,6 +18,7 @@ class Controller:
 
     def __init__(self):
         self.sts, self.complete, self.setup_stat, self.primed = 0, 0, 0, {}
+        self.speed = 2                                      # PORTSC speed: 2 high, 0 full (a host without high speed)
 
     def write(self, uc, reg, value, regs):
         if reg == USBSTS:
@@ -51,7 +52,7 @@ class Controller:
         if reg == STAT:
             return sum(1 << b for b in self.primed)
         if reg == PORTSC:
-            return 2 << 26                                  # high speed
+            return self.speed << 26
         if reg == PLL_USB1:
             return value | 0x80000000                       # locked
         return value
@@ -90,6 +91,7 @@ class Host:
 
     def reset(self):
         self.irq(URI)
+        self.irq(PCI)                                       # the controller reports the speed it came up in
 
     def control(self, kind, request, value, index=0, length=0):
         """one control transfer; the data of an IN one, None on a stall"""

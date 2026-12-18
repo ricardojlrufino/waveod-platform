@@ -83,8 +83,9 @@ void usb_midi_clock(void)
 
 void usb_midi_start(void)
 {
-    usb_dcd_ep_open(USB_EP_MIDI_OUT, USB_EP_BULK, 512, 1);
-    usb_dcd_ep_open(USB_EP_MIDI_IN, USB_EP_BULK, 512, 1);
+    uint16_t mps = usb_dcd_high_speed() ? 512 : 64;     /* full speed: 64, as usb_desc_config_fs says */
+    usb_dcd_ep_open(USB_EP_MIDI_OUT, USB_EP_BULK, mps, 1);
+    usb_dcd_ep_open(USB_EP_MIDI_IN, USB_EP_BULK, mps, 1);
     um.rx_armed = um.tx_busy = 0;
     um.up = 1;
     arm_rx();

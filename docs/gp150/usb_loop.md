@@ -48,6 +48,17 @@ goes silent without the computer. The loop's channels are at unity gain whatever
 captures recording 7 (the send; take 7 of the card's 8 channels) and plays the NAM's result on playback 5 / 6. (With the
 original firmware the same program used `--in 2 --out 1,2`.)
 
+## Full speed (a host without high speed)
+
+A host that has only full speed (an ESP32-S3 as a USB host, for a Wi-Fi bridge) does not answer the controller's high-speed
+chirp, and the controller comes up at full speed on its own. The usual configuration does not fit there (bulk of 512 bytes;
+8 channels of 4 bytes at 48 kHz are over a full-speed frame's 1023), so when `usb_dcd_high_speed()` is 0 the device serves
+`usb_desc_config_fs` (`src/usb/usb_desc.c`): interface 0 audio control (UAC 1 header, no units), interface 1 MIDI streaming,
+bulk 0x03 / 0x83 of 64 bytes, 0x65 bytes in all. No audio then (an audio alternate is refused); the MIDI port, the Suite
+protocol and the update work as always, and `usb_midi_start` opens the bulk endpoints at 64. At high speed nothing changes.
+`emu_waveod.py` (`usb_full_speed`) checks the enumeration and that the protocol answers; **not tried on the pedal or with a
+real S3** (the controller's fall back to full speed is the standard behaviour, not seen here).
+
 ## Not done / not verified
 
 - On the pedal: the enumeration, the update over MIDI with the new descriptors, the audio, the latency, the load of the
