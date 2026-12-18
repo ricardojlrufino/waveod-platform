@@ -1,6 +1,7 @@
 /* See gp_app.h. */
 #include "ui/gp150/gp_app.h"
 #include "ui/gp150/gp_midi.h"
+#include "ui/gp150/gp_eq.h"
 #include "ui/i18n.h"
 
 #define FAST_MS 60                      /* detents closer than this on a range of more than 200 steps */
@@ -225,6 +226,7 @@ static int items(void)
     case GP_GLOBAL:   return GLOBAL_ITEMS;
     case GP_EDIT:     return EDIT_ITEMS;
     case GP_MIDI:     return gp_midi_items();
+    case GP_EQ_SCREEN: return EQ_ITEMS;
     case GP_LINK: {
         uint8_t f[LINK_FIELDS];
         const struct control *l = gp_midi_link(gp_state.link, 0);
@@ -262,6 +264,8 @@ static void go_home(void)
     if (gp_state.screen == GP_MIDI || gp_state.screen == GP_LINK)
         gp_presets_midi_save();
     gp_state.learning = 0;
+    if (gp_state.screen == GP_EQ_SCREEN)
+        gp_presets_eq_save();
     gp_state.screen = GP_HOME;
     gp_state.done = 0;
     gp_state.focus = s.home_focus;
@@ -490,6 +494,10 @@ static void back(void)
         gp_state.screen = GP_EDIT;
         gp_state.focus = EDIT_FULL;
         gp_state.row = 0;
+    } else if (gp_state.screen == GP_EQ_SCREEN) {
+        gp_presets_eq_save();
+        gp_state.screen = GP_GLOBAL;
+        gp_state.focus = GLOBAL_EQ;
     } else if (gp_state.screen == GP_LINK) {
         gp_state.screen = GP_MIDI;
         gp_state.focus = gp_state.link;
@@ -748,6 +756,8 @@ static void click(void)
             toggle(gp_state.sel);
     } else if (gp_state.screen == GP_CONTROLS) {
         cycle_feet();
+    } else if (gp_state.screen == GP_EQ_SCREEN) {
+        gp_eq_click(f);
     } else if (gp_state.screen == GP_MIDI) {
         open_link(f);
     } else if (gp_state.screen == GP_LINK) {
@@ -1198,7 +1208,11 @@ static int taps(int foot) { return gp_app_stomp_block(foot, 0) < 0; }
 
 static void global_click(void)
 {
-    if (gp_state.focus == GLOBAL_TEMPO) {
+    if (gp_state.focus == GLOBAL_EQ) {
+        gp_presets_settings_save();
+        gp_state.screen = GP_EQ_SCREEN;
+        gp_state.focus = EQ_ITEM_ON;
+    } else if (gp_state.focus == GLOBAL_TEMPO) {
         tap(s.now);
     } else if (gp_state.focus == GLOBAL_BT) {
         gp_app_bt();
@@ -1345,6 +1359,10 @@ void gp_app_turn(int encoder, int steps, uint32_t now_ms)
     }
     if (gp_state.screen == GP_GLOBAL) {
         global_turn(encoder, steps);
+        return;
+    }
+    if (gp_state.screen == GP_EQ_SCREEN) {
+        gp_eq_turn(gp_state.focus, encoder, steps);
         return;
     }
     if (gp_state.screen == GP_LINK) {
@@ -1817,6 +1835,8 @@ void gp_app_global(void)
     if (gp_state.screen == GP_MIDI || gp_state.screen == GP_LINK)
         gp_presets_midi_save();
     gp_state.learning = 0;
+    if (gp_state.screen == GP_EQ_SCREEN)
+        gp_presets_eq_save();
     if (gp_state.screen == GP_HOME)
         s.home_focus = gp_state.focus;
     s.global_home = 1;                  /* BACK: home */

@@ -6,19 +6,21 @@
 #include "fw/wv_preset.h"
 #include "fw/wv_store.h"
 #include "platform/flash.h"
+#include "platform/sdram.h"
 #include "ui/gp150/gp_app.h"
 #include "ui/gp150/gp_midi.h"
+#include "ui/gp150/gp_eq.h"
 #include "ui/i18n.h"
 
 _Static_assert(SCENE_COUNT == GP_SCENES, "the screen shows A..D");
 _Static_assert(FLASH_WV_STORE == GP_STORE_AT && FLASH_WV_STORE_SIZE == GP_STORE_SIZE, "CMakeLists.txt: GP150_STORE");
 
 static int writable;                    /* the store's area holds nothing but ours */
-static struct preset looked;             /* gp_presets_view's */
-static struct preset work, base;        /* too large for the stack; base: what a preset never saved starts from */
+static struct preset looked SDRAM_BSS;   /* gp_presets_view's */
+static struct preset work SDRAM_BSS, base SDRAM_BSS;    /* too large for the stack; base: what a preset never saved starts from */
 static struct preset_scenes scenes;     /* of the preset in use; the active one is what plays (gp_state.scene) */
 static int chosen;                      /* a scene was picked since the preset was loaded */
-static uint8_t data[WVP_MAX];
+static uint8_t data[WVP_MAX] SDRAM_BSS;
 
 /* the first presets, to have something to play; bits of the blocks: PRE 0, WAH 1, DST 2, NS 3, AMP 4, NR 5, CAB 6,
    EQ 7, MOD 8, DLY 9, RVB 10, VOL 11 */
@@ -36,7 +38,9 @@ static const struct { const char *name; uint16_t on; uint8_t sel; } factory[] = 
 #define SETTINGS_OLD 5
 #define MIDI_KEY 3                      /* the global MIDI table: a control table chunk (fw/wv_preset.h) */
 #define MIDI_BYTES 512
-static struct preset_controls table;    /* too large for the stack */
+#define EQ_KEY 4                        /* the global EQ: u8 version, u8 on, the parameters as floats */
+#define EQ_LEN (2 + (int)sizeof gp_eq.p)
+static struct preset_controls table SDRAM_BSS;   /* too large for the stack */
 
 /* the factory chain, the NR first: each block of the menu of its number (no NS, which has no model), one place free */
 static const int8_t start_chain[GP_PLACES] = { 5, 0, 1, 2, 4, 6, 7, 8, 9, 10, 11, -1 };
@@ -198,6 +202,31 @@ static void unsaved(int n, struct preset *p)
     preset_scenes_reset(p);
 }
 
+void gp_presets_eq_load(void)
+{
+    unsigned len;
+    const uint8_t *r = wvs_get(WVS_MAP, EQ_KEY, &len);
+    gp_eq_defaults();
+    if (!r || len != EQ_LEN || r[0] != 1)
+        return;
+    float p[EQ_PARAMS];
+    memcpy(p, r + 2, sizeof p);
+    for (int k = 0; k < EQ_PARAMS; k++)         /* out of range: the factory's */
+        if (p[k] >= eq_param_ranges[k].min && p[k] <= eq_param_ranges[k].max)
+            gp_eq.p[k] = p[k];
+    gp_eq.on = r[1] != 0;
+}
+
+void gp_presets_eq_save(void)
+{
+    uint8_t now[EQ_LEN] = { 1, (uint8_t)gp_eq.on };
+    memcpy(now + 2, gp_eq.p, sizeof gp_eq.p);
+    unsigned len = 0;
+    const uint8_t *r = wvs_get(WVS_MAP, EQ_KEY, &len);
+    if (writable && !(r && len == EQ_LEN && !memcmp(r, now, EQ_LEN)))
+        wvs_put(WVS_MAP, EQ_KEY, now, EQ_LEN);
+}
+
 void gp_presets_midi_load(void)
 {
     unsigned len;
@@ -281,6 +310,8 @@ void gp_presets_factory(int presets)
     gp_jack(JACK_FS);
     gp_links_global.n = 0;
     gp_presets_midi_save();
+    gp_eq_defaults();
+    gp_presets_eq_save();
     if (!presets || !writable)
         return;
     for (int n = 0; n < PRESET_COUNT; n++) {    /* an empty record over each: as never saved */
@@ -534,4 +565,5 @@ void gp_presets_init(void)
     wvs_open();
     writable = ours();
     gp_presets_midi_load();
+    gp_presets_eq_load();
 }

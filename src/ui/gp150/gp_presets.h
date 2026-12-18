@@ -48,6 +48,10 @@ void gp_presets_factory(int presets);
 void gp_presets_midi_load(void);
 void gp_presets_midi_save(void);
 
+/* The global EQ (gp_eq.h): read at start, written when it differs. */
+void gp_presets_eq_load(void);
+void gp_presets_eq_save(void);
+
 /* Scenes. */
 void gp_presets_scene(int scene);                               /* keep the one in use, play this one */
 void gp_presets_turned(int block, const float before[PRESET_KNOBS]);    /* after a value changed */

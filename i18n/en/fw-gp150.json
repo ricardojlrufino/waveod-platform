@@ -105,5 +105,12 @@
   "fw.gp150.scene_prev": "PREVIOUS",
   "fw.gp150.link_source": "SOURCE",
   "fw.gp150.battery": "BATTERY",
-  "fw.gp150.charging": "CHARGING"
+  "fw.gp150.charging": "CHARGING",
+  "fw.gp150.eq_title": "GLOBAL EQ",
+  "fw.gp150.eq": "EQ",
+  "fw.gp150.eq_locut": "LOW CUT",
+  "fw.gp150.eq_loshelf": "LOW SHELF",
+  "fw.gp150.eq_hishelf": "HIGH SHELF",
+  "fw.gp150.eq_hicut": "HIGH CUT",
+  "fw.gp150.eq_level": "LEVEL"
 }

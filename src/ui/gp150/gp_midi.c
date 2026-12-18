@@ -1,8 +1,9 @@
 /* See gp_midi.h. */
 #include "ui/gp150/gp_midi.h"
 #include "ui/gp150/gp_app.h"
+#include "platform/sdram.h"
 
-struct gp_links gp_links_preset, gp_links_global;
+struct gp_links gp_links_preset SDRAM_BSS, gp_links_global SDRAM_BSS;
 
 static const uint8_t functions[] = { FSF_PRESET_DOWN, FSF_PRESET_UP, FSF_TAP, FSF_TUNER, FSF_MODE };
 static const uint8_t scenes[] = { 0, 1, 2, 3, SCENE_NEXT, SCENE_PREV };

@@ -63,6 +63,9 @@ This replaces the earlier exclusion of the EXP / FS jack; MIDI over BLE beyond w
   bar and GLOBAL > ABOUT. The power controller on LPUART5 is not spoken to, so there are no USB charge settings yet. To
   check: the voltage against a meter, the charge curve, GPIO1.11 unplugged.
 
+- **5. Global EQ:** GLOBAL > EQ (`ui/gp150/gp_eq.c`, waveod's `dsp/global_eq.c` at 48 kHz), after the chain and not on
+  Bluetooth / AUX / USB playback. Emulator only; to check on the pedal: the sound and the DSP load with all eight bands.
+
 **waveOD base: v0.5.0** (since `s21`, 2026-12-13; before v0.2.1; the owner saw `s21` work on the pedal). Branch
 `feature/device-gp150-v050` (merge `ec7dba1`); the old branch `feature/device-gp150` (v0.2.1, `37b6c7f`) stays in
 history only. What the port changed:

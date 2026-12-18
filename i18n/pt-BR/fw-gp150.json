@@ -105,5 +105,12 @@
   "fw.gp150.scene_prev": "ANTERIOR",
   "fw.gp150.link_source": "ORIGEM",
   "fw.gp150.battery": "BATERIA",
-  "fw.gp150.charging": "CARREGANDO"
+  "fw.gp150.charging": "CARREGANDO",
+  "fw.gp150.eq_title": "EQ GLOBAL",
+  "fw.gp150.eq": "EQ",
+  "fw.gp150.eq_locut": "CORTA GRAVES",
+  "fw.gp150.eq_loshelf": "SHELF GRAVE",
+  "fw.gp150.eq_hishelf": "SHELF AGUDO",
+  "fw.gp150.eq_hicut": "CORTA AGUDOS",
+  "fw.gp150.eq_level": "VOLUME"
 }

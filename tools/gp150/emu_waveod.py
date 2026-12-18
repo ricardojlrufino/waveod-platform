@@ -2366,6 +2366,35 @@ def battery(image, elf, sym, check):
     check('battery: ADC1 channel 14 read as millivolts', 3880 <= mv <= 3920, str(mv))
 
 
+def equalizer(image, elf, sym, check):
+    """the global EQ after the chain: off it changes nothing, its level halves the output"""
+    q = Pedal(image)
+    q.replace_clocks(sym)
+    q.run(3000, sym)
+
+    def put(on, k, v):
+        q.uc.mem_write(sym['gp_eq'], struct.pack('<i', on))
+        q.uc.mem_write(sym['gp_eq'] + 4 + 4 * k, struct.pack('<f', v))
+    p = struct.unpack('<i31f', bytes(q.uc.mem_read(sym['gp_eq'], size_of(elf, 'gp_eq'))))
+    check('global EQ: off at the factory, its level at 50', p[0] == 0 and p[31] == 50.0, str(p[:2] + p[-1:]))
+    host = emu_usb.Host(q, sym)
+    host.enumerate()
+    host.set_interface(1, 2)
+
+    def rms():
+        w = host.record(40)
+        x = struct.unpack('<%di' % (sum(len(a) for a in w) // 4), b''.join(w))
+        return (sum(v * v for v in x[2::8]) / max(1, len(x) // 8)) ** 0.5
+
+    host.record(60)
+    flat = rms()
+    put(1, 30, 25.0)                                       # on, level 25: half
+    host.record(150)
+    half = rms()
+    check('  on, at level 25 the chain\'s output (recording 3) is halved', flat > 1000 and 0.4 < half / flat < 0.6,
+          repr((round(flat), round(half))))
+
+
 def suite(image, sym, check):
     """the original's editor protocol (docs/gp150/suite_protocol.md)"""
     q = Pedal(image)
@@ -2568,6 +2597,7 @@ def main(image_path, elf, trace_path, trace2_path, png=None):
     midi_control(image, sym, check)
     jack(image, elf, sym, check)
     battery(image, elf, sym, check)
+    equalizer(image, elf, sym, check)
     suite(image, sym, check)
     scenes(image, sym, check, png)
     stomp_and_menu(image, sym, check, png)

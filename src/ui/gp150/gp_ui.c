@@ -2,6 +2,8 @@
 #include "ui/gp150/gp_ui.h"
 #include "ui/gp150/gp_app.h"
 #include "ui/gp150/gp_midi.h"
+#include "ui/gp150/gp_eq.h"
+#include "dsp/global_eq.h"
 #include "ui/i18n.h"
 #include "ui/images/icons.h"
 #include "ui/theme.h"
@@ -141,6 +143,8 @@ static struct {
     lv_obj_t *item[GLOBAL_ITEMS], *item_text[GLOBAL_ITEMS], *item_icon[GLOBAL_ITEMS];
     lv_obj_t *set_box[3], *set_name[3], *set_value[3], *set_note, *set_more;
     lv_obj_t *midi, *linked, *midi_note;
+    lv_obj_t *eq, *eq_curve, *eq_on, *eq_on_text, *eq_band[EQ_ITEMS - 1], *eq_band_text[EQ_ITEMS - 1];
+    lv_obj_t *eq_title, *eq_box[3], *eq_name[3], *eq_value[3];
     struct { lv_obj_t *box, *cc, *text, *scope; } midi_line[GP_LINK_SHOWN];
     struct { lv_obj_t *box, *name, *value; } field[LINK_FIELDS];
     /* on top */
@@ -1032,6 +1036,12 @@ void gp_ui_show(void)
         gp_ui_create();
     }
     int screen = gp_state.screen;
+    /* the meters lie over every screen: those with something of their own there hide them */
+    int metered = screen != GP_MIDI && screen != GP_LINK && screen != GP_EQ_SCREEN;
+    for (int m = 0; m < 2; m++)
+        for (int i = 0; i < METERS; i++)
+            show(ui.meter[m][i], metered);
+    show(ui.dsp, metered);
     show(ui.home, screen == GP_HOME);
     show(ui.edit, screen == GP_EDIT);
     show(ui.models, screen == GP_MODELS);
@@ -1202,9 +1212,9 @@ static void tuner_create(lv_obj_t *p)
 static void global_create(lv_obj_t *p)
 {
     static const uint16_t names[GLOBAL_ITEMS] = { MSG_GP150_OUTPUT, MSG_GP150_TEMPO, MSG_GP150_DISPLAY, MSG_GP150_FOOTSWITCHES, MSG_SHARED_FN_TUNER,
-        MSG_GP150_BLUETOOTH, MSG_GP150_ABOUT, MSG_GP150_RESET, MSG_GP150_UPDATE };
+        MSG_GP150_BLUETOOTH, MSG_GP150_ABOUT, MSG_GP150_RESET, MSG_GP150_UPDATE, MSG_GP150_EQ };
     static const lv_image_dsc_t *const images[GLOBAL_ITEMS] = {
-        &icon_g_io, &icon_g_latency, &icon_g_display, &icon_g_fs, &icon_g_tuner, &icon_g_bt, &icon_g_system, &icon_g_reset, &icon_g_update };
+        &icon_g_io, &icon_g_latency, &icon_g_display, &icon_g_fs, &icon_g_tuner, &icon_g_bt, &icon_g_system, &icon_g_reset, &icon_g_update, &icon_g_io };
     lv_obj_set_style_bg_color(p, rgb(C_BG), 0);         /* over the meters of the screens below */
     lv_obj_set_style_bg_opa(p, LV_OPA_COVER, 0);
     at(p, 8, 8, &gp_label_11, C_LABEL, T(MSG_GP150_GLOBAL));
@@ -1415,6 +1425,124 @@ static void linked_show(void)
     }
 }
 
+/* ---- the global EQ --------------------------------------------------------------------------------------- */
+
+#define EQ_POINTS 60
+#define CURVE_X 10
+#define CURVE_Y 56
+#define CURVE_W 300
+#define CURVE_H 104                     /* +-20 dB */
+#define BAND_X(i) (3 + (i) * 35)
+#define EQ_BOX_Y 189
+
+static lv_point_precise_t eq_points[EQ_POINTS];
+
+static void eq_create(lv_obj_t *p)
+{
+    static const char *const band[EQ_ITEMS - 1] = { "LC", "LS", "1", "2", "3", "4", "HS", "HC", "LV" };
+    lv_obj_set_style_bg_color(p, rgb(C_BG), 0);         /* over the meters of the screens below */
+    lv_obj_set_style_bg_opa(p, LV_OPA_COVER, 0);
+    at(p, 8, 8, &gp_label_11, C_LABEL, T(MSG_GP150_EQ_TITLE));
+    ui.eq_on = frame(p, 266, 3, 48, 22, C_BORDER_OFF, 3);
+    lv_obj_set_style_bg_opa(ui.eq_on, LV_OPA_COVER, 0);
+    ui.eq_on_text = in(ui.eq_on, &gp_bold_13, C_TEXT, "");
+    for (int i = 0; i < EQ_ITEMS - 1; i++) {
+        ui.eq_band[i] = frame(p, BAND_X(i), 29, 33, 20, C_BORDER_OFF, 3);
+        lv_obj_set_style_bg_opa(ui.eq_band[i], LV_OPA_COVER, 0);
+        ui.eq_band_text[i] = in(ui.eq_band[i], &gp_label_11, C_OFF, band[i]);
+    }
+    rect(p, CURVE_X, CURVE_Y + CURVE_H / 2, CURVE_W, 1, C_LINE);
+    ui.eq_curve = lv_line_create(p);
+    lv_obj_set_style_line_width(ui.eq_curve, 2, 0);
+    lv_obj_set_pos(ui.eq_curve, CURVE_X, CURVE_Y);
+    lv_obj_set_size(ui.eq_curve, CURVE_W + 2, CURVE_H + 2);
+    ui.eq_title = at(p, 8, 170, &gp_bold_13, C_TEXT, "");
+    for (int k = 0; k < 3; k++) {
+        lv_obj_t *o = frame(p, 4 + k * 106, EQ_BOX_Y, 100, 46, C_BORDER_OFF, 4);
+        ui.eq_box[k] = o;
+        ui.eq_name[k] = label(o, &gp_label_11, C_LABEL, "");
+        lv_obj_align(ui.eq_name[k], LV_ALIGN_TOP_MID, 0, 3);
+        ui.eq_value[k] = label(o, &gp_value_20, C_TEXT, "");
+        lv_obj_align(ui.eq_value[k], LV_ALIGN_TOP_MID, 0, 16);
+    }
+}
+
+static void eq_curve_show(void)
+{
+    static struct gp_eq drawn = { -1, { 0 } };
+    static lv_obj_t *of;
+    if (of == ui.eq_curve && !memcmp(&drawn, &gp_eq, sizeof drawn))
+        return;
+    of = ui.eq_curve;
+    drawn = gp_eq;
+    float hz = 20.0f;
+    for (int i = 0; i < EQ_POINTS; i++, hz *= 1.12420f) {       /* 20 Hz .. 20 kHz by equal ratios */
+        float db = global_eq_response_db(gp_eq.p, hz);
+        db = db > 20.0f ? 20.0f : db < -20.0f ? -20.0f : db;
+        eq_points[i].x = (lv_value_precise_t)(i * CURVE_W / (EQ_POINTS - 1));
+        eq_points[i].y = (lv_value_precise_t)(CURVE_H / 2 - (int)(db * (CURVE_H / 2) / 20.0f));
+    }
+    lv_line_set_points(ui.eq_curve, eq_points, EQ_POINTS);
+    lv_obj_invalidate(ui.eq_curve);
+}
+
+/* "950 Hz", "2.5 kHz" */
+static void hz_text(char *to, size_t n, float hz)
+{
+    int v = (int)(hz + 0.5f);
+    if (v < 1000)
+        lv_snprintf(to, n, "%d Hz", v);
+    else
+        lv_snprintf(to, n, "%d.%d kHz", v / 1000, v % 1000 / 100);
+}
+
+static void eq_show(void)
+{
+    int f = gp_state.focus, stage = f - EQ_ITEM_STAGE;
+    eq_curve_show();
+    lv_obj_set_style_line_color(ui.eq_curve, rgb(gp_eq.on ? C_ACC : C_OFF), 0);
+    set_bg(ui.eq_on, gp_eq.on ? C_ACC : C_BG);
+    set_text(ui.eq_on_text, gp_eq.on ? "ON" : "OFF");
+    set_color(ui.eq_on_text, gp_eq.on ? C_BG : C_LABEL);
+    for (int i = 0; i < EQ_ITEMS - 1; i++) {
+        int on = i == GP_EQ_STAGES || gp_eq.p[gp_eq_first(i)] != 0.0f;
+        set_bg(ui.eq_band[i], on && i < GP_EQ_STAGES ? C_ACC : C_BG);
+        set_color(ui.eq_band_text[i], on && i < GP_EQ_STAGES ? C_BG : C_LABEL);
+        set_border(ui.eq_band[i], EQ_ITEM_STAGE + i == f ? C_TEXT : C_BORDER_OFF);
+    }
+    static const uint16_t names[GP_EQ_STAGES] = { MSG_GP150_EQ_LOCUT, MSG_GP150_EQ_LOSHELF, 0, 0, 0, 0,
+                                                  MSG_GP150_EQ_HISHELF, MSG_GP150_EQ_HICUT };
+    char value[3][16] = { "", "", "" }, title[32] = "";
+    const char *name[3] = { 0, 0, 0 };
+    if (f == EQ_ITEM_LEVEL) {
+        lv_snprintf(title, sizeof title, "%s", T(MSG_GP150_EQ_LEVEL));
+        name[0] = T(MSG_GP150_EQ_LEVEL);
+        lv_snprintf(value[0], sizeof value[0], "%d", (int)gp_eq.p[EQ_LEVEL]);
+    } else if (stage >= 0 && stage < GP_EQ_STAGES) {
+        const float *p = gp_eq.p + gp_eq_first(stage);
+        if (names[stage])
+            lv_snprintf(title, sizeof title, "%s · %s", T(names[stage]), p[0] != 0.0f ? "ON" : "OFF");
+        else
+            lv_snprintf(title, sizeof title, "BAND %d · %s", stage - 1, p[0] != 0.0f ? "ON" : "OFF");
+        name[0] = "FREQ";
+        hz_text(value[0], sizeof value[0], p[1]);
+        name[1] = "Q";
+        int q = (int)(p[2] * 100.0f + 0.5f);
+        lv_snprintf(value[1], sizeof value[1], "%d.%02d", q / 100, q % 100);
+        if (gp_eq_has_gain(stage)) {
+            int db = (int)(p[3] + (p[3] < 0 ? -0.5f : 0.5f));
+            name[2] = "GAIN";
+            lv_snprintf(value[2], sizeof value[2], "%s%d dB", db > 0 ? "+" : "", db);
+        }
+    }
+    set_text(ui.eq_title, title);
+    for (int k = 0; k < 3; k++) {
+        show(ui.eq_box[k], name[k] != 0);
+        set_text(ui.eq_name[k], name[k] ? name[k] : "");
+        set_text(ui.eq_value[k], value[k]);
+    }
+}
+
 static void more_create(lv_obj_t *s)
 {
     menu_create(ui.menu = screen_box(s));
@@ -1424,6 +1552,7 @@ static void more_create(lv_obj_t *s)
     global_create(ui.global = screen_box(s));
     midi_create(ui.midi = screen_box(s));
     linked_create(ui.linked = screen_box(s));
+    eq_create(ui.eq = screen_box(s));
 }
 
 static void full_show(void)
@@ -1611,6 +1740,7 @@ static void more_show(int screen)
     show(ui.global, screen == GP_GLOBAL);
     show(ui.midi, screen == GP_MIDI);
     show(ui.linked, screen == GP_LINK);
+    show(ui.eq, screen == GP_EQ_SCREEN);
     if (screen == GP_MENU)
         for (int i = 0; i < MENU_ITEMS; i++) {
             uint32_t ink = i == gp_state.focus ? C_ACC : C_LABEL;
@@ -1629,6 +1759,8 @@ static void more_show(int screen)
         midi_show();
     else if (screen == GP_LINK)
         linked_show();
+    else if (screen == GP_EQ_SCREEN)
+        eq_show();
 }
 
 /* x, y, width, height, as focus_area */
@@ -1641,6 +1773,8 @@ static lv_area_t more_focus(int screen, int f)
                             : (lv_area_t){ 1, FULL_Y + (f - FULL_ROW) * FULL_H, 318, FULL_H - 2 };
     if (screen == GP_CONTROLS)
         return (lv_area_t){ 2 + (f % 2) * 159, 39 + (f / 2) * 29, 157, 29 };
+    if (screen == GP_EQ_SCREEN)
+        return f == EQ_ITEM_ON ? (lv_area_t){ 264, 1, 52, 26 } : (lv_area_t){ BAND_X(f - 1) - 1, 28, 35, 22 };
     if (screen == GP_MIDI)
         return (lv_area_t){ 1, MIDI_Y - 1 + (f < GP_LINK_SHOWN ? f : GP_LINK_SHOWN - 1) * MIDI_H, 318, MIDI_H };
     if (screen == GP_LINK)

@@ -19,6 +19,8 @@
  * the pedal's own blocks after it going on as usual. With no USB Loop block the return is ignored and the guitar goes in
  * as always. The loop's channels are at unity: a plugin sets its level.
  */
+#include "dsp/global_eq.h"
+#include "ui/gp150/gp_eq.h"
 #include "board/gp150/board.h"
 #include "board/gp150/board_v111.h"
 #include "board/gp150/rt1062/board.h"
@@ -63,6 +65,7 @@ static const struct i2c_bus codec_bus = { .scl_gpio = GPIO3, .scl = 4, .sda_gpio
 static volatile uint32_t blocks;
 static volatile int running, muted, mono_r;
 static volatile float volume;                       /* wanted output gain */
+static struct global_eq eq;              /* all zeros is its start (global_eq_init) */
 static volatile float peak_in, peak_out;            /* in effect units, for the screen's meters */
 static volatile int tuner_feed, tuner_mute;
 static volatile uint32_t tuner_head;                /* written by the interrupt */
@@ -230,6 +233,7 @@ void audio_irq(void)
     }
     if (running) {
         fx_process(io, aux);
+        global_eq_process(&eq, io, FRAMES, gp_eq.p, (int)gp_eq.on);  /* not on what comes from outside */
         float wanted = volume;
         for (int i = 0; i < FRAMES; i++) {
             gain = wanted > gain + VOL_STEP ? gain + VOL_STEP : wanted < gain - VOL_STEP ? gain - VOL_STEP : wanted;
