@@ -117,6 +117,43 @@ class Host:
         self.control(0x00, 9, 1)
         return device, config, product
 
+    def clock_rate(self):
+        """the audio clock source's GET_CUR sampling frequency (UAC 2.0, entity 0x11 on interface 0), None on a stall"""
+        data = self.control(0xa1, 1, 0x0100, 0x1100, 4)
+        return struct.unpack('<I', data)[0] if data and len(data) == 4 else None
+
+    def set_interface(self, iface, alt):
+        return self.control(0x01, 11, alt, iface) is not None
+
+    def stream(self, ms, play=None):
+        """`record` while the computer also plays: `play(n)` returns frame n's six playback samples (int32 each, 24 bits in
+        4 bytes), sent on the playback endpoint (0x01, bit 1) as the 6 frames of a microframe, 8 microframes a millisecond"""
+        packets, n = [], 0
+        for _ in range(ms):
+            self.p.run(1, self.sym)
+            self.p.audio_block(self.sym)
+            for _ in range(8):
+                if play and 1 in self.c.primed:
+                    self._take(1, b''.join(struct.pack('<6i', *play(n + i)) for i in range(6)))
+                    n += 6
+                if 17 in self.c.primed:
+                    packets.append(self._take(17))
+        return packets
+
+    def record(self, ms):
+        """the isochronous packets the pedal sends on the recording endpoint (0x81, bit 17) during `ms` milliseconds,
+        one audio block a millisecond (called here: the emulated NVIC_ISER keeps only the last write, so the audio
+        interrupt's bit, set by audio_start, is often gone)"""
+        packets = []
+        for _ in range(ms):
+            self.p.run(1, self.sym)
+            self.p.audio_block(self.sym)
+            for _ in range(8):                              # a completed transfer is queued again at once
+                if 17 not in self.c.primed:
+                    break
+                packets.append(self._take(17))
+        return packets
+
     def send(self, message):
         """one SysEx to the pedal as USB MIDI event packets, then time for its main loop"""
         packets = bytearray()

@@ -109,12 +109,13 @@ if(WAVEOD_FW)
         src/board/gp150/flash.c src/board/qme200/flexspi.c src/board/qme200/fmt.c
         src/board/gp150/bt.c src/board/gp150/bt_link.c src/board/gp150/bt_suite.c
         src/board/gp150/usb.c src/board/gp150/midi_in.c src/board/gp150/suite.c src/board/gp150/vfx.c src/board/qme200/usb_dcd.c src/usb/usb_midi.c
+        src/usb/usb_device.c src/usb/usb_audio.c src/usb/usb_desc.c
         ${GP150_UI_SOURCES} src/model/tuner.c src/dsp/pitch.c src/dsp/polytune.c src/dsp/rfft.c src/board/qme200/libm.c
         src/board/gp150/main.c src/board/gp150/rt1062/system.c src/board/gp150/rt1062/clock.c src/board/gp150/rt1062/time.c
         src/board/gp150/rt1062/safety.c src/board/qme200/i2c_soft.c src/board/qme200/libc.c)
     set_target_properties(gp150-min PROPERTIES OUTPUT_NAME gp150-min.elf LINK_DEPENDS "${GP150_LD}")
     target_include_directories(gp150-min PRIVATE config/gp150 ${APP_INCLUDES} config/freestanding)
-    target_compile_definitions(gp150-min PRIVATE ${GP150_STORE} PITCH_RATE=24000.0f)
+    target_compile_definitions(gp150-min PRIVATE ${GP150_STORE} PITCH_RATE=24000.0f USB_AUDIO_RATE=48000u USB_IDENT_GP150)
     target_compile_options(gp150-min PRIVATE ${FW_OPT} ${COMMON_FLAGS} ${FW_FLAGS})
     target_link_options(gp150-min PRIVATE -T "${GP150_LD}" -Wl,--gc-sections -Wl,--entry=reset_handler
                         -Wl,-Map=${CMAKE_BINARY_DIR}/gp150-min.map)

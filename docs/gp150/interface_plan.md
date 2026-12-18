@@ -22,8 +22,8 @@ record it in its stage.
 | Item | What is missing | What to reuse |
 |---|---|---|
 | Global EQ (group 4 of GLOBAL) | waveOD's DSP, ranges and curve at 48 kHz; a new 320×240 screen | "Survey of waveOD", below |
-| USB audio | the GP-150 build has only USB MIDI; descriptors and 48 kHz | `src/usb/usb_audio.c`; [port_notes.md](port_notes.md) (USB) |
-| USB Audio setting: Dry / Wet for USB L and R | the original firmware lets the owner set each of the left and right USB channels to Dry or Wet; waveOD has no such setting (asked by the owner, 2026-12-16). Screen in GLOBAL, kept with the settings; which of the recording and playback channels it moves is still to be read in the original | the USB audio and loop of branch `feature/gp150-usb-loop` (`src/board/gp150/audio.c`, `docs/gp150/usb_loop.md`) |
+| USB audio | **in the build, untested on the pedal**: 48 kHz, 6 in / 4 out or 8 in / 6 out, with the USB loop (send / return) | `src/usb/usb_audio.c`; [usb_loop.md](usb_loop.md) |
+| USB Audio setting: Dry / Wet for USB L and R | the original firmware lets the owner set each of the left and right USB channels to Dry or Wet; waveOD has no such setting (asked by the owner, 2026-12-16). Screen in GLOBAL, kept with the settings; which of the recording and playback channels it moves is still to be read in the original | the USB audio and loop (`src/board/gp150/audio.c`, `docs/gp150/usb_loop.md`) |
 | waveOD Studio MIDI protocol (control from the computer) | today only update and preset store (`midi_in.c`) | `src/editor/`, `studio/` |
 | NAM and SnapTone captures | the NS block does not load (needs a capture); sending from the computer | `src/nam/` |
 | IR upload | user IRs do not show in the CAB list; sending from the computer | `src/fw/ir_store.c`, `ir_fs.c` |

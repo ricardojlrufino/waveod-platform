@@ -13,6 +13,7 @@ void audio_mute(int on);            /* faded */
 void audio_set_mono(int on);        /* output R a copy of L, the outside inputs too */
 int audio_outputs_poll(void);               /* every 10 ms; 1 = the analog outputs are released */
 void audio_set_volume(uint32_t v);          /* 0..255, the VOL knob; reached in small steps */
+void audio_loop_insert(float *io, int frames, float mix);   /* the USB Loop block: send, then the return in its place */
 void audio_peaks(float *in, float *out);    /* since the last call, 1.0 = full scale of the converters */
 
 /* keys.c: bit set = pressed; bits as in the original app (docs/gp150/port_notes.md) */

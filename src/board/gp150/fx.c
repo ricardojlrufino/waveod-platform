@@ -115,6 +115,29 @@ static void add_model(int menu, const uint8_t *entry)
     nmodels[menu]++;
 }
 
+/* The USB Loop, a model of the AMP menu with no module of its own (a library entry laid out as in
+   tools/gp150/core/library.py, nothing to load): its place in the chain is the loop's insertion point, and the
+   audio code does the rest (audio_loop_insert). One knob: how much of the return replaces the signal. */
+#define LOOP_ID   0x04ff0001u
+static const struct {
+    uint32_t head[13];                          /* the entry's header: only the magic is read */
+    uint32_t id, name, type, link;              /* meta, at 0x34 */
+    uint16_t cost, nparams;
+    uint32_t params;
+    uint32_t pname;                             /* the parameter, 24 bytes */
+    float min, max, step, value;
+    uint8_t knob, f1, f2, f3;
+    char text[12], type_text[4], pname_text[4];
+} loop_entry = {
+    .head = { [1] = 0x7c, [4] = 0x34, [5] = LOOP_ID, [9] = MAGIC },
+    .id = LOOP_ID, .name = 0x64, .type = 0x70, .link = (uint32_t)-1,
+    .cost = 1, .nparams = 1, .params = 0x4c,
+    .pname = 0x74, .min = 0.0f, .max = 100.0f, .step = 1.0f, .value = 100.0f,
+    .text = "USB Loop", .type_text = "USB", .pname_text = "Mix",
+};
+_Static_assert(__builtin_offsetof(__typeof__(loop_entry), text) == 0x64, "loop entry layout");
+static uint8_t is_loop[GP_BLOCKS];              /* the block holds the USB Loop */
+
 static uint32_t id_of(const uint8_t *entry) { return *(const uint32_t *)(entry + 0x34); }
 
 static int from_factory(const uint8_t *entry) { return (uint32_t)(uintptr_t)entry - LIBRARY < 0x200000u; }
@@ -132,6 +155,8 @@ static void find_models(int menu)
         if (e[9] == MAGIC && !same(entry_text(entry, 2), "None"))    /* +0x24 magic */
             add_model(menu, entry);
     }
+    if (menu == 4)
+        add_model(menu, (const uint8_t *)&loop_entry);
     for (int i = 0; i < vfx_count(); i++) {
         int of, known = 0;
         const uint8_t *entry = vfx_entry(i, &of);
@@ -256,12 +281,17 @@ static uint32_t find_place(int menu, int kind, uint32_t from)
 static int load(int b)
 {
     process_at[b] = 0;                          /* the audio interrupt leaves the windows alone */
+    is_loop[b] = 0;
     __asm volatile("dsb");
     int menu = menu_of[b];
     if (menu < 0 || !nmodels[menu])
         return 0;
     const struct window *w = &window[menu];
     const uint8_t *entry = entry_of(b, model[b]);
+    if (entry == (const uint8_t *)&loop_entry) {        /* nothing to load: the audio code is the module */
+        is_loop[b] = 1;
+        return 0;
+    }
     const uint32_t *e = (const uint32_t *)entry;
     uint32_t total = e[1], code_off = e[2], code_size = e[3], init = e[7], process = e[8];
     uint32_t const_size = total - code_off - code_size;
@@ -306,6 +336,7 @@ int gp_fx_assign(int b, int menu)
     if (menu == menu_of[b])
         return 0;
     process_at[b] = 0;
+    is_loop[b] = 0;
     __asm volatile("dsb");
     menu_of[b] = -1;
     nshown[b] = 0;
@@ -528,6 +559,11 @@ void gp_fx_tempo(int bpm)
 
 static void run(uint32_t b, float *io, float *aux)
 {
+    if (is_loop[b]) {
+        if (enabled[b])
+            audio_loop_insert(io, FX_FRAMES, knobs[b][0]);
+        return;
+    }
     if (process_at[b])
         module_call_process(process_at[b], io, FX_FRAMES, knobs[b], aux, &enabled[b], beat_ms[b], extra[b]);
 }
