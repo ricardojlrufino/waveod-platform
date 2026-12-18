@@ -23,10 +23,26 @@ record it in its stage.
 |---|---|---|
 | Global EQ (group 4 of GLOBAL) | waveOD's DSP, ranges and curve at 48 kHz; a new 320×240 screen | "Survey of waveOD", below |
 | USB audio | the GP-150 build has only USB MIDI; descriptors and 48 kHz | `src/usb/usb_audio.c`; [port_notes.md](port_notes.md) (USB) |
+| USB Audio setting: Dry / Wet for USB L and R | the original firmware lets the owner set each of the left and right USB channels to Dry or Wet; waveOD has no such setting (asked by the owner, 2026-12-16). Screen in GLOBAL, kept with the settings; which of the recording and playback channels it moves is still to be read in the original | the USB audio and loop of branch `feature/gp150-usb-loop` (`src/board/gp150/audio.c`, `docs/gp150/usb_loop.md`) |
 | waveOD Studio MIDI protocol (control from the computer) | today only update and preset store (`midi_in.c`) | `src/editor/`, `studio/` |
 | NAM and SnapTone captures | the NS block does not load (needs a capture); sending from the computer | `src/nam/` |
 | IR upload | user IRs do not show in the CAB list; sending from the computer | `src/fw/ir_store.c`, `ir_fs.c` |
 | Bluetooth and AUX volume | a setting for each input in GLOBAL | [bluetooth.md](bluetooth.md) |
+
+## Order of work (redone 2026-12-17, to be confirmed by the owner)
+
+The drum machine is out. OpenGP150 (GPL-3.0; waveod is MIT) is only a hardware reference: no code is copied from it.
+This replaces the earlier exclusion of the EXP / FS jack; MIDI over BLE beyond what already receives stays out.
+
+| # | Item | Contents | Starts from |
+|---|---|---|---|
+| 1 | USB audio | merge `feature/gp150-usb-loop` (audio and loop, never tried on the pedal); prove enumeration, update over MIDI, audio and load; then the Dry / Wet setting of USB L / R | `usb_loop.md` |
+| 2 | MIDI control with tables | waveod's control table per preset and global (footswitches and CC): CC over USB, then the CONTROLS screens redrawn for 320×240 | `model/control.c`, `ui/midi_control.c`, `docs/controls.md` |
+| 3 | EXP / FS jack | expression pedal, external footswitches, TRS MIDI IN, all as sources of the same table | `model/expression.c`; OpenGP150 for pins and mux |
+| 4 | Battery and charging | read only first (power controller on LPUART5), settings later | OpenGP150 for the protocol, checked against the original |
+| 5 | Global EQ | as in "Survey of waveOD" | `dsp/global_eq.c` |
+| 6 | NAM / SnapTone and IR upload | captures in NS, user IRs in CAB, sent from the computer | `src/nam/`, `fw/ir_store.c` |
+| 7 | Looper | | `engine/looper.c` |
 
 **waveOD base: v0.5.0** (since `s21`, 2026-12-13; before v0.2.1; the owner saw `s21` work on the pedal). Branch
 `feature/device-gp150-v050` (merge `ec7dba1`); the old branch `feature/device-gp150` (v0.2.1, `37b6c7f`) stays in
