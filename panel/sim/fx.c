@@ -60,7 +60,7 @@ void sim_restart(void)
 }
 const uint8_t *fx_entry(int menu, int index, int *count, int *installed)
 {
-#ifdef WAVEOD_OG                        /* como o waveod-og: três por menu, todos pela lista, com este nome de tipo */
+#ifdef WAVEOD_OG                        /* como o waveod-arm64: três por menu, todos pela lista, com este nome de tipo */
     static uint8_t own[0x100];
     int some = cat_menus[menu].count < 3 ? cat_menus[menu].count : 3;
     *count = some;

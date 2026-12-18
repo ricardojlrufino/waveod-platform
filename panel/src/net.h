@@ -19,6 +19,7 @@ NetState netState();
 uint32_t netRevision();                 // muda quando algo abaixo muda
 const char *netError();                 // "" = deu certo
 const char *netSaved();                 // a rede guardada, "" = nenhuma
+bool netLink(char *ssid, int *rssi, char *ip);   // o Wi-Fi do próprio painel agora (ssid 33, ip 16); false = desligado ou sem rede
 
 void netScan();
 int netNetworks(const NetNetwork **list);

@@ -665,7 +665,7 @@ static void listShow() {
   lv_obj_clean(ui.list);
   const cat_effect *now = present(modelBlock) ? pedal_effect(modelBlock) : nullptr;
   int n = 0, chosenAt = -1;
-  if (vfxSlot(modelKind) && !pedal_own()) {       // o primeiro: a vitrine do site, já neste tipo
+  if (vfxSlot(modelKind)) {       // o primeiro: a vitrine do site, já neste tipo (na TV box, as versões dela)
     const VfxItem *all;
     const int total = vfxList(&all);
     int same = 0;
@@ -1222,6 +1222,7 @@ void uiCreate() {
 
 void uiShow(int link, uint32_t nowMs) {
   now = nowMs;
+  vfxNative(pedal_own());                       // a TV box traz as versões vfx-arm64 da vitrine; a pedaleira, as da GP-150
   shopShow();
   boxScreenShow(nowMs);
   settingsShow(nowMs);

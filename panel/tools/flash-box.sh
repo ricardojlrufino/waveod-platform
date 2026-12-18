@@ -24,7 +24,7 @@ ssh $quiet "$box" sh -s -- "$dir" "$image" "${BAUD:-921600}" <<'BOX'
 cd "$1" || exit 1
 trap '' PIPE HUP                                # a dropped SSH session must not leave the services stopped
 was_running=
-pgrep -x 'waveod-(box|og)' >/dev/null && was_running=1
+pgrep -x 'waveod-(box|arm64)' >/dev/null && was_running=1
 services=
 restore() {
     [ -z "$services" ] || systemctl start $services

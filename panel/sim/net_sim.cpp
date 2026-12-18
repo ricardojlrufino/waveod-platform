@@ -51,6 +51,11 @@ NetState netState() { return state; }
 uint32_t netRevision() { return revision; }
 const char *netError() { return error; }
 const char *netSaved() { return saved; }
+bool netLink(char *ssid, int *rssi, char *ip) {
+  strcpy(ssid, "CasaWiFi"), strcpy(ip, "192.168.1.77");
+  *rssi = -61;
+  return true;
+}
 void netScan() { go(NetState::Scanning); }
 int netNetworks(const NetNetwork **l) { return *l = list, nets; }
 void netJoin(const char *, const char *p) { good = !*p || !strcmp(p, "12345678"); go(NetState::Joining); }

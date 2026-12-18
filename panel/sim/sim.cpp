@@ -36,6 +36,7 @@ extern "C" uint32_t time_ms(void) { return now; }
 // A box que responde aos ajustes: os mesmos campos que o waveod manda (src/platform/linux/settings.c).
 static float cfgIn = 1.0f, cfgOut = 0.5f;
 static int cfgAv = 80, cfgMic = 95, cfgPcm = -1;
+void settingsRestartPanel() { printf("ajuste: reinicia o painel\n"); }
 void settingsSend(const char *command) {
   char key[16], line[1536];
   float v;
@@ -52,7 +53,7 @@ void settingsSend(const char *command) {
   snprintf(line, sizeof line,
            "!cfg|ingain=%.2f|outgain=%.2f|av=%d|mic=%d|pcm=%d|card=MomixCab|outcard=aq222|cardup=1|wssid=CasaWiFi|wdbm=-58|"
            "wip=192.168.0.45|wmac=00:01:12:25:c9:f2|wlink=1|eip=|emac=3c:e5:b4:24:16:fb|elink=0|dtotal=14500|dfree=9320|mtotal=1900|"
-           "mfree=1250|nam=3|nammb=21|ver=0.5.0|motor=og|build=Dec 17 2026 23:34:14|kernel=6.18.55-meson64 aarch64|host=tvbox|"
+           "mfree=1250|nam=3|nammb=21|ver=0.5.0|motor=vfx-arm64|build=Dec 17 2026 23:34:14|kernel=6.18.55-meson64 aarch64|host=tvbox|"
            "up=2754|temp=61.9\n", (double)cfgIn, (double)cfgOut, cfgAv, cfgMic, cfgPcm);
   settingsLine(line);
 }

@@ -9,3 +9,4 @@ void settingsOpen();
 void settingsShow(uint32_t nowMs);
 void settingsLine(const char *line);    // a resposta do waveod, "!cfg|..."
 void settingsSend(const char *command); // quem tem a serial: "get", "set av 80", "save" (main.cpp; o simulador anota)
+void settingsRestartPanel();         // reinicia o ESP32 (main.cpp: ESP.restart(); o simulador anota)

@@ -20,9 +20,9 @@
 static const char *URL =
     "https://firestore.googleapis.com/v1/projects/tonefx-marketplace/databases/(default)/documents/effects"
     "?prettyPrint=false&pageSize=10&mask.fieldPaths=name&mask.fieldPaths=slot&mask.fieldPaths=author&mask.fieldPaths=price"
-    "&mask.fieldPaths=dsp&mask.fieldPaths=target&mask.fieldPaths=targets&mask.fieldPaths=version&mask.fieldPaths=files.vfx&mask.fieldPaths=files.cover&mask.fieldPaths=ports.gp150.file&mask.fieldPaths=fxid&mask.fieldPaths=description";
+    "&mask.fieldPaths=dsp&mask.fieldPaths=target&mask.fieldPaths=targets&mask.fieldPaths=version&mask.fieldPaths=files.vfx&mask.fieldPaths=files.cover&mask.fieldPaths=ports&mask.fieldPaths=fxid&mask.fieldPaths=description";
 static const char *CACHE = "/vfx.bin";
-static constexpr uint32_t MAGIC = 0x33584656;   // muda junto com VfxItem
+static constexpr uint32_t MAGIC = 0x34584656;   // muda junto com VfxItem
 static constexpr uint32_t JOIN_MS = 15000;
 
 // A página de entrada do site (fx-studio: cloud/DeviceLogin.tsx) e os serviços do Firebase que ela usa. A chave é a pública
@@ -40,7 +40,7 @@ struct CacheHead {
   char when[12];
 };
 
-static VfxItem *items, *incoming;
+static VfxItem *items, *incoming, *view;       // view: só os que têm versão para o pedal ligado (vfxList)
 static int count, incomingCount;
 static char when[12], incomingWhen[12];
 static NetNetwork networks[NETWORKS_MAX], found[NETWORKS_MAX];
@@ -271,7 +271,7 @@ static String fileUrl(const VfxItem &e, const char *file) {     // "" = nome est
 }
 
 static void doDownload() {
-  const String url = fileUrl(wanted, wanted.file);
+  const String url = fileUrl(wanted, vfxFile(wanted));
   if (!url.length()) return fail("Endereço inválido");
   WiFiClientSecure client;
   client.setCACert(GOOGLE_ROOTS);
@@ -284,7 +284,7 @@ static void doDownload() {
   if (code == 200 && http.getSize() <= JSON_MAX) {
     const String body = http.getString();
     boxLen = vfxBox(body.c_str(), box, FILE_MAX);
-    if (!boxLen) fail("O arquivo não tem a versão da GP-150");
+    if (!boxLen) fail(vfxNative() ? "O arquivo não tem a versão para este equipamento" : "O arquivo não tem a versão da GP-150");
   } else if (code == 401) {
     idToken.clear();
     fail("O site recusou o acesso: tente de novo");
@@ -420,6 +420,7 @@ void netBegin() {
   }, heap_caps_free);
   items = (VfxItem *)ps_calloc(VFX_MAX, sizeof(VfxItem));
   incoming = (VfxItem *)ps_calloc(VFX_MAX, sizeof(VfxItem));
+  view = (VfxItem *)ps_calloc(VFX_MAX, sizeof(VfxItem));
   box = (uint8_t *)ps_malloc(FILE_MAX);
   token = (char *)ps_calloc(1, TOKEN_MAX);
   newToken = (char *)ps_calloc(1, TOKEN_MAX);
@@ -511,6 +512,19 @@ static void startSaved(Job j) {
   start(j);
 }
 
+bool netLink(char *ssidOut, int *rssi, char *ip) {
+  ssidOut[0] = ip[0] = 0;
+  *rssi = 0;
+  if (state != NetState::Idle && state != NetState::Waiting && state != NetState::Loading && state != NetState::Pictures &&
+      state != NetState::Checking && state != NetState::Downloading)
+    return false;                               // procurando ou entrando: o rádio está sendo mexido
+  if (WiFi.status() != WL_CONNECTED) return false;
+  strlcpy(ssidOut, WiFi.SSID().c_str(), 33);
+  *rssi = WiFi.RSSI();
+  strlcpy(ip, WiFi.localIP().toString().c_str(), 16);
+  return true;
+}
+
 void netRefresh() { startSaved(LIST); }
 
 void netLogin() { startSaved(LOGIN); }
@@ -558,5 +572,17 @@ int netCover(const VfxItem &item, uint8_t **file) {
   return 0;
 }
 
-int vfxList(const VfxItem **list) { return *list = items, items ? count : 0; }
+int vfxList(const VfxItem **list) {
+  static uint32_t fromRevision = ~0u;           // para que pedal e de qual lista a vista foi feita
+  static int shown;
+  static bool fromNative;
+  if (!items || !view) return *list = items, 0;
+  if (fromRevision != revision || fromNative != vfxNative()) {
+    fromRevision = revision, fromNative = vfxNative(), shown = 0;
+    for (int i = 0; i < count; i++)
+      if (vfxFits(items[i])) view[shown++] = items[i];
+  }
+  *list = view;
+  return shown;
+}
 const char *vfxWhen() { return when; }

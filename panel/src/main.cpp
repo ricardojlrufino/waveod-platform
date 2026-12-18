@@ -50,6 +50,7 @@ static void touchCb(lv_indev_t *, lv_indev_data_t *data) {
 // Os ajustes da box: um pedido do painel é uma linha "#cfg ..." fora dos quadros (src/platform/linux/settings.c).
 void settingsSend(const char *command) { Serial.printf("\n#cfg %s\n", command); }
 void vncSend(const char *command) { Serial.printf("\n#vnc %s\n", command); }
+void settingsRestartPanel() { delay(200), ESP.restart(); }
 
 void setup() {
   Serial.setRxBufferSize(RX_BUFFER);

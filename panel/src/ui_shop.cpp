@@ -280,6 +280,8 @@ static void listShow() {
   if (rows) return;
   if (n) {
     message(70, "Nenhum efeito deste tipo publicado ainda");
+  } else if (vfxNative() && refreshed && netState() == NetState::Idle) {
+    message(50, "Nenhum efeito do site tem versão para este equipamento ainda (vfx-arm64)");
   } else if (netState() != NetState::Idle) {
     message(70, "Buscando os efeitos...");
   } else if (!netSaved()[0]) {
@@ -528,7 +530,8 @@ void shopShow() {
   setText(ui.wifiStatus, text);
   setColor(ui.wifiStatus, !doing && netError()[0] ? C_CLIP : C_OFF);
   setColor(ui.refreshText, doing ? C_DIM : C_TEXT);
-  if (s != was && was != NetState::Pictures && (s == NetState::Idle || was == NetState::Idle || s == NetState::Pictures)) {
+  if (s != was && (was != NetState::Pictures || (s == NetState::Idle && !n)) &&
+      (s == NetState::Idle || was == NetState::Idle || s == NetState::Pictures)) {
     listShow();
     networksShow();
   }

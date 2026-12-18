@@ -6,14 +6,19 @@
 #include <string.h>
 
 #include "ui_parts.h"
+#include "net.h"
 #include "ui_vnc.h"
 
 #ifndef PANEL_VERSION
 #define PANEL_VERSION "dev"
 #endif
 
-static constexpr int TABS = 4, SLIDERS = 5, ASK_MS = 1500, LOST_MS = 4500, HOLD_MS = 1800, SEND_MS = 80;
+static constexpr int TABS = 4, SLIDERS = 5, MODES = 4, ASK_MS = 1500, LOST_MS = 4500, HOLD_MS = 1800, SEND_MS = 80;
 static const char *const TAB_NAME[TABS] = {"ÁUDIO", "REDE", "DISCO", "SOBRE"};
+
+// A placa de áudio: o valor que o waveod conhece e o que aparece no botão.
+static const struct { const char *key, *label; } MODE[MODES] = {
+    {"auto", "AUTO"}, {"gp150", "GP-150"}, {"momix", "MOMIX AV"}, {"momixusb", "MOMIX USB"}};
 
 // Os ajustes de áudio: a chave que o waveod conhece, o alcance do controle e como aparece.
 static const struct {
@@ -30,15 +35,21 @@ static const struct {
 
 static struct {
   lv_obj_t *page, *sub, *tab[TABS], *tabText[TABS], *body[TABS], *card;
+  lv_obj_t *mode[MODES], *act[2];
   lv_obj_t *slider[SLIDERS], *value[SLIDERS], *name[SLIDERS];
-  lv_obj_t *wifi[4], *cable[3], *about[9];
-  lv_obj_t *diskBar, *diskFill, *diskText, *ramBar, *ramFill, *ramText, *namText;
+  lv_obj_t *wifi[4], *cable[3], *panelNet[3], *about[9];
+  lv_obj_t *diskFill, *diskText, *ramFill, *ramText, *namText;
 } ui;
 
 static constexpr size_t INFO = 1536;
 static char *info;                                   // na memória do LVGL (PSRAM): a RAM interna está no limite
-static uint32_t now, heard, asked, held[SLIDERS], sentAt[SLIDERS];
+static uint32_t now, heard, asked, held, sentAt;            // só um controle é arrastado por vez: o último tocado
+static int heldI = -1;
 static int tab;
+static uint32_t armedAt;                              // o toque que pede confirmação (reiniciar): quando, e qual
+static int armed = -1;
+static constexpr int CONFIRM_MS = 3000;
+static const char *const ACT_LABEL[2] = {"REINICIAR PAINEL", "REINICIAR TV BOX"};
 
 // ---- A resposta do waveod ---------------------------------------------------
 
@@ -150,13 +161,19 @@ static void refresh() {
       setColor(ui.value[i], C_OFF);
       continue;
     }
-    if (!lv_obj_has_state(ui.slider[i], LV_STATE_PRESSED) && (int32_t)(held[i] - now) <= 0)
+    if (!lv_obj_has_state(ui.slider[i], LV_STATE_PRESSED) && (heldI != i || (int32_t)(held - now) <= 0))
       lv_slider_set_value(ui.slider[i], (int)(v * SLIDER[i].per + 0.5f), LV_ANIM_OFF);
     const int shown = lv_slider_get_value(ui.slider[i]);
     if (SLIDER[i].percent) snprintf(text, sizeof text, "%d%%", shown);
     else snprintf(text, sizeof text, "%.2f", (double)shown / SLIDER[i].per);
     setText(ui.value[i], text);
     setColor(ui.value[i], C_TEXT);
+  }
+  field("mode", a, sizeof a);
+  for (int i = 0; i < MODES; i++) {
+    const bool on = alive && !strcmp(a, MODE[i].key);
+    setBorder(ui.mode[i], on ? C_ACC : C_BORDER);
+    setColor(lv_obj_get_child(ui.mode[i], 0), on ? C_ACC : alive ? C_LABEL : C_OFF);
   }
   field("card", a, sizeof a);
   field("outcard", b, sizeof b);
@@ -181,6 +198,19 @@ static void refresh() {
   setText(ui.cable[1], a[0] ? a : "-");
   field("emac", a, sizeof a);
   setText(ui.cable[2], a[0] ? a : "-");
+
+  {                                                // o Wi-Fi do próprio painel (ESP32): só liga enquanto há o que buscar
+    char ps[33], pip[16];
+    int prssi;
+    const bool up = netLink(ps, &prssi, pip);
+    const char *saved = netSaved();
+    setText(ui.panelNet[0], up ? ps : saved[0] ? "desconectado" : "sem rede guardada");
+    setColor(ui.panelNet[0], up ? C_GOOD : C_CLIP);
+    setText(ui.panelNet[1], up ? pip : "-");
+    if (up) snprintf(text, sizeof text, "%d dBm", prssi);
+    else snprintf(text, sizeof text, "%s", saved[0] ? saved : "-");
+    setText(ui.panelNet[2], text);
+  }
 
   // disco, memória, modelos
   const long dtotal = number("dtotal", 0), dfree = number("dfree", 0);
@@ -213,6 +243,12 @@ static void refresh() {
   setText(ui.about[6], text);
   field("card", a, sizeof a);
   setText(ui.about[7], a[0] ? a : "-");
+  if (armed >= 0 && now - armedAt > CONFIRM_MS) armed = -1;
+  for (int i = 0; i < 2; i++) {
+    setText(lv_obj_get_child(ui.act[i], 0), armed == i ? "TOQUE DE NOVO" : ACT_LABEL[i]);
+    setColor(lv_obj_get_child(ui.act[i], 0), armed == i ? C_CLIP : C_LABEL);
+    setBorder(ui.act[i], armed == i ? C_CLIP : C_BORDER);
+  }
   field("outcard", a, sizeof a);
   setText(ui.about[8], a[0] ? a : "-");
 }
@@ -236,14 +272,44 @@ static void onSlide(lv_event_t *e) {
   const bool done = lv_event_get_code(e) == LV_EVENT_RELEASED;
   const int v = lv_slider_get_value(ui.slider[i]);
   char text[48];
-  held[i] = now + HOLD_MS;
-  if (done || (int32_t)(now - sentAt[i]) >= SEND_MS) {          // arrastando: de vez em quando; ao soltar: o valor final
-    sentAt[i] = now;
+  held = now + HOLD_MS;
+  heldI = i;
+  if (done || (int32_t)(now - sentAt) >= SEND_MS) {          // arrastando: de vez em quando; ao soltar: o valor final
+    sentAt = now;
     if (SLIDER[i].percent) snprintf(text, sizeof text, "set %s %d", SLIDER[i].key, v);
     else snprintf(text, sizeof text, "set %s %.2f", SLIDER[i].key, (double)v / SLIDER[i].per);
     settingsSend(text);
   }
   if (done) settingsSend("save");
+  refresh();
+}
+
+static void onMode(lv_event_t *e) {
+  char text[32];
+  snprintf(text, sizeof text, "set card %s", MODE[(int)(intptr_t)lv_event_get_user_data(e)].key);
+  settingsSend(text);
+  heard = 0;                                   // o waveod reinicia: some a resposta até ele voltar
+  if (info) info[0] = 0;
+  refresh();
+}
+
+// Reiniciar: o primeiro toque pede confirmação por 3 s; o segundo faz.
+static void onAct(lv_event_t *e) {
+  const int i = (int)(intptr_t)lv_event_get_user_data(e);
+  if (armed != i) {
+    armed = i;
+    armedAt = now;
+    refresh();
+    return;
+  }
+  armed = -1;
+  if (i == 0) {
+    settingsRestartPanel();
+  } else {
+    settingsSend("set restart box");
+    heard = 0;
+    if (info) info[0] = 0;
+  }
   refresh();
 }
 
@@ -268,12 +334,17 @@ void settingsCreate() {
   }
 
   for (int i = 0; i < SLIDERS; i++) {
-    const int y = 6 + i * 40;
+    const int y = 4 + i * 34;
     ui.name[i] = at(ui.body[0], 10, y + 2, &gp_bold_13, C_TEXT, SLIDER[i].label);
     ui.slider[i] = bar(ui.body[0], 172, y + 6, 208, SLIDER[i].max, onSlide, i);
     ui.value[i] = at(ui.body[0], 400, y, &gp_bold_16, C_TEXT);
   }
-  ui.card = at(ui.body[0], 10, 210, &gp_bold_13, C_LABEL);
+  at(ui.body[0], 10, 180, &gp_bold_13, C_TEXT, "PLACA");
+  for (int i = 0; i < MODES; i++) {
+    ui.mode[i] = button(ui.body[0], 70 + i * 100, 172, 96, 28, onMode, i);
+    in(ui.mode[i], &gp_bold_13, C_LABEL, MODE[i].label);
+  }
+  ui.card = at(ui.body[0], 10, 208, &gp_bold_13, C_LABEL);
 
   static const char *const WIFI[] = {"Rede", "Sinal", "IP", "MAC"}, *const CABLE[] = {"Estado", "IP", "MAC"};
   at(ui.body[1], 10, 2, &gp_bold_13, C_ACC, "WI-FI");
@@ -281,29 +352,44 @@ void settingsCreate() {
   at(ui.body[1], 10, 120, &gp_bold_13, C_ACC, "CABO");
   for (int i = 0; i < 3; i++) ui.cable[i] = line(ui.body[1], 142 + i * 22, CABLE[i]);
 
+  at(ui.body[1], 300, 120, &gp_bold_13, C_ACC, "PAINEL (ESP32)");
+  static const char *const PNET[] = {"Wi-Fi", "IP", "Sinal"};
+  for (int i = 0; i < 3; i++) {
+    at(ui.body[1], 300, 144 + i * 22, &gp_bold_13, C_LABEL, PNET[i]);
+    ui.panelNet[i] = at(ui.body[1], 350, 142 + i * 22, &gp_text_15, C_TEXT);
+    lv_label_set_long_mode(ui.panelNet[i], LV_LABEL_LONG_DOT);
+    lv_obj_set_width(ui.panelNet[i], 120);
+  }
+
   lv_obj_t *vnc = button(ui.body[1], 10, 202, 224, 26, [](lv_event_t *) { vncScreenOpen(); });
   in(vnc, &gp_bold_13, C_LABEL, "NAVEGADOR DA BOX (VNC)");
 
   at(ui.body[2], 10, 6, &gp_bold_13, C_ACC, "ARMAZENAMENTO (/)");
-  ui.diskBar = meter(ui.body[2], 28, &ui.diskFill);
+  meter(ui.body[2], 28, &ui.diskFill);
   ui.diskText = at(ui.body[2], 10, 46, &gp_text_15, C_TEXT);
   at(ui.body[2], 10, 84, &gp_bold_13, C_ACC, "MEMÓRIA RAM");
-  ui.ramBar = meter(ui.body[2], 106, &ui.ramFill);
+  meter(ui.body[2], 106, &ui.ramFill);
   ui.ramText = at(ui.body[2], 10, 124, &gp_text_15, C_TEXT);
   at(ui.body[2], 10, 162, &gp_bold_13, C_ACC, "MODELOS NAM");
   ui.namText = at(ui.body[2], 10, 184, &gp_text_15, C_TEXT);
 
   static const char *const ABOUT[] = {"waveOD", "Compilado", "Painel", "Kernel", "Host", "Ligada há", "Temperatura", "Placa entrada", "Placa saída"};
-  for (int i = 0; i < 9; i++) ui.about[i] = line(ui.body[3], 2 + i * 24, ABOUT[i]);
+  for (int i = 0; i < 9; i++) ui.about[i] = line(ui.body[3], 0 + i * 20, ABOUT[i]);
+
+  for (int i = 0; i < 2; i++) {
+    ui.act[i] = button(ui.body[3], 10 + i * 236, 190, 224, 32, onAct, i);
+    in(ui.act[i], &gp_bold_13, C_LABEL, ACT_LABEL[i]);
+  }
 
   tabShow(0);
 }
 
 void settingsOpen() {
+  armed = -1;
   tabShow(0);
   heard = 0;
   if (info) info[0] = 0;
-  for (uint32_t &h : held) h = 0;
+  held = 0;
   show(ui.page, true);
   ask();
   refresh();

@@ -370,7 +370,7 @@ static void take_info(const uint8_t *p, int n)
     int slots = n < 24 ? 0 : (n - 24) / 40, found = 0;
     if (pedal.job != JOB_SLOTS || !slots)
         return;
-    if (memcmp(p + 4, "gp150", 6) || slots > SLOTS) {
+    if (memcmp(p + 4, job.file + 16, 16) || slots > SLOTS) {         /* o alvo que ela diz é o do efeito */
         job_end("A pedaleira não aceita este efeito");
         return;
     }
