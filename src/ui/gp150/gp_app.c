@@ -1256,6 +1256,12 @@ static void global_turn(int encoder, int steps)
     gp_state.confirm = 0;
     gp_state.done = 0;
     switch (gp_state.focus) {
+    case GLOBAL_USB:
+        if (encoder == 1 || encoder == 2) {
+            int bit = 1 << (encoder - 1);
+            gp_state.usb_dry = steps > 0 ? gp_state.usb_dry | bit : gp_state.usb_dry & ~bit;
+        }
+        break;
     case GLOBAL_OUTPUT: {
         int mono = gp_state.mono_r, off = gp_state.no_cab;
         if (encoder == 1)

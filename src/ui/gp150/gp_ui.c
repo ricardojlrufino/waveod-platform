@@ -1217,9 +1217,9 @@ static void tuner_create(lv_obj_t *p)
 static void global_create(lv_obj_t *p)
 {
     static const uint16_t names[GLOBAL_ITEMS] = { MSG_GP150_OUTPUT, MSG_GP150_TEMPO, MSG_GP150_DISPLAY, MSG_GP150_FOOTSWITCHES, MSG_SHARED_FN_TUNER,
-        MSG_GP150_BLUETOOTH, MSG_GP150_ABOUT, MSG_GP150_RESET, MSG_GP150_UPDATE, MSG_GP150_EQ, MSG_GP150_LOOPER };
+        MSG_GP150_BLUETOOTH, MSG_GP150_ABOUT, MSG_GP150_RESET, MSG_GP150_UPDATE, MSG_GP150_EQ, MSG_GP150_LOOPER, MSG_GP150_USB_AUDIO };
     static const lv_image_dsc_t *const images[GLOBAL_ITEMS] = {
-        &icon_g_io, &icon_g_latency, &icon_g_display, &icon_g_fs, &icon_g_tuner, &icon_g_bt, &icon_g_system, &icon_g_reset, &icon_g_update, &icon_g_io, &icon_g_io };
+        &icon_g_io, &icon_g_latency, &icon_g_display, &icon_g_fs, &icon_g_tuner, &icon_g_bt, &icon_g_system, &icon_g_reset, &icon_g_update, &icon_g_io, &icon_g_io, &icon_g_io };
     lv_obj_set_style_bg_color(p, rgb(C_BG), 0);         /* over the meters of the screens below */
     lv_obj_set_style_bg_opa(p, LV_OPA_COVER, 0);
     at(p, 8, 8, &gp_label_11, C_LABEL, T(MSG_GP150_GLOBAL));
@@ -1718,6 +1718,12 @@ static void global_show(void)
         lv_snprintf(value[0], sizeof value[0], "%s", gp_state.mono_r ? T(MSG_GP150_MONO) : T(MSG_GP150_STEREO));
         lv_snprintf(value[1], sizeof value[1], "%s", gp_state.no_cab & 1 ? T(MSG_GP150_ENABLED) : T(MSG_GP150_DISABLED));
         lv_snprintf(value[2], sizeof value[2], "%s", gp_state.no_cab & 2 ? T(MSG_GP150_ENABLED) : T(MSG_GP150_DISABLED));
+        break;
+    case GLOBAL_USB:
+        name[0] = "REC L (1)";
+        name[1] = "REC R (2)";
+        lv_snprintf(value[0], sizeof value[0], "%s", gp_state.usb_dry & 1 ? "DRY" : "WET");
+        lv_snprintf(value[1], sizeof value[1], "%s", gp_state.usb_dry & 2 ? "DRY" : "WET");
         break;
     case GLOBAL_TEMPO:
         name[0] = "BPM";

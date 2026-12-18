@@ -2112,6 +2112,7 @@ def midi_update(image, sym, check):
         return synced, opened, acked
 
     q, host = boot()
+    q.uc.mem_write(sym['_usb_dry'], struct.pack('<i', 3))   # recording 1 / 2 are the guitar here: the checks below say so
     check('the USB controller is running', q.regs.get(emu_usb.USBCMD, 0) & 1)
     device, config, product = host.enumerate()
     check('enumerates as 84ef:0186 "GP-150", audio and MIDI (8-In 6-Out)', struct.unpack_from('<HH', device, 8) == (0x84ef, 0x186)
@@ -2615,6 +2616,7 @@ def main(image_path, elf, trace_path, trace2_path, png=None):
     with open(trace2_path, 'rb') as f:
         orig2 = pickle.load(f)
     sym = symbols(elf)
+    sym['_usb_dry'] = sym['gp_state'] + size_of(elf, 'gp_state') - 8    # the field before the last (the jack)
     failures = []
 
     def check(name, ok, detail=''):

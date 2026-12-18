@@ -31,10 +31,10 @@ static const struct { const char *name; uint16_t on; uint8_t sel; } factory[] = 
 #define FACTORY ((int)(sizeof factory / sizeof factory[0]))
 
 /* settings: record 2 of the map's type: u8 version, u8 brightness, u16 A4, u8 stomp, u8 bt, u8 preset, u8 minutes until
- * the screen goes dark, u8 outputs (bit 0 / 1 = L / R without the cabinet, bit 2 = R copies L), u8 language, u8 jack; the last six not
+ * the screen goes dark, u8 outputs (bit 0 / 1 = L / R without the cabinet, bit 2 = R copies L), u8 language, u8 jack, u8 USB dry; the last seven not
  * in the older records */
 #define SETTINGS_KEY 2
-#define SETTINGS_LEN 11
+#define SETTINGS_LEN 12
 #define SETTINGS_OLD 5
 #define MIDI_KEY 3                      /* the global MIDI table: a control table chunk (fw/wv_preset.h) */
 #define MIDI_BYTES 512
@@ -281,6 +281,8 @@ void gp_presets_settings_load(void)
         gp_state.language = r[9];
     if (len > 10 && r[10] < JACK_COUNT)
         gp_state.jack = r[10];
+    if (len > 11)
+        gp_state.usb_dry = r[11] & 3;
 }
 
 void gp_presets_settings_save(void)
@@ -289,8 +291,9 @@ void gp_presets_settings_save(void)
                                   (uint8_t)(gp_state.a4 >> 8), (uint8_t)gp_state.stomp,
                                   (uint8_t)gp_state.bt, (uint8_t)gp_state.preset, (uint8_t)gp_state.screen_off,
                                   (uint8_t)(gp_state.no_cab | gp_state.mono_r << 2),
-                                  (uint8_t)gp_state.language, (uint8_t)gp_state.jack };
-    uint8_t stored[SETTINGS_LEN] = { 1, 100, 440 & 0xff, 440 >> 8, 0, 0, 0, 0, 0, 0, 0 };   /* the factory's, where none */
+                                  (uint8_t)gp_state.language, (uint8_t)gp_state.jack,
+                                  (uint8_t)gp_state.usb_dry };
+    uint8_t stored[SETTINGS_LEN] = { 1, 100, 440 & 0xff, 440 >> 8, 0, 0, 0, 0, 0, 0, 0, 0 };   /* the factory's, where none */
     unsigned len;
     const uint8_t *r = wvs_get(WVS_MAP, SETTINGS_KEY, &len);
     if (r && len >= SETTINGS_OLD)
@@ -307,6 +310,7 @@ void gp_presets_factory(int presets)
     gp_state.mono_r = gp_state.no_cab = 0;
     gp_state.language = LANG_EN;
     gp_state.jack = JACK_FS;
+    gp_state.usb_dry = 0;
     gp_jack(JACK_FS);
     gp_links_global.n = 0;
     gp_presets_midi_save();

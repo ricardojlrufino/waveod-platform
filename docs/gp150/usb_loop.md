@@ -22,7 +22,7 @@ goes on through the pedal's own effect.
 
 | | 6 in / 4 out | 8 in / 6 out |
 |---|---|---|
-| recording 1 / 2 | the guitar (dry) | same |
+| recording 1 / 2 | the effect's output (L / R), or the guitar (dry) where GLOBAL > USB AUDIO says DRY | same |
 | recording 3 / 4 | the effect's output | same |
 | recording 5 / 6 | the final mix, before the volume | same |
 | recording 7 / 8 | — | **the loop's send**: the guitar before the effect |

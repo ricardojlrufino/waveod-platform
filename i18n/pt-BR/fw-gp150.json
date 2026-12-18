@@ -113,5 +113,6 @@
   "fw.gp150.eq_hishelf": "SHELF AGUDO",
   "fw.gp150.eq_hicut": "CORTA AGUDOS",
   "fw.gp150.eq_level": "VOLUME",
-  "fw.gp150.looper": "LOOPER"
+  "fw.gp150.looper": "LOOPER",
+  "fw.gp150.usb_audio": "ÁUDIO USB"
 }

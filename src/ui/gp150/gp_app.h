@@ -41,6 +41,8 @@
  *   GLOBAL > LOOPER: footswitch A records, plays and overdubs in turn, B stops / plays, B held erases, both acting
  *     as they go down; E0 goes through the same as buttons, UNDO, half speed, reverse and auto record; E1 / E2 record
  *     and play levels, E3 before or after the chain (while empty). The loop plays on after BACK;
+ *   GLOBAL > USB AUDIO: E1 / E2 what the computer records on channel 1 / 2, the effect's output (WET) or the guitar
+ *     (DRY);
  *   MIDI (menu): the control changes linked, the preset's (P) then the global ones (G), and + to add one; a click opens
  *     the link: E0 goes through its lines, E1..E3 change the one highlighted (E2 ten at a time); LEARN takes the next
  *     CC received, DELETE removes it. The preset's are saved with it (SAVE), the global ones on leaving;
@@ -91,7 +93,7 @@ enum { SAVE_DEST, SAVE_NAME, SAVE_OK, SAVE_ITEMS };
 enum { MENU_CHAIN, MENU_TUNER, MENU_PRESETS, MENU_CONTROLS, MENU_GLOBAL, MENU_MIDI, MENU_ITEMS };
 enum { FULL_ON, FULL_ROW };             /* then FULL_ROW + n: the rows of values */
 enum { GLOBAL_OUTPUT, GLOBAL_TEMPO, GLOBAL_DISPLAY, GLOBAL_FEET, GLOBAL_TUNER, GLOBAL_BT, GLOBAL_ABOUT, GLOBAL_RESET, GLOBAL_UPDATE,
-       GLOBAL_EQ, GLOBAL_LOOPER, GLOBAL_ITEMS };
+       GLOBAL_EQ, GLOBAL_LOOPER, GLOBAL_USB, GLOBAL_ITEMS };
 #define GP_A4_MIN 430
 #define GP_A4_MAX 450
 #define GP_BRIGHTNESS_MIN 10
@@ -137,6 +139,7 @@ struct gp_state {
     int32_t link;                       /* link editor: the line of the list being edited (gp_midi.h) */
     int32_t learning;                   /* link editor: the next CC received becomes the link's */
     int32_t links_full;                 /* MIDI list: there is no room for another */
+    int32_t usb_dry;                    /* bit 0 = the computer records L dry, bit 1 = R; 0 = wet, as made */
     int32_t jack;                       /* enum gp_jack; kept with the settings */
 };
 

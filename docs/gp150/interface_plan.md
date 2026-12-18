@@ -48,7 +48,8 @@ This replaces the earlier exclusion of the EXP / FS jack; MIDI over BLE beyond w
 
 - **1. USB audio:** branch merged; emulator checks pass; on the pedal the card enumerates (6 out / 8 in, 48 kHz),
   records, and the next update over MIDI is the proof left for the update path. **To check by ear:** recording, playback,
-  the loop and the DSP load. **Left:** the Dry / Wet setting of USB L / R (the original's has to be read first).
+  the loop and the DSP load. Dry / Wet: GLOBAL > USB AUDIO sets recording 1 and 2, wet as made, from the original's REC Mode(L) / (R) screens; that
+  those are recording channels 1 / 2 is inferred from the screens, not read in its code.
 - **2. MIDI control:** menu > MIDI (`ui/gp150/gp_midi.c`): links per preset (saved with it) and global (record 3 of the
   store's map), block on / off (also inverted), parameter with its two ends, function, scene, nothing; learn; program
   change loads a preset; CC over USB and BLE. Emulator and simulator only; **to check on the pedal** with a controller.

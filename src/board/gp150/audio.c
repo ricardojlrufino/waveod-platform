@@ -21,6 +21,7 @@
  */
 #include "dsp/global_eq.h"
 #include "engine/looper.h"
+#include "ui/gp150/gp_app.h"
 #include "ui/gp150/gp_eq.h"
 #include "board/gp150/board.h"
 #include "board/gp150/board_v111.h"
@@ -249,6 +250,8 @@ void audio_irq(void)
                 float processed = v * fade;
                 v = processed + ext[OUT_W * i + c];             /* an effect change does not cut the music */
                 v = v > CLIP ? CLIP : v < -CLIP ? -CLIP : v;
+                if (!(gp_state.usb_dry & (1 << c)))             /* recording 1 / 2 wet (GLOBAL > USB AUDIO) */
+                    usb_rec[USB_REC_CHANNELS * i + c] = processed * SCALE;
                 usb_rec[USB_REC_CHANNELS * i + 2 + c] = processed * SCALE;   /* recording 3 / 4 and 5 / 6 */
                 usb_rec[USB_REC_CHANNELS * i + 4 + c] = v * SCALE;
                 v *= gain;
