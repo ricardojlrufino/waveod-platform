@@ -24,6 +24,11 @@
 enum vfx_status { VFX_STORED, VFX_NO_SLOT, VFX_TOO_LARGE, VFX_FORMAT, VFX_CRC, VFX_TARGET, VFX_BLOCK, VFX_FAILED,
                   VFX_RECORD };
 
+#ifdef VFX_NATIVE
+/* a record of the target vfx-arm64 that can be loaded, for this identifier and block (enum vfx_block): the host's (og_fx.c) */
+int vfx_native_check(const uint8_t *record, uint32_t len, uint32_t id, int block);
+#endif
+
 /* before the effects are listed; the flash readable. `load` 0: the slots are read, no effect is taken from them */
 void vfx_init(int load);
 int vfx_count(void);                    /* effects ready to be loaded, no two with the same menu and id */

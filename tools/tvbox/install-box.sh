@@ -16,6 +16,29 @@ scp -q $q "$repo/.local/og64/waveod-arm64" "$repo/.local/box/waveod-box" "$repo/
     "$here/run-box.sh" "$here/waveod" "$here/waveod.conf" "$box:$dir/"
 scp -q $q "$repo/.local/nam/MasterOF.nam" "$box:$dir/nam/"
 for f in "$repo"/.local/irs/*.wav; do scp -q $q "$f" "$box:$dir/irs/"; done
+# The GP-150 factory effects translated to 64 bits (tools/tvbox/a64pack.py): a release asset, not kept in the repository.
+# waveod-arm64 lists the *.va64 of vfx-a64 beside it. VFX_A64_URL: where to get the zip (a file path works too; empty = skip),
+# VFX_A64_SHA256: its checksum (empty = not checked). Downloaded once to the cache folder.
+url=${VFX_A64_URL-https://github.com/ricardojlrufino/vfx-firmware/releases/download/gp150-aarch64/gp150-effects-a64-vfx.zip}
+sha=${VFX_A64_SHA256-3b635c4ebd10598f2b55cd8d83e5503518cdc8b46168a5f1deeb9dddc73c7935}
+if [ -n "$url" ]; then
+    zip=$url
+    if [ ! -f "$url" ]; then
+        zip=${XDG_CACHE_HOME:-$HOME/.cache}/waveod/$(basename "$url")
+        if [ ! -f "$zip" ] || { [ -n "$sha" ] && [ "$(sha256sum "$zip" | cut -d' ' -f1)" != "$sha" ]; }; then
+            mkdir -p "$(dirname "$zip")"
+            curl -fL --progress-bar -o "$zip.part" "$url" && mv "$zip.part" "$zip" || { echo "no download of $url" >&2; exit 1; }
+        fi
+    fi
+    if [ -n "$sha" ] && [ "$(sha256sum "$zip" | cut -d' ' -f1)" != "$sha" ]; then
+        echo "$zip: the checksum is not $sha" >&2; exit 1
+    fi
+    tmp=$(mktemp -d)
+    unzip -q -o "$zip" 'va64/*' -d "$tmp"
+    ssh $q "$box" "mkdir -p $dir/vfx-a64"
+    scp -q $q "$tmp"/va64/*.va64 "$box:$dir/vfx-a64/"
+    rm -rf "$tmp"
+fi
 
 # usbsr, python3 and alsa-utils (apt), and the AV routing / udev rules / asound.conf of linux-gp150
 "$gp/usb-send-return/box-kit/instalar.sh" "${box#*@}"

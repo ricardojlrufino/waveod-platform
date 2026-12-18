@@ -1,5 +1,5 @@
 """The original's presets (.prst) as waveod records, one file each: OUT/NNN.wp, NNN from the file's name.
-    prst.py FIRMWARE OUT FILES...      then on the box: waveod-box --data .. --store .. --import OUT/*.wp
+    preset-converter.py FIRMWARE OUT FILES...      then on the box: waveod-box --data .. --store .. --import OUT/*.wp
 """
 import os
 import sys

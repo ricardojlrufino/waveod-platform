@@ -160,3 +160,4 @@ const uint8_t *ir_entry(int i) { return i >= 0 && i < count ? irs[i].entry : 0; 
 const char *ir_name(int i) { return irs[i].name; }
 int ir_slot(int i) { return irs[i].slot; }
 uint32_t ir_word(int i) { return (uint32_t)(uintptr_t)irs[i].word; }
+const int32_t *ir_samples(int i) { return irs[i].word + 1; }    /* TAPS int24 samples (scale 2^-23), -1 past the end */

@@ -1,0 +1,41 @@
+# preset 7: high-gain dual amp, two NAM A2 Lite (Walk left, Cowboys right), a drive, a cab, an EQ and a reverb each.
+# Run on the box with waveod stopped:  ./panelcli - -- ./waveod-arm64 --store data/vfx-arm64-store --nam nam --card none < higain-dual.test
+# 07fed56b = Walk, 07fe6066 = Cowboys (ids of the NAM files in nam/); e402000b = Green Skreamer 808, e4060001 = cab,
+# e4070001 = 5-band EQ, e40a0001 = Tight Room.
+ready
+wait 2000
+preset 7
+route 2 1 6
+# row 1 (left): gate | drive, amp, cab, EQ, reverb
+cell 2 1
+cell 4 2
+cell 6 3
+cell 7 4
+cell 10 5
+# what the row 2 cells hold now is thrown away
+remove 0
+remove 1
+remove 8
+remove 9
+remove 11
+model 2 e402000b
+model 4 07fed56b
+on 5 1
+on 2 1
+on 4 1
+on 6 1
+on 7 1
+on 10 1
+knob 2 0 35
+knob 4 0 70
+knob 4 1 55
+state
+# row 2 (right): drive, amp, cab, EQ, reverb
+add 2 6 e402000b
+add 4 7 07fe6066
+add 6 8 e4060001
+add 7 9 e4070001
+add 10 10 e40a0001
+state
+name HiGain Dual
+save

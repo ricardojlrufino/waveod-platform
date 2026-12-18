@@ -13,6 +13,14 @@
 #define COPIES __attribute__((section(".vfx_bss"), aligned(32)))
 #endif
 
+/* waveod's native build (VFX_NATIVE, the tvbox's waveod-arm64): the containers are those of the target vfx-arm64, whose record
+   platform/linux/a64load.c reads; the slots, the parts and the commands are the same */
+#ifdef VFX_NATIVE
+#define TARGET_ID   "vfx-arm64"
+#else
+#define TARGET_ID   "gp150"
+#endif
+
 #define HEADER      64u
 #define PART_HEADER 80u
 #define META        0x34u
@@ -50,6 +58,7 @@ static int text_ok(const uint8_t *e, uint32_t at, uint32_t end)
 }
 
 /* a library entry of `len` bytes that fx.c can load without looking at it again */
+#ifndef VFX_NATIVE
 static int record_ok(const uint8_t *e, uint32_t len, uint32_t id, const struct window *w)
 {
     if (len < META + 0x18u || rd32(e + 4) != len || rd32(e + 0x10) != META || rd32(e + 0x24) != 0xffaa55aau ||
@@ -72,11 +81,12 @@ static int record_ok(const uint8_t *e, uint32_t len, uint32_t id, const struct w
     }
     return 1;
 }
+#endif
 
 /* what a container and a part have in common */
 static int head_check(const uint8_t *c, uint32_t n, uint32_t room, const char *magic, uint32_t version, uint32_t header)
 {
-    static const uint8_t target[16] = "gp150";
+    static const uint8_t target[16] = TARGET_ID;
     if (n < header || memcmp(c, magic, 4) || rd16(c + H_VERSION) != version || rd16(c + H_HEADER) < header ||
         (rd16(c + H_HEADER) & 3u) || rd16(c + H_HEADER) >= n || rd32(c + H_TOTAL) != n || (n & 3u))
         return VFX_FORMAT;
@@ -93,8 +103,13 @@ static int whole_check(const uint8_t *c, uint32_t n, uint32_t room)
 {
     int status = head_check(c, n, room, "VFX", 5, HEADER);
     uint32_t header = n < HEADER ? 0 : rd16(c + H_HEADER);
+#ifdef VFX_NATIVE
+    if (!status && !vfx_native_check(c + header, n - header, rd32(c + H_ID), c[H_BLOCK]))
+        return VFX_RECORD;
+#else
     if (!status && !record_ok(c + header, n - header, rd32(c + H_ID), &window[menus[c[H_BLOCK]]]))
         return VFX_RECORD;
+#endif
     return status;
 }
 
@@ -225,7 +240,7 @@ void vfx_info(uint8_t out[VFX_INFO])
     memset(out, 0, VFX_INFO);
     put16le(out, 1);                    /* the protocol's version */
     put16le(out + 2, 1);                /* ABI */
-    memcpy(out + 4, "gp150", 5);
+    memcpy(out + 4, TARGET_ID, sizeof TARGET_ID - 1);
     put16le(out + 20, VFX_SLOTS);
     put16le(out + 22, VFX_PARTS);
     uint8_t *o = out + 24;

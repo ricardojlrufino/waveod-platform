@@ -7,9 +7,11 @@
  * GP_KNOBS is 15 and the screen's list 12: an effect with more parameters keeps the rest at their defaults.
  */
 #define _GNU_SOURCE
+#include <dirent.h>
 #include <linux/futex.h>
 #include <pthread.h>
 #include <sched.h>
+#include <math.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,7 +21,9 @@
 #include <unistd.h>
 #include "board/gp150/board.h"
 #include "board/gp150/vfx.h"
+#include "fw/bytes.h"
 #include "engine/chain.h"
+#include "a64load.h"
 #include "linux.h"
 #include "og.h"
 #include "cost.h"
@@ -41,11 +45,26 @@ struct record {
 };
 
 static struct record records[64];
-static int first_of[GP_MENUS], nof[GP_MENUS], nnam;
+static int first_of[GP_MENUS], nof[GP_MENUS], nnam, nir;
+
+/* The effects the user installed (platform/linux/a64load.h, the SDK's target vfx-arm64): after the models of OpenGP150 in
+   their menu, and the captures in AMP. What the panel and the presets read of one is the same library entry. */
+#define NATIVES 192
+static struct native {
+    struct record rec;                  /* first: a pointer to it is the entry the lists give */
+    const uint8_t *file;                /* the record of the target, kept by vfx.c */
+    uint32_t len;
+    uint8_t idx[GP_KNOBS];              /* knob k of the list: its place in the array the effect reads */
+} natives[NATIVES];
+static int nnative;
+static uint8_t native_at[GP_MENUS][NATIVES], native_n[GP_MENUS];
+static struct a64_module *nmod[GP_BLOCKS];
+static uint8_t native_run[GP_BLOCKS];   /* which of `natives` the block runs */
 static og_instance *inst[GP_BLOCKS];
 static int8_t menu_of[GP_BLOCKS];
 static uint8_t model[GP_BLOCKS], enabled[GP_BLOCKS];
 static uint8_t captured[GP_BLOCKS];             /* the block runs a NAM capture */
+static uint8_t convolving[GP_BLOCKS];           /* the block runs a user IR (ir_conv.c) */
 static float knobs[GP_BLOCKS][GP_KNOBS];
 static int bpm = 120;
 static struct path {
@@ -102,10 +121,182 @@ static const uint8_t *entry_at(int menu, int i)
 {
     if (i < nof[menu])
         return (const uint8_t *)&records[first_of[menu] + i];
-    return menu == NAM_MENU ? nam_entry(i - nof[menu]) : 0;
+    i -= nof[menu];
+    if (menu == NAM_MENU) {
+        if (i < nnam)
+            return nam_entry(i);
+        i -= nnam;
+    }
+    if (menu == CAB_MENU) {
+        if (i < nir)
+            return irc_entry(i);
+        i -= nir;
+    }
+    return i < native_n[menu] ? (const uint8_t *)&natives[native_at[menu][i]].rec : 0;
 }
 
-static int models_of(int menu) { return nof[menu] + (menu == NAM_MENU ? nnam : 0); }
+static int models_of(int menu) { return nof[menu] + (menu == NAM_MENU ? nnam : 0) + (menu == CAB_MENU ? nir : 0) + native_n[menu]; }
+
+static struct meta meta_of(const uint8_t *e);
+
+/* which of the installed effects an entry is; -1 = none of them */
+static int native_of_entry(const uint8_t *e)
+{
+    if (e < (const uint8_t *)natives || e >= (const uint8_t *)(natives + nnative))
+        return -1;
+    return (int)((const struct native *)e - natives);
+}
+
+int vfx_native_check(const uint8_t *record, uint32_t len, uint32_t id, int block)
+{
+    struct a64_info info;
+    return !a64_check(record, len, &info) && info.id == id && info.block == block;
+}
+
+/* WAVEOD_VFX_BENCH=1: each installed effect loaded, run on a signal with its knobs at their defaults and moved, and
+   timed (on the thread that calls: the audio's block is 1333 us) */
+static void native_bench(void)
+{
+    for (int n = 0; n < nnative; n++) {
+        struct a64_module *m = a64_load(natives[n].file, natives[n].len);
+        float hk[A64_KNOBS] = { 0 }, io[2 * FX_FRAMES];
+        if (!m) {
+            printf("vfx bench: %-24s did not load\n", natives[n].rec.name);
+            continue;
+        }
+        for (int k = 0; k < natives[n].rec.meta.nparams; k++)
+            hk[natives[n].idx[k]] = natives[n].rec.param[k].def;
+        a64_init(m, hk, 500);
+        uint64_t total = 0, worst = 0;
+        int bad = 0, blocks = 4000;
+        float peak = 0.0f;
+        for (int b = 0; b < blocks; b++) {
+            if (b == blocks / 2)                        /* the knobs moved to the top of their ranges */
+                for (int k = 0; k < natives[n].rec.meta.nparams; k++)
+                    hk[natives[n].idx[k]] = natives[n].rec.param[k].max;
+            for (int f = 0; f < FX_FRAMES; f++)
+                io[2 * f] = io[2 * f + 1] = 0.4f * sinf(0.0301f * (float)(b * FX_FRAMES + f));
+            struct timespec t0, t1;
+            clock_gettime(CLOCK_MONOTONIC, &t0);
+            a64_process(m, io, FX_FRAMES, hk, 1, 500);
+            clock_gettime(CLOCK_MONOTONIC, &t1);
+            uint64_t us = (uint64_t)((t1.tv_sec - t0.tv_sec) * 1000000000LL + (t1.tv_nsec - t0.tv_nsec));
+            total += us;
+            worst = us > worst ? us : worst;
+            for (int i = 0; i < 2 * FX_FRAMES; i++) {
+                if (!(io[i] == io[i]) || io[i] > 1e6f || io[i] < -1e6f)
+                    bad++;
+                else if (io[i] > peak)
+                    peak = io[i];
+            }
+        }
+        printf("vfx bench: %-24s mean %6.1f us, worst %6.1f us of %u, peak %.3f%s\n", natives[n].rec.name,
+               (double)total / blocks / 1000.0, (double)worst / 1000.0, BLOCK_US, (double)peak, bad ? "  NOT FINITE" : "");
+        a64_free(m);
+    }
+}
+
+/* one record of the target vfx-arm64 (kept by the caller for good) as an entry in the list of its menu; 0 = left out */
+static int add_native(const uint8_t *file, uint32_t len, int menu)
+{
+    static const uint8_t units[] = { 0, 30, 39, 25, 34, 0, 0, 34, 183 };   /* enum vfx_unit -> vfx.c's display codes */
+    struct a64_info info;
+    if (nnative >= NATIVES || menu < 0 || menu >= GP_MENUS || a64_check(file, len, &info))
+        return 0;
+    for (int m = 0; m < models_of(menu); m++)
+        if (meta_of(entry_at(menu, m)).id == info.id)
+            return 0;
+    struct native *n = &natives[nnative];
+    struct record *r = &n->rec;
+    const int nk = info.nknobs < GP_KNOBS ? info.nknobs : GP_KNOBS;
+    r->meta.id = info.id;
+    r->meta.name = offsetof(struct record, name);
+    r->meta.type = r->meta.link = offsetof(struct record, type);
+    r->meta.cost = info.cost;
+    r->meta.nparams = (uint16_t)nk;
+    r->meta.params = offsetof(struct record, param);
+    snprintf(r->name, sizeof r->name, "%s", info.name);
+    snprintf(r->type, sizeof r->type, "%s", info.category[0] ? info.category : "VFX");   /* its own category */
+    for (int k = 0; k < nk; k++) {
+        const struct a64_knob *p = &info.knob[k];
+        memcpy(r->param_name[k], p->name, sizeof r->param_name[k]);
+        r->param[k].name = (uint32_t)(offsetof(struct record, param_name) + 24u * (unsigned)k);
+        r->param[k].min = p->min;
+        r->param[k].max = p->max;
+        r->param[k].step = p->step;
+        r->param[k].def = p->def;
+        r->param[k].knob = (uint8_t)k;
+        r->param[k].unit = p->unit < sizeof units ? units[p->unit] : 0;
+        n->idx[k] = p->idx;
+    }
+    n->file = file;
+    n->len = len;
+    native_at[menu][native_n[menu]++] = (uint8_t)nnative++;
+    return 1;
+}
+
+static int by_name(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
+
+/* the records (*.va64) in a folder: WAVEOD_VFX_DIR, else "vfx-a64" beside the program. They are not in the store's slots, so
+   they are not limited by them (tools/tvbox/a64pack.py makes them) */
+static void load_native_dir(void)
+{
+    const char *dir = getenv("WAVEOD_VFX_DIR");
+    if (!dir)
+        dir = "vfx-a64";
+    DIR *d = opendir(dir);
+    if (!d)
+        return;
+    char *names[NATIVES * 2];
+    int n = 0, added = 0;
+    for (struct dirent *e; (e = readdir(d)) && n < (int)(sizeof names / sizeof *names);) {
+        size_t l = strlen(e->d_name);
+        if (l > 5 && !strcmp(e->d_name + l - 5, ".va64"))
+            names[n++] = strdup(e->d_name);
+    }
+    closedir(d);
+    qsort(names, (size_t)n, sizeof *names, by_name);
+    for (int i = 0; i < n; i++) {
+        char path[512];
+        snprintf(path, sizeof path, "%s/%s", dir, names[i]);
+        free(names[i]);
+        FILE *f = fopen(path, "rb");
+        if (!f)
+            continue;
+        fseek(f, 0, SEEK_END);
+        long len = ftell(f);
+        fseek(f, 0, SEEK_SET);
+        uint8_t *rec = len > 0 && len < (4 << 20) ? malloc((size_t)len) : 0;
+        struct a64_info info;
+        if (rec && fread(rec, 1, (size_t)len, f) == (size_t)len && !a64_check(rec, (uint32_t)len, &info) &&
+            add_native(rec, (uint32_t)len, vfx_menu(info.block))) {
+            added++;
+            rec = 0;
+        } else if (rec) {
+            fprintf(stderr, "vfx: %s is not loadable or already listed, left out\n", path);
+        }
+        free(rec);
+        fclose(f);
+    }
+    if (added)
+        printf("vfx: %d effects from %s\n", added, dir);
+}
+
+/* the installed effects, read from the slots (vfx_init) and from the folder: an entry for each, in the list of its menu */
+static void make_natives(void)
+{
+    for (int i = 0; i < vfx_count(); i++) {
+        int menu;
+        const uint8_t *file = vfx_entry(i, &menu);
+        if (!add_native(file, rd32(file + 8), menu))
+            fprintf(stderr, "vfx: an installed effect is not loadable or already listed, left out\n");
+    }
+    load_native_dir();
+    if (nnative)
+        printf("vfx: %d installed effects\n", nnative);
+    if (nnative && getenv("WAVEOD_VFX_BENCH"))
+        native_bench();
+}
 static const uint8_t *entry_of(int b) { return entry_at(menu_of[b], model[b]); }
 
 static struct meta meta_of(const uint8_t *e)
@@ -128,13 +319,20 @@ static const char *text_at(const uint8_t *e, uint32_t at) { return (const char *
 static void unload(int b)
 {
     og_instance *old = inst[b];
-    const int nam = captured[b];
+    struct a64_module *native = nmod[b];
+    const int nam = captured[b], conv = convolving[b];
     inst[b] = 0;
     captured[b] = 0;
+    convolving[b] = 0;
+    nmod[b] = 0;
     audio_sync();
     og_free(old);
+    if (native)
+        a64_free(native);
     if (nam)
         nam_unload(b);
+    if (conv)
+        irc_unload(b);
 }
 
 /* a new instance with the block's knobs, run once before the audio sees it: the memory of its delay lines is taken on
@@ -143,9 +341,30 @@ static void load(int b)
 {
     unload(b);
     const uint8_t *e = entry_of(b);
+    const int n = native_of_entry(e);
+    if (n >= 0) {
+        struct a64_module *m = a64_load(natives[n].file, natives[n].len);
+        if (!m) {
+            fprintf(stderr, "vfx: %s did not load\n", natives[n].rec.name);
+            return;
+        }
+        float hk[A64_KNOBS] = { 0 }, silence[2 * FX_FRAMES] = { 0 };
+        for (int k = 0; k < meta_of(e).nparams; k++)
+            hk[natives[n].idx[k]] = knobs[b][k];
+        a64_init(m, hk, 60000u / (unsigned)bpm);
+        a64_process(m, silence, FX_FRAMES, hk, 1, 60000u / (unsigned)bpm);
+        native_run[b] = (uint8_t)n;
+        __atomic_store_n(&nmod[b], m, __ATOMIC_RELEASE);
+        return;
+    }
     if (nam_is(e)) {
         if (nam_load(b, e))
             __atomic_store_n(&captured[b], 1, __ATOMIC_RELEASE);
+        return;
+    }
+    if (irc_is(e)) {
+        if (irc_load(b, e))
+            __atomic_store_n(&convolving[b], 1, __ATOMIC_RELEASE);
         return;
     }
     og_instance *h = og_new(first_of[menu_of[b]] + model[b]);
@@ -171,11 +390,15 @@ static void lane_start(void);
 void fx_setup(int installed)
 {
     (void)installed;
-    vfx_init(0);                /* the panel's questions about installed effects get "none" */
+    vfx_init(1);                /* the installed effects (platform/linux/a64load.h) are listed after OpenGP150's */
     make_records();
     lane_start();
     while (nam_entry(nnam))         /* scanned before this (main.c) */
         nnam++;
+    irc_setup();
+    while (irc_entry(nir))
+        nir++;
+    make_natives();
     memset(menu_of, -1, sizeof menu_of);
 }
 
@@ -216,7 +439,10 @@ uint32_t gp_fx_model_id(int b, int i)
 }
 uint32_t gp_fx_cab_id(int i)
 {
-    return i >= 0 && i < nof[GP_MENU_CAB] ? records[first_of[GP_MENU_CAB] + i].meta.id : 0;
+    if (i >= 0 && i < nof[GP_MENU_CAB])
+        return records[first_of[GP_MENU_CAB] + i].meta.id;
+    const uint8_t *e = i >= 0 && i < models_of(GP_MENU_CAB) ? entry_at(GP_MENU_CAB, i) : 0;     /* a user IR, an installed cab */
+    return e ? meta_of(e).id : 0;
 }
 
 void gp_fx_load(int b, int i)
@@ -319,10 +545,20 @@ const uint8_t *fx_entry(int menu, int index, int *count, int *installed)
 static void run(uint32_t b, float *io)
 {
     og_instance *h = __atomic_load_n(&inst[b], __ATOMIC_ACQUIRE);
-    if (h)
+    struct a64_module *m = __atomic_load_n(&nmod[b], __ATOMIC_ACQUIRE);
+    if (h) {
         og_process(h, io, FX_FRAMES, enabled[b]);
-    else if (__atomic_load_n(&captured[b], __ATOMIC_ACQUIRE))
+    } else if (m) {
+        const struct native *n = &natives[native_run[b]];
+        float hk[A64_KNOBS] = { 0 };
+        for (int k = 0; k < n->rec.meta.nparams; k++)
+            hk[n->idx[k]] = knobs[b][k];
+        a64_process(m, io, FX_FRAMES, hk, enabled[b], 60000u / (unsigned)bpm);
+    } else if (__atomic_load_n(&captured[b], __ATOMIC_ACQUIRE)) {
         nam_process((int)b, io, knobs[b], enabled[b]);
+    } else if (__atomic_load_n(&convolving[b], __ATOMIC_ACQUIRE)) {
+        irc_process((int)b, io, knobs[b], enabled[b]);
+    }
 }
 
 struct span { const struct path *path; int pos; uint32_t no_cab; };

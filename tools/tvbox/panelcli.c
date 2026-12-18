@@ -5,7 +5,7 @@
  * Script, a line each: ready | state | names N | on MENU 0|1 | model MENU ID | knob MENU K V | preset N | save |
  * wait MS | restart (waveod-box again) | expect MENU ID ON | route MODE SPLIT MERGE | cell MENU CELL |
  * joint N V | expectroute MODE SPLIT MERGE | expectcell MENU CELL | expectjoint N V |
- * add MENU CELL ID | remove BLOCK | expectblock BLOCK MENU CELL. MENU of the commands above is a block once the box
+ * add MENU CELL ID | name TEXT | remove BLOCK | expectblock BLOCK MENU CELL. MENU of the commands above is a block once the box
  * answered the routing
  */
 #define _GNU_SOURCE
@@ -277,6 +277,9 @@ int main(int argc, char **argv)
             pedal_select(a - 1);
             run(500);
             settle();
+        } else if (!strncmp(line, "name ", 5)) {          /* name TEXT: the preset's name, kept by the next save */
+            line[strcspn(line, "\r\n")] = 0;
+            snprintf(pedal.name, 16, "%s", line + 5);
         } else if (!strncmp(line, "save", 4)) {
             settle();
             pedal.saved = 0;
