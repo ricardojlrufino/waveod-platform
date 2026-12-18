@@ -132,6 +132,7 @@ struct gp_state {
     int32_t link;                       /* link editor: the line of the list being edited (gp_midi.h) */
     int32_t learning;                   /* link editor: the next CC received becomes the link's */
     int32_t links_full;                 /* MIDI list: there is no room for another */
+    int32_t jack;                       /* enum gp_jack; kept with the settings */
 };
 
 struct gp_status {                      /* filled by the platform */
@@ -168,6 +169,10 @@ void gp_app_foot_both(void);
    (< 64) / on, 58 tuner, 69 tempo (40 + value, the high bits in 68), 70 tap */
 void gp_app_cc(int cc, int value);
 void gp_app_program(int n);             /* a MIDI program change: preset n (from 0) */
+/* The jack's footswitch n (0 = FS1) pressed, and its expression pedal at 0..127 (heel to toe): their links; a
+   footswitch with none steps the preset (FS1 down, FS2 up). */
+void gp_app_ext(int n);
+void gp_app_pedal(int value);
 void gp_app_bt(void);                   /* the BT key */
 void gp_app_global(void);               /* the GLOBAL key: its screen, again to leave */
 int gp_app_led(int foot);               /* 1 = lit, 0 = dark; -1 = the screen has nothing to say with it */

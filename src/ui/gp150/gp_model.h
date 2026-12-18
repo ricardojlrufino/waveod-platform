@@ -55,3 +55,6 @@ void gp_fx_mute(int on);                        /* the output faded out around a
 void gp_fx_outputs(int mono_r, int no_cab);
 /* the tempo the synced parameters and the modules follow */
 void gp_fx_tempo(int bpm);
+/* The EXP / FS jack: what is plugged there (enum gp_jack). */
+enum gp_jack { JACK_FS, JACK_EXP, JACK_MIDI, JACK_COUNT };
+void gp_jack(int mode);

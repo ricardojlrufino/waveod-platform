@@ -54,6 +54,11 @@ This replaces the earlier exclusion of the EXP / FS jack; MIDI over BLE beyond w
   change loads a preset; CC over USB and BLE. Emulator and simulator only; **to check on the pedal** with a controller.
   The footswitches stay on the CONTROLS screen; long press and momentary links are not offered.
 
+- **3. EXP / FS jack:** GLOBAL > FOOTSWITCHES, E2: FS1 / FS2 (default), EXP, MIDI IN. EXP, FS1 and FS2 are sources of
+  the same link table (LEARN takes them); a footswitch with no link steps the preset; the pedal's ends are learnt as it
+  moves (one sweep calibrates). ADC1 channel 8, GPIO2.22, LPUART1: from OpenGP150 and the pin tables, **emulator only**.
+  To check on the pedal: each mode, the pedal's direction, the TRS type (A / B) of MIDI IN.
+
 **waveOD base: v0.5.0** (since `s21`, 2026-12-13; before v0.2.1; the owner saw `s21` work on the pedal). Branch
 `feature/device-gp150-v050` (merge `ec7dba1`); the old branch `feature/device-gp150` (v0.2.1, `37b6c7f`) stays in
 history only. What the port changed:

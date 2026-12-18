@@ -27,6 +27,7 @@ static struct {
     uint32_t seen_at;
     int active;                         /* a control was touched since the last gp_app_keys */
     int tempo_high;                     /* CC 68 */
+    int pedal_from;                     /* learning: where the pedal was */
     int controls_home, global_home;     /* CONTROLES / GLOBAL were opened from the home screen: BACK goes there */
     uint32_t e0_at, back_at, turned_at[4];
     uint32_t now, tap_at;               /* the last poll; the last tap of the tempo, 0 = none */
@@ -667,6 +668,7 @@ static void link_click(void)
     int f = link_field(), global = 0;
     if (f == LINK_LEARN) {
         gp_state.learning = !gp_state.learning;
+        s.pedal_from = -1;
     } else if (f == LINK_DELETE) {
         gp_midi_link(gp_state.link, &global);
         gp_midi_delete(gp_state.link);
@@ -1247,8 +1249,12 @@ static void global_turn(int encoder, int steps)
         }
         break;
     case GLOBAL_FEET:
-        if (encoder == 1)
+        if (encoder == 1) {
             gp_state.stomp = steps > 0;
+        } else if (encoder == 2) {
+            gp_state.jack = clamp(gp_state.jack + (steps > 0 ? 1 : -1), 0, JACK_COUNT - 1);
+            gp_jack((int)gp_state.jack);
+        }
         break;
     case GLOBAL_TUNER:
         if (encoder == 1)
@@ -1552,7 +1558,8 @@ static void run_link(const struct control *l, int value)
         set_on(l->slot, l->arg ? !down : down);
     } else if (l->action == CA_PARAM) {
         if (gp_midi_param(l) >= 0)
-            gp_fx_set_knob(l->slot, l->arg, l->off + (l->on - l->off) * (float)value / 127.0f);
+            gp_fx_set_knob(l->slot, gp_fx_param_knob(l->slot, gp_midi_param(l)),
+                           l->off + (l->on - l->off) * (float)value / 127.0f);
     } else if (!down) {
         return;
     } else if (l->action == CA_SCENE) {
@@ -1570,34 +1577,90 @@ static void run_link(const struct control *l, int value)
     }
 }
 
+/* a footswitch of the jack: each press turns the block or the value the other way */
+static void press_link(const struct control *l)
+{
+    if (l->action == CA_BLOCK) {
+        if (gp_app_place(l->slot) >= 0)
+            toggle(l->slot);
+    } else if (l->action == CA_PARAM) {
+        int k = gp_midi_param(l);
+        if (k < 0)
+            return;
+        struct gp_param p;
+        gp_fx_param(l->slot, k, &p);
+        run_link(l, p.value == l->on ? 0 : 127);
+    } else {
+        run_link(l, 127);
+    }
+}
+
 /* the links of `cc` in the table: whether it has any */
-static int run_links(const struct gp_links *t, int cc, int value)
+static int run_links(const struct gp_links *t, int key, int value)
 {
     int found = 0;
     for (int i = 0; i < t->n; i++)
-        if (t->c[i].key == CK_MIDI + cc) {
+        if (t->c[i].key == key) {
             found = 1;
-            run_link(&t->c[i], value);
+            if (value >= 0)
+                run_link(&t->c[i], value);
+            else
+                press_link(&t->c[i]);
         }
     return found;
+}
+
+/* the link editor is waiting for a source: this is it (-1: one that takes no link) */
+static int learned(int key)
+{
+    if (!gp_state.learning || gp_state.screen != GP_LINK)
+        return 0;
+    int global = 0;
+    struct control *l = gp_midi_link(gp_state.link, &global);
+    if (l && key >= 0) {
+        l->key = (uint8_t)key;
+        gp_state.learning = 0;
+        link_touched(global);
+    }
+    return 1;
+}
+
+void gp_app_ext(int n)
+{
+    int key = n ? CK_EXT2 : CK_EXT1;
+    s.active = 1;
+    gp_state.full = 0;
+    if (learned(key))
+        return;
+    if (!run_links(&gp_links_preset, key, -1) && !run_links(&gp_links_global, key, -1))
+        preset_step(n ? 1 : -1);
+}
+
+void gp_app_pedal(int value)
+{
+    s.active = 1;
+    gp_state.full = 0;
+    /* learning takes the pedal once it has moved a good way */
+    if (gp_state.learning && gp_state.screen == GP_LINK) {
+        if (s.pedal_from < 0)
+            s.pedal_from = value;
+        else if (value - s.pedal_from > 30 || s.pedal_from - value > 30)
+            learned(CK_EXP2);
+        return;
+    }
+    s.pedal_from = -1;
+    if (!run_links(&gp_links_preset, CK_EXP2, value))
+        run_links(&gp_links_global, CK_EXP2, value);
 }
 
 void gp_app_cc(int cc, int value)
 {
     s.active = 1;
     gp_state.full = 0;
-    if (gp_state.learning && gp_state.screen == GP_LINK) {
-        struct control *l = gp_midi_link(gp_state.link, 0);
-        if (l && CK_MIDI_CC_OK(cc)) {
-            int global = 0;
-            gp_midi_link(gp_state.link, &global);
-            l->key = (uint8_t)(CK_MIDI + cc);
-            gp_state.learning = 0;
-            link_touched(global);
-        }
+    if (learned(CK_MIDI_CC_OK(cc) ? CK_MIDI + cc : -1))
         return;
-    }
-    if (CK_MIDI_CC_OK(cc) && (run_links(&gp_links_preset, cc, value) || run_links(&gp_links_global, cc, value)))
+    if (CK_MIDI_CC_OK(cc) && (run_links(&gp_links_preset, CK_MIDI + cc, value) ||
+                              run_links(&gp_links_global, CK_MIDI + cc, value)))
         return;
     int k = cc - 43;
     if (k >= 0 && k < 12) {

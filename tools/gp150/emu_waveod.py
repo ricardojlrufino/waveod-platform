@@ -171,6 +171,7 @@ class Pedal:
         self.shift_down, self.shift_at, self.shift_pins = 0, 7, 0     # keys on the shift register
         self.detect = 1                                    # the input on GPIO1.22
         self.pot, self.channel = 4095, None                # VOL knob; channel of the last ADC1 conversion
+        self.pedal, self.uart = 0, []                      # the EXP jack (ADC1 channel 8); bytes on LPUART1
         self.enc = [0] * 4                                 # decoder positions (counts)
         self.reset = False
         self.dma_on, self.cleaned = False, set()           # screen: channel 7 requests, D-cache lines cleaned
@@ -287,7 +288,11 @@ class Pedal:
         elif a4 == ADC1 + 0x20:
             v = 1                                          # conversion complete
         elif a4 == ADC1 + 0x24:
-            v = self.pot if self.channel == 12 else 0
+            v = self.pot if self.channel == 12 else self.pedal if self.channel == 8 else 0
+        elif a4 == 0x4018402c:                             # LPUART1 WATER: the receive count
+            v = min(len(self.uart), 4) << 24
+        elif a4 == 0x4018401c:
+            v = self.uart.pop(0) if self.uart else 0
         elif ENC1 <= a4 < ENC1 + 0x10000 and a4 & 0x3fff in (0xc, 0x10):
             count = self.enc[(a4 - ENC1) // 0x4000] & 0xffffffff
             v = count & 0xffff0000 if a4 & 0x3fff == 0xc else count & 0xffff     # UPOS is the high half
@@ -2282,6 +2287,72 @@ def midi_control(image, sym, check):
     check('  and the block back on', state(q, sym)['on'][DST] == 1)
 
 
+def size_of(path, name):
+    """the size of a symbol of the ELF"""
+    with open(path, 'rb') as f:
+        e = f.read()
+    shoff = u32(e, 32)
+    shnum, = struct.unpack_from('<H', e, 48)
+    secs = [struct.unpack_from('<10I', e, shoff + 40 * i) for i in range(shnum)]
+    for s in (s for s in secs if s[1] == 2):
+        names = secs[s[6]][4]
+        for j in range(s[5] // 16):
+            nm, _value, size, _info = struct.unpack_from('<IIIB', e, s[4] + 16 * j)
+            if e[names + nm:e.index(b'\0', names + nm)].decode() == name:
+                return size
+
+
+def jack(image, elf, sym, check):
+    """the EXP / FS jack in its three modes: footswitches, expression pedal, MIDI IN"""
+    def boot(mode):
+        q = Pedal(image)
+        q.audio = False
+        q.replace_clocks(sym)
+        q.run(1500, sym)
+        q.uc.mem_write(sym['gp_state'] + q.jack_at, struct.pack('<i', mode))
+        q.call_args(sym['gp_jack'], (mode,))
+        q.run(200, sym)
+        return q
+
+    CK_EXP2 = 14                                           # fw/preset_format.h
+    Pedal.jack_at = size_of(elf, 'gp_state') - 4           # gp_state.jack is the last field
+    q = boot(0)
+    check('jack as footswitches: the switch of the jack as the original leaves it', q.regs.get(GPIO2, 0) >> 22 & 1)
+    for pin, preset in ((20, 1), (19, 0)):
+        q.keys = {(GPIO1, pin)}
+        q.run(100, sym)
+        q.keys = set()
+        q.run(100, sym)
+        check('  external footswitch on GPIO1.%d with no link: preset %02d' % (pin, preset + 1),
+              state(q, sym)['preset'] == preset, str(state(q, sym)['preset']))
+
+    def link(key, action, block, arg, lo=0.0, hi=0.0):
+        head = struct.pack('<4Bb3B', key, 7, 0, action, block, arg, 0, 0)
+        return head + struct.pack('<ff', lo, hi)
+
+    def knob(n):
+        return struct.unpack('<f', bytes(q.uc.mem_read(sym['knobs'] + 60 * DST + 4 * n, 4)))[0]
+
+    q = boot(1)
+    check('jack as expression: GPIO2.22 low', not q.regs.get(GPIO2, 0) >> 22 & 1)
+    q.uc.mem_write(sym['gp_links_preset'], struct.pack('<i', 1) + link(CK_EXP2, 3, DST, 0, 0.0, 100.0))
+    seen = []
+    for raw in (4095, 0, 4095, 2048):
+        q.pedal = raw
+        q.run(600, sym)
+        seen.append(knob(0))
+    check('  the pedal moves its parameter from end to end', seen[0] == 100.0 and seen[1] == 0.0 and seen[2] == 100.0
+          and 45.0 <= seen[3] <= 55.0, str(seen))
+    q = boot(2)
+    check('jack as MIDI IN: the switch back, the port receiving', q.regs.get(GPIO2, 0) >> 22 & 1
+          and q.regs.get(0x40184018, 0) >> 18 & 1)
+    for chunk in (b'\xc0\x01',):
+        q.uart = list(chunk)
+        q.call(sym['lpuart1_irq'])
+        q.run(100, sym)
+    check('  a program change from the jack loads preset 02', state(q, sym)['preset'] == 1, str(state(q, sym)['preset']))
+
+
 def suite(image, sym, check):
     """the original's editor protocol (docs/gp150/suite_protocol.md)"""
     q = Pedal(image)
@@ -2482,6 +2553,7 @@ def main(image_path, elf, trace_path, trace2_path, png=None):
     midi_update(image, sym, check)
     midi_presets(image, sym, check)
     midi_control(image, sym, check)
+    jack(image, elf, sym, check)
     suite(image, sym, check)
     scenes(image, sym, check, png)
     stomp_and_menu(image, sym, check, png)

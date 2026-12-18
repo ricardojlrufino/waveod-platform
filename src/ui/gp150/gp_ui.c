@@ -1324,6 +1324,15 @@ static void param_text(char *name, size_t n, char *value, size_t nv, const struc
     value_text(value, nv, &p);
 }
 
+static void source_text(char *to, size_t n, int key)
+{
+    int src = gp_midi_source(key);
+    if (src < SRC_EXP)
+        lv_snprintf(to, n, "CC %d", src);
+    else
+        lv_snprintf(to, n, "%s", src == SRC_EXP ? "EXP" : src == SRC_FS1 ? "FS1" : "FS2");
+}
+
 static void link_text(char *to, size_t n, const struct control *l)
 {
     char target[48], name[24], value[12], tag[TAG_LEN];
@@ -1350,7 +1359,7 @@ static void midi_show(void)
         const struct control *l = gp_midi_link(at_line, &global);
         char cc[12] = "", text[72] = "";
         if (l) {
-            lv_snprintf(cc, sizeof cc, "CC %d", l->key - CK_MIDI);
+            source_text(cc, sizeof cc, l->key);
             link_text(text, sizeof text, l);
         } else {
             lv_snprintf(text, sizeof text, "%s", T(MSG_GP150_MIDI_ADD));
@@ -1379,7 +1388,7 @@ static void linked_show(void)
         char value[72] = "", param[24], low[12];
         uint32_t ink = C_TEXT;
         if (f == LINK_CC)
-            lv_snprintf(value, sizeof value, "%d", l->key - CK_MIDI);
+            source_text(value, sizeof value, l->key);
         else if (f == LINK_SCOPE)
             lv_snprintf(value, sizeof value, "%s", global ? T(MSG_GP150_SCOPE_GLOBAL) : T(MSG_GP150_SCOPE_PRESET));
         else if (f == LINK_ACTION)
@@ -1398,7 +1407,7 @@ static void linked_show(void)
             ink = gp_state.learning ? C_TUNED : C_ACC;
         else if (f == LINK_DELETE)
             ink = C_CLIP;
-        set_text(ui.field[i].name, f == LINK_CC ? "CC" : names[f] ? T(names[f]) : "");
+        set_text(ui.field[i].name, f == LINK_CC ? T(MSG_GP150_LINK_SOURCE) : names[f] ? T(names[f]) : "");
         set_text(ui.field[i].value, value);
         set_color(ui.field[i].value, ink);
     }
@@ -1523,6 +1532,9 @@ static void global_show(void)
     case GLOBAL_FEET:
         name[0] = T(MSG_SHARED_FN_MODE);
         lv_snprintf(value[0], sizeof value[0], "%s", gp_state.stomp ? "STOMP" : "PRESET");
+        name[1] = "EXP / FS";
+        lv_snprintf(value[1], sizeof value[1], "%s", gp_state.jack == JACK_EXP ? "EXP" :
+                    gp_state.jack == JACK_MIDI ? "MIDI IN" : "FS1 / FS2");
         break;
     case GLOBAL_TUNER:
         name[0] = "A4";

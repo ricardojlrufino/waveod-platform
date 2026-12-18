@@ -16,7 +16,12 @@ struct gp_links { int n; struct control c[GP_LINKS]; };
 
 extern struct gp_links gp_links_preset, gp_links_global;
 
-/* the links of a whole control table, its MIDI ones only */
+/* A link's source: a control change (1..127), the jack's expression pedal or one of its footswitches. */
+enum { SRC_EXP = 128, SRC_FS1, SRC_FS2, SRC_LAST = SRC_FS2 };
+int gp_midi_source(int key);
+int gp_midi_key(int source);
+
+/* the links of a whole control table: its MIDI, pedal and external footswitch ones */
 void gp_midi_take(struct gp_links *to, const struct preset_controls *from);
 void gp_midi_give(struct preset_controls *to, const struct gp_links *from);     /* appended */
 /* a block left the chain or became another: the preset's links to it go */

@@ -75,7 +75,7 @@
   "fw.gp150.hint_turn": "Gire E0 para mover, aperte para soltar.",
   "fw.gp150.hint_delete": "Footswitch A exclui. BACK cancela.",
   "fw.gp150.hint_cancel": "BACK cancela.",
-  "fw.gp150.midi_title": "MIDI · CONTROLE POR CC",
+  "fw.gp150.midi_title": "LIGAÇÕES · MIDI / EXP / FS",
   "fw.gp150.midi_add": "+ NOVA LIGAÇÃO",
   "fw.gp150.midi_full": "Não cabem mais ligações",
   "fw.gp150.midi_note": "P: este preset · G: todos os presets",
@@ -102,5 +102,6 @@
   "fw.gp150.tap_tempo": "TAP TEMPO",
   "fw.gp150.preset_stomp": "PRESET / STOMP",
   "fw.gp150.scene_next": "PRÓXIMA",
-  "fw.gp150.scene_prev": "ANTERIOR"
+  "fw.gp150.scene_prev": "ANTERIOR",
+  "fw.gp150.link_source": "ORIGEM"
 }

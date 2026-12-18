@@ -75,7 +75,7 @@
   "fw.gp150.hint_turn": "Turn E0 to move, press to drop.",
   "fw.gp150.hint_delete": "Footswitch A deletes. BACK cancels.",
   "fw.gp150.hint_cancel": "BACK cancels.",
-  "fw.gp150.midi_title": "MIDI · CC CONTROL",
+  "fw.gp150.midi_title": "CONTROL LINKS · MIDI / EXP / FS",
   "fw.gp150.midi_add": "+ ADD A LINK",
   "fw.gp150.midi_full": "No room for more links",
   "fw.gp150.midi_note": "P: this preset · G: all presets",
@@ -102,5 +102,6 @@
   "fw.gp150.tap_tempo": "TAP TEMPO",
   "fw.gp150.preset_stomp": "PRESET / STOMP",
   "fw.gp150.scene_next": "NEXT",
-  "fw.gp150.scene_prev": "PREVIOUS"
+  "fw.gp150.scene_prev": "PREVIOUS",
+  "fw.gp150.link_source": "SOURCE"
 }

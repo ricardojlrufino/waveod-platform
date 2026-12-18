@@ -16,6 +16,7 @@
 #include <string.h>
 #include "board/gp150/board.h"
 #include "board/gp150/suite.h"
+#include "platform/midi_hw.h"
 #include "ui/gp150/gp_app.h"
 #include "ui/gp150/gp_presets.h"
 #include "usb/usb_midi.h"
@@ -160,27 +161,41 @@ static int frame_done(void)
     return r;
 }
 
-/* control and program changes, on any channel (running status too); other messages are passed over */
-static void channel_byte(uint8_t b)
+/* control and program changes, on any channel (running status too); other messages are passed over. One state per
+   port. */
+struct channel { uint8_t status, data, have; };
+
+static void channel_byte(struct channel *c, uint8_t b)
 {
-    static uint8_t status, data, have;
     if (b >= 0x80) {
-        status = b < 0xf0 ? b : 0;
-        have = 0;
-    } else if ((status & 0xf0) == 0xc0) {
+        c->status = b < 0xf0 ? b : 0;
+        c->have = 0;
+    } else if ((c->status & 0xf0) == 0xc0) {
         gp_app_program(b);
-    } else if ((status & 0xf0) == 0xb0) {
-        if (have)
-            gp_app_cc(data, b);
-        data = b;
-        have = !have;
+    } else if ((c->status & 0xf0) == 0xb0) {
+        if (c->have)
+            gp_app_cc(c->data, b);
+        c->data = b;
+        c->have = !c->have;
     }
+}
+
+void midi_trs_poll(void)
+{
+    static struct channel trs;
+    uint8_t in[64];
+    int n;
+    while ((n = midi_uart_read(in, sizeof in)) > 0)
+        for (int i = 0; i < n; i++)
+            if (in[i] < 0xf8)
+                channel_byte(&trs, in[i]);
 }
 
 int midi_poll(void)
 {
     uint8_t in[64];
     int n, asked = 0;
+    static struct channel usb;
     if (!usb_midi_ready() || usb_midi_tx_stalled_ms() > SILENT_MS)
         suite_close(&suite);
     while ((n = usb_midi_read(in, sizeof in)) > 0)
@@ -189,10 +204,10 @@ int midi_poll(void)
             if (b >= 0xf8)                  /* real time bytes may come in the middle of anything */
                 continue;
             if (b == 0xf0) {
-                channel_byte(b);
+                channel_byte(&usb, b);
                 frame_len = 0;
             } else if (!frame_len) {
-                channel_byte(b);
+                channel_byte(&usb, b);
                 continue;
             }
             if (frame_len == FRAME_MAX) {

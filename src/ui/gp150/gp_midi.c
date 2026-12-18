@@ -8,11 +8,21 @@ static const uint8_t functions[] = { FSF_PRESET_DOWN, FSF_PRESET_UP, FSF_TAP, FS
 static const uint8_t scenes[] = { 0, 1, 2, 3, SCENE_NEXT, SCENE_PREV };
 #define COUNT(a) ((int)(sizeof(a) / sizeof(a)[0]))
 
+int gp_midi_source(int key)
+{
+    return CK_IS_MIDI(key) ? key - CK_MIDI : key == CK_EXT1 ? SRC_FS1 : key == CK_EXT2 ? SRC_FS2 : SRC_EXP;
+}
+
+int gp_midi_key(int source)
+{
+    return source < SRC_EXP ? CK_MIDI + source : source == SRC_FS1 ? CK_EXT1 : source == SRC_FS2 ? CK_EXT2 : CK_EXP2;
+}
+
 void gp_midi_take(struct gp_links *to, const struct preset_controls *from)
 {
     to->n = 0;
     for (int i = 0; i < from->count && to->n < GP_LINKS; i++)
-        if (CK_IS_MIDI(from->c[i].key))
+        if (CK_IS_MIDI(from->c[i].key) || CK_IS_EXT(from->c[i].key) || from->c[i].key == CK_EXP2)
             to->c[to->n++] = from->c[i];
 }
 
@@ -66,6 +76,8 @@ int gp_midi_param(const struct control *l)
     int b = l->slot;
     if (b < 0 || b >= GP_BLOCKS || gp_app_place(b) < 0)
         return -1;
+    if (l->flags & CF_ORDER)
+        return l->arg < gp_fx_params(b) ? l->arg : -1;
     for (int k = 0; k < gp_fx_params(b); k++)
         if (gp_fx_param_knob(b, k) == l->arg)
             return k;
@@ -96,6 +108,7 @@ static void param_becomes(struct control *l, int k)
     int b = l->slot;
     l->off = l->on = 0.0f;
     l->arg = 0;
+    l->flags = 0;
     if (b < 0 || k < 0 || k >= gp_fx_params(b))
         return;
     struct gp_param p;
@@ -164,14 +177,13 @@ int gp_midi_edit(int i, int f, int steps)
         return i;
     int dir = steps > 0 ? 1 : -1;
     if (f == LINK_CC) {
-        int cc = l->key - CK_MIDI;
+        int src = gp_midi_source(l->key);
         do {                            /* 0 and the tempo pair take no links */
-            cc += steps;
-            cc = cc < 1 ? 1 : cc > 127 ? 127 : cc;
-            if (!CK_MIDI_CC_OK(cc))
-                steps = dir;
-        } while (!CK_MIDI_CC_OK(cc));
-        l->key = (uint8_t)(CK_MIDI + cc);
+            src += steps;
+            src = src < 1 ? 1 : src > SRC_LAST ? SRC_LAST : src;
+            steps = dir;
+        } while (src < SRC_EXP && !CK_MIDI_CC_OK(src));
+        l->key = (uint8_t)gp_midi_key(src);
     } else if (f == LINK_SCOPE) {
         struct gp_links *to = dir > 0 ? &gp_links_global : &gp_links_preset;
         if ((dir > 0) == global || to->n >= GP_LINKS)

@@ -151,6 +151,7 @@ int gp_fx_param_knob(int b, int k) { (void)b; return k; }
 void gp_fx_set(int b, int k, float value) { params[b][k].value = value; }
 void gp_fx_outputs(int mono_r, int no_cab) { (void)mono_r; (void)no_cab; }
 void gp_fx_tempo(int bpm) { (void)bpm; }
+void gp_jack(int mode) { (void)mode; }
 void gp_fx_mute(int on) { (void)on; }
 
 int gp_fx_turn(int b, int k, int steps)
@@ -257,6 +258,10 @@ int main(int argc, char **argv)
             printf("dark %d\n", (int)gp_state.dark);
         } else if (!strcmp(line, "global")) {
             gp_app_global();
+        } else if (sscanf(line, "ext %d", &a) == 1) {
+            gp_app_ext(a);
+        } else if (sscanf(line, "pedal %d", &a) == 1) {
+            gp_app_pedal(a);
         } else if (!strcmp(line, "bt")) {
             gp_app_bt();
             gp_status.bt = gp_state.bt;                 /* asked; "btstate" says what the module answered */
