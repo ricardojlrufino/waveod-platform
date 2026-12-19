@@ -5,7 +5,8 @@
  * Script, a line each: ready | state | names N | on MENU 0|1 | model MENU ID | knob MENU K V | preset N | save |
  * wait MS | restart (waveod-box again) | expect MENU ID ON | route MODE SPLIT MERGE | cell MENU CELL |
  * joint N V | expectroute MODE SPLIT MERGE | expectcell MENU CELL | expectjoint N V |
- * add MENU CELL ID | name TEXT | remove BLOCK | expectblock BLOCK MENU CELL. MENU of the commands above is a block once the box
+ * add MENU CELL ID | name TEXT | remove BLOCK | expectblock BLOCK MENU CELL | vfx FILE.VFX | vfx - (install it, or nothing; then the box lists the
+ * effects again) | expectlist MENU ID (that effect is in the box's list). MENU of the commands above is a block once the box
  * answered the routing
  */
 #define _GNU_SOURCE
@@ -300,6 +301,36 @@ int main(int argc, char **argv)
             failed |= !ok;
         } else if (sscanf(line, "wait %d", &a) == 1) {
             run(a);
+        } else if (!strncmp(line, "vfx ", 4)) {
+            static uint8_t file[PEDAL_FILE];
+            line[strcspn(line, "\r\n")] = 0;
+            FILE *f = line[4] == '-' ? 0 : fopen(line + 4, "rb");
+            int len = f ? (int)fread(file, 1, sizeof file, f) : 0;
+            if (f)
+                fclose(f);
+            unsigned before = pedal_lists_read();
+            settle();
+            if (len)
+                pedal_install(file, len);
+            uint32_t t = now();
+            while (pedal.job && now() - t < 60000)
+                run(50);
+            if (len)
+                printf("install: %d bytes, error '%s', %d%%\n", len, pedal.error, pedal.percent);
+            int ok = !pedal.error[0];
+            if (ok) {
+                pedal_restart();
+                for (t = now(); (pedal.job || pedal_lists_read() == before) && now() - t < 60000; )
+                    run(50);
+                ok = !pedal.job && pedal_lists_read() != before;
+                printf("reload: lists read %u -> %u: %s\n", before, pedal_lists_read(), ok ? "ok" : "FAIL");
+            }
+            failed |= !ok;
+        } else if (sscanf(line, "expectlist %d %x", &a, &id) == 2) {
+            settle();
+            int ok = pedal_installed(a, id);
+            printf("expectlist %d %08x: %s\n", a, id, ok ? "ok" : "FAIL");
+            failed |= !ok;
         } else if (!strncmp(line, "restart", 7)) {
             stop_box();
             up = 0;

@@ -1,4 +1,4 @@
-"""Proves src/board/gp150/reloc.c on the factory library: each model, moved away from the windows it was linked for,
+"""Proves src/engine/gp150/reloc.c on the factory library: each model, moved away from the windows it was linked for,
 gives the same output bit by bit as in them, and touches nothing outside its new windows. It builds reloc.c for the PC
 (WAVEOD_HOST_CC, default clang-18) and runs every model in core.emu at several addresses and parameter values.
 
@@ -39,7 +39,7 @@ class Region(ctypes.Structure):
 def build(folder):
     so = os.path.join(folder, 'reloc.so')
     subprocess.run([os.environ.get('WAVEOD_HOST_CC', 'clang-18'), '-shared', '-fPIC', '-O2', '-DWAVEOD_HOST', '-I',
-                    os.path.join(paths.REPO, 'src'), '-o', so, os.path.join(paths.REPO, 'src/board/gp150/reloc.c')],
+                    os.path.join(paths.REPO, 'src'), '-o', so, os.path.join(paths.REPO, 'src/engine/gp150/reloc.c')],
                    check=True)
     return so
 

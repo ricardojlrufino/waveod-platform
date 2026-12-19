@@ -23,6 +23,11 @@ static uint8_t frame[LINK_FRAME];
 static int got, in_frame;
 static uint32_t now, heard, pinged, tried;
 static int up;
+/* the editor's SysEx stream (editor/link.c) over the same line: frames of EDITOR_FRAME and up to LINK_PACKET - 1 bytes of it */
+#define EDITOR_FRAME 0xF1
+#define EDITOR_RX    2048
+static uint8_t ed_rx[EDITOR_RX];
+static int ed_head, ed_tail;
 
 /* the box's own use, for the panel: every core since the last call, and the RAM that is not available, % */
 static unsigned sys_cpu(void)
@@ -136,6 +141,12 @@ static void take(void)
         return;
     heard = now;
     up = 1;
+    if (n > 1 && frame[0] == EDITOR_FRAME) {    /* the editor's: a piece of the byte stream */
+        for (int i = 1; i < n; i++)
+            if (ed_head - ed_tail < EDITOR_RX)
+                ed_rx[ed_head++ % EDITOR_RX] = frame[i];
+        return;
+    }
     if (n == 1 || in_count == QUEUE)            /* a ping */
         return;
     int at = (in_from + in_count++) % QUEUE;
@@ -256,4 +267,42 @@ void bt_link_say(struct bt_link *b, const uint8_t *packet, int n)
     (void)b;
     if (n > 0 && n <= LINK_PACKET)
         put(packet, n);
+}
+
+/* the editor's port (usb_midi_* of platform/linux/midi_ws.c): the panel's line, while the panel is up */
+int panel_editor_ready(void) { return fd >= 0 && up; }
+
+int panel_editor_read(uint8_t *buf, int max)
+{
+    int n = ed_head - ed_tail < max ? ed_head - ed_tail : max;
+    for (int i = 0; i < n; i++)
+        buf[i] = ed_rx[(ed_tail + i) % EDITOR_RX];
+    ed_tail += n;
+    if (ed_tail == ed_head)
+        ed_head = ed_tail = 0;
+    return n;
+}
+
+int panel_editor_free(void)
+{
+    int queued = 0;
+    if (fd < 0 || !up)
+        return 0;
+    ioctl(fd, TIOCOUTQ, &queued);
+    return queued < 4096 ? 4096 - queued : 0;
+}
+
+int panel_editor_write(const uint8_t *msg, int len)
+{
+    if (fd < 0 || !up || len <= 0 || panel_editor_free() < len + len / 100 * 4 + 16)
+        return -1;
+    for (int at = 0; at < len;) {
+        uint8_t piece[LINK_PACKET];
+        int n = len - at < LINK_PACKET - 1 ? len - at : LINK_PACKET - 1;
+        piece[0] = EDITOR_FRAME;
+        memcpy(piece + 1, msg + at, (size_t)n);
+        put(piece, n + 1);
+        at += n;
+    }
+    return 0;
 }

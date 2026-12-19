@@ -16,7 +16,8 @@
 #include "board/gp150/bt_link.h"
 #include "board/gp150/suite.h"
 #include "linux.h"
-#include "board/gp150/box_msgs.h"
+#include "engine/gp150/box_msgs.h"
+#include "usb/usb_midi.h"
 #include "platform/linux/ws.h"
 #include "platform/safety.h"
 #include "platform/time.h"
@@ -203,8 +204,13 @@ int main(int argc, char **argv)
     gp_app_init();
     if (tty)
         panel_open(tty, baud);
+    int editor = 0;
     if (wsport && !ws_open(wsaddr, wsport, wsorigin))
-        box_msgs_init();
+        editor = 1;
+    if (editor || tty) {
+        box_msgs_init();                    /* a page, and the panel's line, both speak waveOD's group 0xF */
+        editor = 1;
+    }
     gp_status.volume = 255;
     gp_status.audio_running = 1;
     printf("preset %d\n", (int)gp_state.preset + 1);
@@ -216,10 +222,10 @@ int main(int argc, char **argv)
         panel_poll(now);
         for (int i = 0; i < 4; i++)         /* a part each; more while the port takes them */
             bt_suite_poll(&link);
-        if (ws_is_open()) {                 /* waveod's editor protocol (board/gp150/box_msgs.c) over the page's socket */
+        if (editor) {                       /* waveod's editor protocol (engine/gp150/box_msgs.c) over the page's socket or the panel's line */
             uint8_t sysex[512];
             ws_poll(now);
-            for (int n; (n = ws_read(sysex, sizeof sysex)) > 0;)
+            for (int n; (n = usb_midi_read(sysex, sizeof sysex)) > 0;)
                 box_msgs_feed(sysex, n);
             box_msgs_poll();
             ws_poll(now);

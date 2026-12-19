@@ -1,6 +1,6 @@
 /*
  * The effects of the native build of the box (waveod-arm64) behind the interface of ui/gp150/gp_model.h, in place of
- * board/gp150/fx.c and the factory's modules: the records of the target vfx-arm64 (a64load.h; the GP-150's own modules
+ * engine/gp150/fx.c and the factory's modules: the records of the target vfx-arm64 (a64load.h; the GP-150's own modules
  * translated to 64 bits by tools/tvbox/a64pack.py, or any other), the NAM captures (nam_block.c) among the amps and the
  * IRs (ir_conv.c) among the cabs. Each block is an instance of its own; the panel is told of the effects by records in
  * the factory library's format, made here from those of the target.
@@ -23,7 +23,7 @@
 #include <time.h>
 #include <unistd.h>
 #include "board/gp150/board.h"
-#include "board/gp150/vfx.h"
+#include "engine/gp150/vfx.h"
 #include "fw/bytes.h"
 #include "engine/chain.h"
 #include "a64load.h"
@@ -537,6 +537,32 @@ void gp_fx_param(int b, int k, struct gp_param *out)
 
 int gp_fx_param_knob(int b, int k) { return k >= 0 && k < gp_fx_params(b) ? k : -1; }
 
+int gp_fx_items(int menu) { return menu >= 0 && menu < GP_MENUS ? models_of(menu) : 0; }
+
+int gp_fx_item(int menu, int i, struct gp_item *out)
+{
+    if (i < 0 || i >= gp_fx_items(menu))
+        return 0;
+    const uint8_t *e = entry_at(menu, i);
+    out->name = text_at(e, meta_of(e).name);
+    out->type = text_at(e, meta_of(e).type);
+    out->id = meta_of(e).id;                    /* a cabinet's too: gp_fx_cab_id */
+    out->cost = meta_of(e).cost;
+    out->n = 0;
+    for (int k = 0; k < meta_of(e).nparams && k < GP_PARAMS_MAX && k < GP_KNOBS; k++) {
+        const struct rparam p = param_of(e, k);
+        out->param[out->n++] = (typeof(out->param[0])){ text_at(e, p.name), p.min, p.max, p.step, p.def, (uint8_t)k, p.sync };
+    }
+    for (int k = 0; k < out->n; k++) {          /* the record's sync names a knob of the module; here a parameter is its place k */
+        uint8_t s = out->param[k].sync, to = 0;
+        for (int j = 0; s && j < out->n; j++)
+            if (param_of(e, j).knob == (s & 15))
+                to = (uint8_t)((s & 0xf0) | j);
+        out->param[k].sync = to;
+    }
+    return 1;
+}
+
 int gp_fx_peek(int menu, int index, uint32_t id, struct gp_peek *out)
 {
     const uint8_t *e = 0;
@@ -808,7 +834,7 @@ static uint32_t micros(void)
     return (uint32_t)((uint64_t)t.tv_sec * 1000000u + (uint64_t)t.tv_nsec / 1000u);
 }
 
-/* as board/gp150/fx.c's: a path in series, or the routing's steps; without a cabinet on an output, the cabinets run
+/* as engine/gp150/fx.c's: a path in series, or the routing's steps; without a cabinet on an output, the cabinets run
    after the chain, for the other one */
 void fx_process(float *io, float *aux)
 {

@@ -9,7 +9,7 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#include "board/gp150/vfx.h"
+#include "engine/gp150/vfx.h"
 #include "linux.h"
 #include "platform/flash.h"
 #include "platform/time.h"

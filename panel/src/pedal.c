@@ -1,3 +1,5 @@
+/* The Suite protocol of the real pedal over BLE. The TV box over the cable (PEDAL_UART) speaks waveOD's group 0xF: pedal_box.c */
+#ifndef PEDAL_UART
 #include "pedal.h"
 #include <string.h>
 
@@ -31,13 +33,8 @@ enum { NAME_AT = 52, ORDER_AT = 128, RECORDS_AT = 140, RECORD = 68, CHANGED_AT =
 #define GAP_MS      10                  /* entre dois pacotes; cresce se ela perde alguns */
 #define WHOLE_MS    2500                /* ela confirma depois de gravar */
 #define ROUNDS      10
-#ifdef PEDAL_UART
-#define BLOCKS      11                  /* e o CAB (os IRs da box) e o VOL (só na box de catálogo próprio) */
-#define FIRST_OWN   10                  /* daqui em diante, só se a box disser que o catálogo é todo dela */
-#else
 #define BLOCKS      9
 #define FIRST_OWN   BLOCKS
-#endif
 
 struct pedal pedal = { .error = "" };
 
@@ -56,11 +53,7 @@ static int turned_on;                  /* o último bloco ligado aqui (menu + 1)
 static uint32_t turned_at, want_at, asked_at, list_at, heard_at;
 
 /* gate, pre, wah, drive, amp, eq, mod, delay, reverb: a numeração dos efeitos VFX */
-static const uint8_t menu_of[BLOCKS] = { 5, 0, 1, 2, 4, 7, 8, 9, 10,
-#ifdef PEDAL_UART
-                                         6, 11,
-#endif
-};
+static const uint8_t menu_of[BLOCKS] = { 5, 0, 1, 2, 4, 7, 8, 9, 10 };
 
 static struct {                         /* a instalação */
     const uint8_t *file;
@@ -806,10 +799,6 @@ void pedal_linked(int yes, uint32_t now_ms)
     object_seq = 0;
     want_list = 1;
     pedal.routed = 0;
-#ifdef PEDAL_UART                       /* só o waveod-box, pelo cabo: antes do preset, que já vem por bloco */
-    if (yes)
-        push(READ, T_ROUTE, 0, 0);
-#endif
     read_preset_in(0);
 }
 
@@ -1013,3 +1002,4 @@ void pedal_save(void)
         d[4 + i] = (uint8_t)pedal.name[i];
     push(WRITE, T_SAVE, d, sizeof d);
 }
+#endif

@@ -1,8 +1,9 @@
 /* see box_msgs.h */
-#include "board/gp150/box_msgs.h"
+#include "engine/gp150/box_msgs.h"
+#include <stdio.h>
 #include <string.h>
 #include "board/gp150/suite.h"
-#include "board/gp150/vfx.h"
+#include "engine/gp150/vfx.h"
 #include "editor/link.h"
 #include "editor/lzo.h"
 #include "fw/preset_format.h"
@@ -34,6 +35,10 @@
 #define CMD_WV_COPY  0x1F000007u
 #define CMD_WV_DESCRIBE 0x1F000008u
 #define CMD_WV_ERASE 0x1F000029u
+#define CMD_WV_RIG     0x1F000015u
+#define CMD_WV_BLOCK   0x1F000016u
+#define CMD_WV_CATALOG 0x1F000017u
+#define CMD_WV_EDIT    0x1F000018u
 
 static uint8_t in[WORK_MAX], out[WORK_MAX];
 static int reload;
@@ -317,6 +322,352 @@ static void describe(uint32_t cmd, const uint8_t *p, uint32_t n)
     link_send(cmd, out, at);
 }
 
+
+/* ---- the live chain: rig / block / catalog / edit (editor/wv_rig_msgs.c) on the GP engine ---------------------------
+   A slot is one of the engine's 12 blocks, a cell one of its 12 places, a menu one of its 12 kinds; an item of a catalog
+   menu is a model of it. What the GP-150 has not (scenes, lanes, the volume of the preset) is told as nothing. */
+
+enum { KIND_LIBRARY };
+enum { OP_PARAM, OP_ON, OP_PLACE, OP_MOVE, OP_REMOVE, OP_REPLACE, OP_ROUTE, OP_JOINT, OP_SCENE, OP_VOLUME,
+       OP_BPM, OP_SAVE, OP_NAME = 17, OP_INSERT = 18 };
+#define E_EDIT (-21)
+
+static struct {
+    int32_t preset, changed, route[3 + JOINT_PARAMS], on[GP_BLOCKS], chain[GP_PLACES], model[GP_BLOCKS];
+    float knob[GP_BLOCKS][GP_KNOBS];
+} last;
+static uint32_t gen, loads;
+static char save_name[PRESET_NAME_LEN + 1];
+static int named;
+
+/* gen moves when anything the chain screen shows has changed, whoever changed it */
+static void track(void)
+{
+    static int started;
+    typeof(last) cur;
+    memset(&cur, 0, sizeof cur);
+    cur.preset = gp_state.preset;
+    cur.changed = gp_state.changed != 0;
+    cur.route[0] = gp_state.route_mode;
+    cur.route[1] = gp_state.split;
+    cur.route[2] = gp_state.merge;
+    for (int k = 0; k < JOINT_PARAMS; k++)
+        cur.route[3 + k] = gp_state.joint[k];
+    for (int i = 0; i < GP_PLACES; i++)
+        cur.chain[i] = gp_state.chain[i];
+    for (int b = 0; b < GP_BLOCKS; b++) {
+        cur.on[b] = gp_state.on[b];
+        if (gp_app_place(b) < 0) {
+            cur.model[b] = -1;
+            continue;
+        }
+        cur.model[b] = gp_fx_model(b);
+        gp_fx_knobs(b, cur.knob[b]);
+    }
+    if (started && cur.preset != last.preset)
+        loads++;
+    if (!started || memcmp(&cur, &last, sizeof cur))
+        gen++;
+    started = 1;
+    last = cur;
+}
+
+static uint32_t item_id(int b)
+{
+    return gp_fx_menu(b) == GP_MENU_CAB ? gp_fx_cab_id(gp_fx_model(b)) : gp_fx_model_id(b, gp_fx_model(b));
+}
+
+static void rig_msg(uint32_t cmd)
+{
+    gp_app_remote_blocks(1);
+    track();
+    struct gp_route_view v;
+    uint8_t path[GP_BLOCKS];
+    int count = gp_app_path(path), used = 0;
+    gp_app_route(&v);
+    unsigned at = 0;
+    w32(at, gen), w32(at + 4, loads), w16(at + 8, (uint32_t)gp_state.preset);
+    out[at + 10] = (uint8_t)(gp_state.changed != 0);
+    out[at + 11] = 100;
+    w16(at + 12, (uint32_t)gp_state.bpm);
+    out[at + 14] = v.mode, out[at + 15] = v.split, out[at + 16] = v.merge;
+    for (int k = 0; k < JOINT_PARAMS; k++)
+        out[at + 17 + k] = v.joint[k];
+    at += 17 + JOINT_PARAMS;
+    out[at++] = 0;                      /* scene active */
+    out[at++] = 0;                      /* the scenes are not in play */
+    at = text(at, gp_app_preset_name());
+    for (int n = 0; n < 4; n++)
+        at = text(at, "");
+    out[at++] = (uint8_t)count;
+    for (int i = 0; i < count; i++)
+        out[at++] = path[i];
+    unsigned count_at = at++;
+    for (int b = 0; b < GP_BLOCKS && at + 64 + 2 * 24 < WORK_MAX; b++) {
+        if (gp_app_place(b) < 0 || !gp_fx_models(b))
+            continue;
+        out[at++] = (uint8_t)b;
+        out[at++] = (uint8_t)(gp_state.on[b] != 0);
+        out[at++] = (uint8_t)gp_fx_menu(b);
+        w16(at, (uint32_t)gp_fx_model(b));
+        w32(at + 2, item_id(b));
+        at += 6;
+        out[at++] = (uint8_t)gp_app_place(b);
+        out[at++] = KIND_LIBRARY;
+        out[at++] = (uint8_t)gp_fx_params(b);
+        at = text(at, gp_fx_name(b));
+        at = text(at, gp_fx_model_type(b, gp_fx_model(b)));
+        used++;
+    }
+    out[count_at] = (uint8_t)used;
+    out[at++] = 2;                      /* the preset's tempo, the global one: none */
+    w16(at, (uint32_t)gp_state.bpm), w16(at + 2, 0);
+    at += 4;
+    link_send(cmd, out, at);
+}
+
+static unsigned value_text(unsigned at, float v)
+{
+    char s[24];
+    if (v == (float)(int)v)
+        snprintf(s, sizeof s, "%d", (int)v);
+    else
+        snprintf(s, sizeof s, "%.2f", (double)v);
+    return text(at, s);
+}
+
+static void block_msg(uint32_t cmd, const uint8_t *p, uint32_t n)
+{
+    int b = n >= 4 ? (int)r32(p) : -1;
+    w32(0, (uint32_t)b);
+    if (b < 0 || b >= GP_BLOCKS || gp_app_place(b) < 0 || !gp_fx_models(b)) {
+        w32(4, (uint32_t)E_INDEX);
+        link_send(cmd, out, 8);
+        return;
+    }
+    w32(4, 0);
+    unsigned at = 9, count = 0;
+    for (int k = 0; k < gp_fx_params(b) && at + 120 < WORK_MAX; k++) {
+        struct gp_param q;
+        gp_fx_param(b, k, &q);
+        out[at++] = (uint8_t)gp_fx_param_knob(b, k);
+        out[at++] = (uint8_t)(q.synced ? 1 : 0);
+        at = wf32(at, q.min);
+        at = wf32(at, q.max);
+        at = wf32(at, q.step);
+        at = wf32(at, q.min);           /* the default is not told by the engine */
+        at = wf32(at, q.value);
+        at = text(at, q.name);
+        at = value_text(at, q.value);
+        out[at++] = 0;
+        count++;
+    }
+    out[8] = (uint8_t)count;
+    link_send(cmd, out, at);
+}
+
+#define CATALOG_PAGE 3000               /* bytes of a catalog answer: a small client holds one at a time */
+
+/* The reply: the items (as wv_rig_msgs.c), then, for the ones above in the same order, what the GP-150's panel needs before an effect
+   is in the chain (an older reader stops at the items): u8 1, per item {u8 cost, u8 parameters, per parameter {u8 knob, u8 sync,
+   f32 min, max, step, default, text name}} */
+static void catalog_msg(uint32_t cmd, const uint8_t *p, uint32_t n)
+{
+    static struct gp_item it[40];
+    int menu = n >= 8 ? (int)r32(p) : -1, first = n >= 8 ? (int)r32(p + 4) : 0, count = gp_fx_items(menu);
+    w32(0, (uint32_t)menu), w32(4, (uint32_t)count), w32(8, (uint32_t)first);
+    unsigned at = 13, items = 0, extra = 0;
+    for (int k = first < 0 ? 0 : first; k < count && items < 40; k++) {
+        struct gp_item *x = &it[items];
+        if (!gp_fx_item(menu, k, x))
+            continue;
+        unsigned own = 7 + 2 + (unsigned)strlen(x->name) + (unsigned)strlen(x->type), more = 2;
+        for (int j = 0; j < x->n; j++)
+            more += 18 + 1 + (unsigned)strlen(x->param[j].name);
+        if (items && at + own + extra + more + 1 > CATALOG_PAGE)
+            break;
+        w16(at, (uint32_t)k);
+        w32(at + 2, x->id);
+        out[at + 6] = KIND_LIBRARY;
+        at = text(at + 7, x->name);
+        at = text(at, x->type);
+        extra += more;
+        items++;
+    }
+    out[12] = (uint8_t)items;
+    out[at++] = 1;
+    for (unsigned i = 0; i < items; i++) {
+        out[at++] = (uint8_t)it[i].cost;
+        out[at++] = (uint8_t)it[i].n;
+        for (int j = 0; j < it[i].n; j++) {
+            out[at++] = it[i].param[j].knob;
+            out[at++] = it[i].param[j].sync;
+            at = wf32(at, it[i].param[j].min);
+            at = wf32(at, it[i].param[j].max);
+            at = wf32(at, it[i].param[j].step);
+            at = wf32(at, it[i].param[j].def);
+            at = text(at, it[i].param[j].name);
+        }
+    }
+    link_send(cmd, out, at);
+}
+
+static int free_block(void)
+{
+    for (int b = 0; b < GP_BLOCKS; b++)
+        if (gp_app_place(b) < 0)
+            return b;
+    return -1;
+}
+
+/* a block into an empty cell, with model `item` of `menu`: its slot, or an error */
+static int place(int cell, int menu, int item)
+{
+    struct gp_item it;
+    int b = free_block();
+    if (cell < 0 || cell >= GP_PLACES || b < 0 || !gp_fx_item(menu, item, &it))
+        return E_EDIT;
+    gp_app_remote_add(b, menu, cell, it.id);
+    return gp_app_place(b) == cell ? b : E_EDIT;
+}
+
+static int cell_block(const struct gp_route_view *v, int cell)
+{
+    for (int b = 0; b < GP_BLOCKS; b++)
+        if (v->cell[b] == cell)
+            return b;
+    return -1;
+}
+
+static int routed_change(const struct gp_route_view *v)
+{
+    gp_app_remote_route(v);
+    return 0;
+}
+
+/* the blocks of lane `lane` (cells lane * 6 ..) with `slot` at position `at`, the others keeping their order */
+static int insert(int slot, int lane, int at)
+{
+    struct gp_route_view v;
+    int order[6], n = 0;
+    if (slot >= GP_BLOCKS || gp_app_place(slot) < 0 || lane < 0 || lane > 1)
+        return E_EDIT;
+    gp_app_route(&v);
+    for (int c = 0; c < 6; c++) {
+        int b = cell_block(&v, lane * 6 + c);
+        if (b >= 0 && b != slot)
+            order[n++] = b;
+    }
+    at = at < 0 ? 0 : at > n ? n : at;
+    if (n >= 6)
+        return -1;
+    for (int i = n; i > at; i--)
+        order[i] = order[i - 1];
+    order[at] = slot;
+    n++;
+    v.cell[slot] = 0xff;
+    for (int i = 0; i < n; i++)
+        v.cell[order[i]] = (uint8_t)(lane * 6 + i);
+    return routed_change(&v);
+}
+
+static void edit_msg(uint32_t cmd, const uint8_t *p, uint32_t n)
+{
+    uint32_t op = n >= 20 ? r32(p) : ~0u;
+    int a = n >= 20 ? (int)r32(p + 4) : 0, b = n >= 20 ? (int)r32(p + 8) : 0, c = n >= 20 ? (int)r32(p + 12) : 0, res = E_EDIT;
+    float v = 0;
+    struct gp_route_view rv;
+    if (n >= 20) {
+        uint32_t u = r32(p + 16);
+        memcpy(&v, &u, 4);
+    }
+    gp_app_remote_blocks(1);
+    gp_app_route(&rv);
+    int slot_ok = a >= 0 && a < GP_BLOCKS && gp_app_place(a) >= 0 && gp_fx_models(a);
+    switch (op) {
+    case OP_PARAM:
+        if (slot_ok && b >= 0 && b < gp_fx_params(a) && v > -1e6f && v < 1e6f) {
+            gp_app_remote_knob(a, item_id(a), gp_fx_param_knob(a, b), v);
+            res = 0;
+        }
+        break;
+    case OP_ON:
+        if (slot_ok) {
+            gp_app_remote_on(a, b != 0);
+            res = 0;
+        }
+        break;
+    case OP_PLACE: res = place(a, b, c); break;
+    case OP_MOVE:
+        if (slot_ok && b >= 0 && b < GP_PLACES) {
+            int other = cell_block(&rv, b);
+            if (other >= 0)
+                rv.cell[other] = rv.cell[a];
+            rv.cell[a] = (uint8_t)b;
+            res = routed_change(&rv);
+        }
+        break;
+    case OP_INSERT: res = insert(a, b, c); break;
+    case OP_REMOVE:
+        if (slot_ok) {
+            rv.cell[a] = 0xff;
+            res = routed_change(&rv);
+        }
+        break;
+    case OP_REPLACE:
+        if (slot_ok) {
+            struct gp_item it;
+            int cell = gp_app_place(a);
+            if (!gp_fx_item(b, c, &it))
+                break;
+            if (b == gp_fx_menu(a)) {
+                gp_app_remote_model(a, it.id);
+                res = 0;
+            } else {                    /* another kind: out of the chain, a new block in its cell */
+                rv.cell[a] = 0xff;
+                gp_app_remote_route(&rv);
+                res = place(cell, b, c) < 0 ? E_EDIT : 0;
+            }
+        }
+        break;
+    case OP_ROUTE:
+        if (a >= 0 && a < ROUTE_MODES) {
+            rv.mode = (uint8_t)a, rv.split = (uint8_t)b, rv.merge = (uint8_t)c;
+            gp_app_remote_route(&rv);
+            res = 1;
+        }
+        break;
+    case OP_JOINT:
+        if (a >= 0 && a < JOINT_PARAMS) {
+            rv.joint[a] = (uint8_t)(b < 0 ? 0 : b > 100 ? 100 : b);
+            res = routed_change(&rv);
+        }
+        break;
+    case OP_NAME: {
+        unsigned len = n >= 21 ? p[20] : 0;
+        if (len > PRESET_NAME_LEN)
+            len = PRESET_NAME_LEN;
+        if (21 + len > n)
+            len = n > 21 ? n - 21 : 0;
+        memcpy(save_name, p + 21, len);
+        save_name[len] = 0;
+        named = 1;
+        res = 0;
+        break;
+    }
+    case OP_SAVE:
+        if (a >= 0 && a < PRESET_COUNT) {
+            res = gp_app_remote_save(a, named ? save_name : gp_app_preset_name()) ? E_FLASH : 0;
+            named = 0;
+        }
+        break;
+    default: break;
+    }
+    track();
+    w32(0, op), w32(4, (uint32_t)res), w32(8, gen);
+    link_send(cmd, out, 12);
+}
+
 static void vfx_about_msg(uint32_t cmd, const uint8_t *p, uint32_t n)
 {
     static uint8_t body[8 + VFX_ABOUT];
@@ -344,6 +695,10 @@ static void dispatch(uint32_t cmd, const uint8_t *p, uint32_t n)
     case CMD_WV_MOVE: move_msg(cmd, p, n); break;
     case CMD_WV_COPY: copy_msg(cmd, p, n); break;
     case CMD_WV_ERASE: erase_msg(cmd, p, n); break;
+    case CMD_WV_RIG: rig_msg(cmd); break;
+    case CMD_WV_BLOCK: block_msg(cmd, p, n); break;
+    case CMD_WV_CATALOG: catalog_msg(cmd, p, n); break;
+    case CMD_WV_EDIT: edit_msg(cmd, p, n); break;
     case CMD_BOX_VFX_INFO: {
         static uint8_t slots[VFX_INFO];
         vfx_info(slots);

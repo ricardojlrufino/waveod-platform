@@ -5,7 +5,7 @@ the group 0xF of `src/editor/wv_msgs.c`, the one waveod Studio uses with the QME
 (`editor/link.c`), presets in waveod's format (`fw/wv_preset.h`). No Valeton Suite frames are involved.
 
     page (studio-web)  --WebSocket, one SysEx packet a message-->  platform/linux/ws.c --usb_midi_*--> editor/link.c
-                                                                                               --> board/gp150/box_msgs.c --> gp_app, vfx.c
+                                                                                               --> engine/gp150/box_msgs.c --> gp_app, vfx.c
 
 `--ws [ADDR:]PORT [--ws-origin ORIGIN]` turns it on (off otherwise; the loopback if no ADDR). There is no password: for any other address give
 `--ws-origin`, and only a page from that origin is let in. A page on HTTPS cannot open `ws://`.

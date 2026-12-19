@@ -6,7 +6,7 @@
 #include "../../src/platform/linux/cobs.h"
 #include "ble.h"
 
-static constexpr int PACKET_MAX = 180, QUEUE = 40, TEXT = 4096;
+static constexpr int PACKET_MAX = LINK_PACKET, QUEUE = 40, TEXT = 4096;
 
 static uint8_t packets[QUEUE][PACKET_MAX], lengths[QUEUE];
 static int first, count;

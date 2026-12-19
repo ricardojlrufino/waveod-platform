@@ -28,6 +28,17 @@ struct gp_peek {
 /* the model of `menu` with this id (else the one at `index`), looked at but not loaded; 0 when there is none, or this build cannot */
 int gp_fx_peek(int menu, int index, uint32_t id, struct gp_peek *out);
 
+/* the models of a menu, whether or not a block of it is in the chain (the catalogue of the remote editors); 0 = this build has no list */
+struct gp_item {
+    const char *name, *type;
+    uint32_t id;                                                /* as gp_app_remote_model takes it */
+    int cost;                                                   /* DSP, of 100 for the whole chain */
+    int n;                                                      /* its parameters, in the order gp_fx_param gives them */
+    struct { const char *name; float min, max, step, def; uint8_t knob, sync; } param[GP_KNOBS];  /* sync: 0x1N follows the tempo while knob N is on, 0x2M is that switch */
+};
+int gp_fx_items(int menu);
+int gp_fx_item(int menu, int i, struct gp_item *out);           /* 1 = written */
+
 /* the block's menu, -1 = none */
 int gp_fx_menu(int block);
 /* the block becomes one of `menu` with its first model (-1: nothing, its memory freed); the same menu changes

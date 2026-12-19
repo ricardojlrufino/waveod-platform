@@ -8,7 +8,7 @@
 #pragma once
 
 #include <stdint.h>
-#include "board/gp150/vfx.h"
+#include "engine/gp150/vfx.h"
 #include "ui/gp150/gp_app.h"        /* struct gp_route_view */
 #include "ui/gp150/gp_model.h"
 

@@ -1,5 +1,5 @@
 /*
- * The GP-150's slots for installed effects (board/gp150/vfx.c), on a flash of its own: what is refused and with which
+ * The GP-150's slots for installed effects (engine/gp150/vfx.c), on a flash of its own: what is refused and with which
  * status, effects whole and in parts, what the computer is told, a write cut by the power.
  */
 #include "platform/flash.h"
@@ -16,7 +16,7 @@ int vfx_test_program(uint32_t at, const void *data, uint32_t len);
 #define flash_erase_sector  vfx_test_erase
 #define flash_program       vfx_test_program
 #define safety_feed()       ((void)0)
-#include "board/gp150/vfx.c"
+#include "engine/gp150/vfx.c"
 
 static uint8_t chip[VFX_SLOTS * VFX_SLOT];
 static int ops_left = -1;               /* until the power goes; -1 = it does not */

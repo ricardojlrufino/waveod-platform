@@ -194,7 +194,7 @@ power cycling (confirmed by the owner). **Stage 3 done.**
 
 ## Stage 4: one factory effect (done on the pedal, 2026-12-07)
 
-`src/board/gp150/fx.c`: one effect at a time, read from the library in flash (section `d`, XIP `0x60800000`) and loaded
+`src/engine/gp150/fx.c`: one effect at a time, read from the library in flash (section `d`, XIP `0x60800000`) and loaded
 into its menu's fixed windows, without relocation: **Green OD**, **G-Chorus**, **Pure** and **Hall**.
 
 What was read from the original **[P]**:

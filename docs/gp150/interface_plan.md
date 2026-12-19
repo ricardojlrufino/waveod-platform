@@ -318,7 +318,7 @@ Survey of waveOD (paths in `src/`):
   keeps it, BACK leaves the place empty. Delete is as before and frees the block's memory and footswitch assignments.
 - Several blocks of a menu are numbered (`DRV 1`, `DRV 2`), by their order in the chain. Each has its own model,
   values, scene values and footswitch.
-- **Moving modules** (`board/gp150/reloc.c`): a factory module is linked for its menu's window and has no relocation
+- **Moving modules** (`engine/gp150/reloc.c`): a factory module is linked for its menu's window and has no relocation
   table. Every address it holds is inside one of its three windows, as a `movw` / `movt` pair (a few as literal words;
   none in the constants), and moving those is enough. `tools/gp150/check_reloc.py` proves it on the whole library: 162
   models, 6 rounds of values and addresses each, output bit by bit the same as in the factory window and no access

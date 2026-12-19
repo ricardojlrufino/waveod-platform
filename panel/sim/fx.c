@@ -1,10 +1,10 @@
-/* gp_fx_* do waveod sem áudio: os efeitos são os do catálogo, com as regras de board/gp150/fx.c. */
+/* gp_fx_* do waveod sem áudio: os efeitos são os do catálogo, com as regras de engine/gp150/fx.c. */
 #include <string.h>
 #include "../src/catalog.h"
 #include "platform/flash.h"
 #include "platform/safety.h"
 #include "board/gp150/board.h"
-#include "board/gp150/vfx.h"
+#include "engine/gp150/vfx.h"
 #include "fw/bytes.h"
 #include "ui/gp150/gp_app.h"
 

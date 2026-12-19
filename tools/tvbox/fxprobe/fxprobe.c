@@ -1,5 +1,5 @@
 /*
- * The waveOD effect loader (board/gp150/fx.c, itself) as an armhf Linux process: the pedal's memory mapped at its own
+ * The waveOD effect loader (engine/gp150/fx.c, itself) as an armhf Linux process: the pedal's memory mapped at its own
  * addresses, each model in the factory window and moved away from it, against make_ref.py's output.
  *
  *   fxprobe DIR                    compare every record of DIR/ref.bin, bit by bit
@@ -15,7 +15,7 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#include "board/gp150/fx.c"
+#include "engine/gp150/fx.c"
 #include "model/route.h"
 
 void gp_fx_mute(int on) { (void)on; }

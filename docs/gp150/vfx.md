@@ -27,7 +27,7 @@ controller `wt32-sc01-waveod` installs this way.
 |---|---|
 | Slots | flash `0xd80000`–`0xeac000`, 8 KB each, after the preset store. The original leaves it erased; its own NAM and SnapTone slots are not touched, nor read |
 | Copies | SDRAM `0x80200000`, made at start-up (`vfx_init`); nothing plays from the slots |
-| Code | `src/board/gp150/vfx.c` (slots), `suite.c` (commands), `fx.c` (lists, loading) |
+| Code | `src/engine/gp150/vfx.c` (slots), `suite.c` (commands), `fx.c` (lists, loading) |
 
 A write erases the slot, then programs the first page last: cut by the power, it leaves an empty slot. Containers are checked when
 written and again at start-up; beyond the specification, waveOD checks that the record can be loaded and shown (sizes, entry

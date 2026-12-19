@@ -129,7 +129,7 @@ class Screen:
 
 
 STORE_AT, STORE_SIZE = 0xd00000, 0x80000                   # GP_STORE_AT of ui/gp150/gp_presets.h
-VFX_AT, VFX_SIZE = 0xd80000, 150 * 0x2000                   # the slots of board/gp150/vfx.h, right after it
+VFX_AT, VFX_SIZE = 0xd80000, 150 * 0x2000                   # the slots of engine/gp150/vfx.h, right after it
 
 
 class Pedal:

@@ -16,6 +16,15 @@
  *                                                       the audio goes on; the pedal restarts); a new version of one listed
  *                                                       replaces it in the blocks that run it
  *
+ *   0x1F000015 rig, 16 block, 17 catalog, 18 edit: the chain as the engine holds it, in the formats of editor/wv_rig_msgs.c. A slot is
+ *   one of the 12 blocks, a cell one of the 12 places, a menu one of the 12 kinds, a catalog item a model of the menu. edit does PARAM,
+ *   ON, PLACE, MOVE, INSERT, REMOVE, REPLACE, ROUTE, JOINT, NAME and SAVE (the others: -21); rig's gen moves with anything the chain
+ *   screen shows. Scenes, lanes, volume and BPM are not the engine's. The catalog answers carry, after the items (an older reader
+ *   stops there), u8 1 and per item {u8 DSP cost, u8 parameters, per parameter {u8 knob (its place), u8 sync (0x1N follows the tempo
+ *   while parameter N is on, 0x2M is that switch), f32 min, max, step, default, text name}}, at most 3000 bytes a page: what the
+ *   panel (panel/src/pedal_box.c) needs before an effect is in the chain. The panel's serial line carries this same SysEx stream
+ *   in frames marked 0xF1 (platform/linux/link.c).
+ *
  * info's byte 11 says what answers: 0 the QME-200's engine, 1 the GP-150's (this file).
  */
 #pragma once

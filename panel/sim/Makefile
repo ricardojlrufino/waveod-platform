@@ -3,7 +3,7 @@ WAVEOD ?= $(abspath ../../waveod)
 LVGL := ../.pio/libdeps/wt32-sc01/lvgl
 # BOX=1: o painel como na TV box (roteamento e blocos repetidos)
 OUT := build$(if $(BOX),-box)
-FW := $(addprefix $(WAVEOD)/src/,model/route.c model/route_prog.c ui/gp150/gp_app.c ui/gp150/gp_presets.c board/gp150/bt_suite.c board/gp150/vfx.c \
+FW := $(addprefix $(WAVEOD)/src/,model/route.c model/route_prog.c ui/gp150/gp_app.c ui/gp150/gp_presets.c board/gp150/bt_suite.c engine/gp150/vfx.c \
       ui/i18n.c ui/i18n_msgs.c fw/preset_format.c fw/preset_default.c fw/preset_controls.c fw/wv_store.c fw/wv_preset.c \
       fw/crc32.c host/png.c)
 HERE := ../src/icon_wifi.c ../src/icon_gear.c fx.c sim.cpp ../src/pedal.c ../src/catalog.c ../src/icons.c ../src/ui.cpp ../src/ui_shop.cpp ../src/ui_box.cpp ../src/ui_settings.cpp box_sim.cpp vnc_sim.cpp ../src/vfx.cpp ../src/cover.cpp $(wildcard ../lib/libwebp/src/*/*.c) net_sim.cpp $(wildcard ../src/fonts/*.c)

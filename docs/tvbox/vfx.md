@@ -61,7 +61,7 @@ Instale só o que você confia. A imagem é um objeto compartilhado sem importa�
 `Init` e `Process` (a mesma forma do adaptador vfx1). O formato do registro está no topo de
 `tonefx-vfx-effects-sdk/src/targets/vfx-arm64/pack.py`.
 
-No `waveod-arm64` (`-DVFX_NATIVE`) o `board/gp150/vfx.c` troca só duas coisas: o alvo do container (`vfx-arm64`) e a conferência do
+No `waveod-arm64` (`-DVFX_NATIVE`) o `engine/gp150/vfx.c` troca só duas coisas: o alvo do container (`vfx-arm64`) e a conferência do
 registro (`vfx_native_check`, em `a64_fx.c`, que usa `a64_check`). Os slots, as partes e os comandos são os de sempre.
 
 ## Medido em 2026-12-18, na box

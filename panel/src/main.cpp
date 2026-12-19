@@ -132,7 +132,7 @@ static void remote(bool ready) {
 
 void loop() {
   static bool wasReady;
-  uint8_t packet[180];
+  uint8_t packet[200];
   const BleState s = bleState();
   pedal_linked(s == BleState::Connected, millis());
   for (int n; (n = bleReceive(packet, sizeof packet)) > 0;) pedal_packet(packet, n);

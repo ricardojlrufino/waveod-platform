@@ -105,11 +105,11 @@ if(WAVEOD_FW)
                            -fno-sanitize=all)
     add_executable(gp150-min EXCLUDE_FROM_ALL
         src/board/gp150/startup.c src/board/gp150/pins.c src/board/gp150/audio.c src/board/gp150/keys.c
-        src/board/gp150/lcd.c src/board/gp150/display.c src/board/gp150/fx.c src/board/gp150/reloc.c src/board/gp150/controls.c
+        src/board/gp150/lcd.c src/board/gp150/display.c src/engine/gp150/fx.c src/engine/gp150/reloc.c src/board/gp150/controls.c
         src/board/gp150/flash.c src/board/qme200/flexspi.c src/board/qme200/fmt.c
         src/board/gp150/bt.c src/board/gp150/bt_link.c src/board/gp150/bt_suite.c
         src/engine/chain_prog.c
-        src/board/gp150/usb.c src/board/gp150/midi_in.c src/board/gp150/suite.c src/board/gp150/vfx.c src/board/qme200/usb_dcd.c src/usb/usb_midi.c
+        src/board/gp150/usb.c src/board/gp150/midi_in.c src/board/gp150/suite.c src/engine/gp150/vfx.c src/board/qme200/usb_dcd.c src/usb/usb_midi.c
         ${GP150_UI_SOURCES} src/model/tuner.c src/dsp/pitch.c src/dsp/polytune.c src/dsp/rfft.c src/board/qme200/libm.c
         src/board/gp150/main.c src/board/gp150/rt1062/system.c src/board/gp150/rt1062/clock.c src/board/gp150/rt1062/time.c
         src/board/gp150/rt1062/safety.c src/board/qme200/i2c_soft.c src/board/qme200/libc.c)

@@ -1,0 +1,29 @@
+# the arm64 engine (vfx-arm64) over group 0xF: the catalog and the live edits from the panel, save, restart, read back
+# (07000035 = UK 800, 0b000000 = Pure, 0c000001 = Hall); waveod-arm64 with WAVEOD_VFX_DIR set, see tools/tvbox/test-0xf.sh
+ready
+wait 1500
+state
+names 7
+list 4
+model 4 07000035
+knob 4 0 70
+on 4 1
+model 9 0b000000
+on 9 1
+model 10 0c000001
+on 10 1
+expect 4 07000035 1
+expect 9 0b000000 1
+expect 10 0c000001 1
+state
+save
+restart
+ready
+expect 4 07000035 1
+expect 10 0c000001 1
+state
+preset 2
+state
+preset 1
+expect 4 07000035 1
+state

@@ -1,5 +1,5 @@
 /* See reloc.h. */
-#include "board/gp150/reloc.h"
+#include "engine/gp150/reloc.h"
 
 #define MOVW_MAX    2048                /* the factory's largest module has a few hundred */
 #define BRANCH_MAX  1024

@@ -619,7 +619,8 @@ export class Pedal {
   }
 
   async catalog(menu: number) {
-    const items: { index: number; id: number; kind: string; name: string; type: string }[] = [];
+    type CatalogParam = { knob: number; sync: number; min: number; max: number; step: number; def: number; name: string };
+    const items: { index: number; id: number; kind: string; name: string; type: string; cost?: number; params?: CatalogParam[] }[] = [];
     let first = 0;
     for (;;) {
       const r = new Reader(await this.request(CATALOG, new Builder().u32(menu).u32(first).done()));
@@ -630,6 +631,12 @@ export class Pedal {
       for (let k = 0; k < n; k++) {
         const index = r.u16(), id = r.u32(), kind = r.u8();
         items.push({ index, id, kind: kind < ITEM_KINDS.length ? ITEM_KINDS[kind] : '?', name: r.text(), type: r.text() });
+      }
+      if (n && r.left() && r.u8() === 1) {              // the GP-150 box's: cost and parameters of each item above, in order
+        for (const item of items.slice(items.length - n)) {
+          item.cost = r.u8();
+          item.params = Array.from({ length: r.u8() }, () => ({ knob: r.u8(), sync: r.u8(), min: r.f32(), max: r.f32(), step: r.f32(), def: r.f32(), name: r.text() }));
+        }
       }
       if (!n || !items.length || items[items.length - 1].index + 1 >= count) return items;
       first = items[items.length - 1].index + 1;

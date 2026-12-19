@@ -13,9 +13,10 @@
  * 8 MB: a read there is a bus fault until the size is set to the 16 MB of the chip, as the original does.
  */
 #include "board/gp150/board.h"
-#include "board/gp150/reloc.h"
-#include "board/gp150/vfx.h"
-#include "board/gp150/windows.h"
+#include "engine/gp150/fx.h"
+#include "engine/gp150/reloc.h"
+#include "engine/gp150/vfx.h"
+#include "engine/gp150/windows.h"
 #include "platform/safety.h"
 #include "engine/chain.h"
 #include "engine/module_call.h"
@@ -568,6 +569,10 @@ void gp_fx_param(int b, int k, struct gp_param *out)
         out->step = 1.0f;
     }
 }
+
+/* the catalog of the remote editors (box_msgs.c): this engine's lists are read by the block that runs them, so it has none to give */
+int gp_fx_items(int menu) { (void)menu; return 0; }
+int gp_fx_item(int menu, int i, struct gp_item *out) { (void)menu, (void)i, (void)out; return 0; }
 
 int gp_fx_peek(int menu, int index, uint32_t id, struct gp_peek *out)
 {

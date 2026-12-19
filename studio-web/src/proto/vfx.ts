@@ -1,11 +1,11 @@
-// The VFX effects of the GP-150's engine (the pedal and the box), in group 0xF: the messages of board/gp150/box_msgs.h. The container
+// The VFX effects of the GP-150's engine (the pedal and the box), in group 0xF: the messages of engine/gp150/box_msgs.h. The container
 // and its parts are the VFX specification's (vfx-guitar-plugin-spec); here are only the answers that list and install them.
 
 export const VFX_SLOTS = 150;
 export const VFX_ROOM = 7980;                 // the largest container, or part of one, in a slot
 export const VFX_BLOCKS = ['gate', 'wah', 'drive', 'amp', 'cab', 'eq', 'mod', 'delay', 'reverb'];   // the specification's, 0..8
 
-/** enum vfx_status of board/gp150/vfx.h */
+/** enum vfx_status of engine/gp150/vfx.h */
 export const VFX_STATUS = ['stored', 'there is no such slot', 'too large for a slot', 'not a VFX container', 'wrong CRC',
   'not for this engine', 'not an effect of a known block', 'the flash did not take it', 'the effect cannot be loaded'];
 

@@ -22,7 +22,7 @@ waveOD messages `rig / block / catalog / edit` (`0x1F000015..18`, `src/editor/wv
 
 ## Pieces
 
-1. **Box, messages** (`src/board/gp150/box_msgs.c`): `rig` (the fields the GP engine has: index, dirty, volume, tempo, route mode/split/merge,
+1. **Box, messages** (`src/engine/gp150/box_msgs.c`): `rig` (the fields the GP engine has: index, dirty, volume, tempo, route mode/split/merge,
    joints, order, per slot on/menu/index/id/cell/name/parameters; the QME-only parts (scenes, lanes) zero), `block`, `catalog`, `edit`.
    Each maps to `gp_app_remote_*` (`on`, `model`, `knob`, `order`, `route`, `add`, `save`); `gen` counts what changes the chain. Unit-test with
    the harness and `studio-web` (`Pedal.rig/block/catalog/edit`).
@@ -35,3 +35,15 @@ waveOD messages `rig / block / catalog / edit` (`0x1F000015..18`, `src/editor/wv
 ## Checks to pass
 `panelcli` scripts (`tools/tvbox/panel.test`, `preset-switch.test`, `route.test`, `save.test`, `switch.test`, `blocks.test`, `vfx-arm64.test`), the C host suite,
 `studio-web` `npm test`, and the box under qemu with a real VFX. The panel on hardware is not tested.
+
+## State (2026-12-19)
+
+Done and run against waveod-arm64 under qemu (`tools/tvbox/test.sh [script]`): box `rig / block / catalog / edit` (catalog extended with each effect's
+cost and parameters), the serial transport (SysEx in frames marked 0xF1, `platform/linux/link.c`, `midi_ws.c`), and the panel's `panel/src/pedal_box.c`
+(the same `pedal.h`; `pedal.c`, the Suite, is now only for the real pedal over BLE). `panelcli` passes `box-0xf.test`, `panel.test`, `route.test`,
+`blocks.test`, `switch.test`, `preset-switch.test` and `save.test` (once in a run a save took longer than the script's 1.5 s). The VFX install
+(info, write, reload) is written in `pedal_box.c` but only the reload was run: there is no container of the target here to install.
+The armhf engine (`engine/gp150/fx.c`) has no catalog (`gp_fx_items` gives 0): the panel needs the arm64 engine. The panel on hardware is not tested.
+
+Not done: removing the Suite from the box. `suite.c` and `bt_suite.c` are shared with the pedal firmware (the original's editor over USB / BLE) and
+`suite_about` serves `vfx about`, so they stay until that is decided.

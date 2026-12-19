@@ -1,5 +1,5 @@
 /*
- * The box's editor server as it is in the firmware (board/gp150/box_msgs.c, editor/link.c and lzo.c, platform/linux/ws.c), with the
+ * The box's editor server as it is in the firmware (engine/gp150/box_msgs.c, editor/link.c and lzo.c, platform/linux/ws.c), with the
  * engine behind it replaced by a few stubs that remember what they were told: presets in memory (real records of fw/wv_preset.c),
  * the slots of the VFX. For studio-web's tests (tests/box.e2e.test.ts): harness PORT [ORIGIN]
  */
@@ -8,9 +8,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include "board/gp150/box_msgs.h"
+#include "engine/gp150/box_msgs.h"
 #include "board/gp150/suite.h"
-#include "board/gp150/vfx.h"
+#include "engine/gp150/vfx.h"
 #include "fw/wv_preset.h"
 #include "fw/wv_store.h"
 #include "platform/linux/ws.h"
@@ -81,10 +81,35 @@ int gp_presets_store(int n, const uint8_t *b, int len)
     return GP_STORED;
 }
 
-/* two blocks loaded: 2 (menu 2, "Fuzz", knobs 1 and 3 of its record) and 7 (menu 9, "Echo", knob 0) */
-int gp_fx_models(int b) { return b == 2 || b == 7; }
-int gp_fx_menu(int b) { return b == 2 ? 2 : b == 7 ? 9 : -1; }
-const char *gp_fx_name(int b) { return b == 2 ? "Fuzz" : "Echo"; }
+/* The chain the engine would hold: 12 blocks, each of a menu with models (the menus 2 and 9 have two, "Fuzz" / "Dirt" and "Echo" / "Tape",
+   the others one), in 12 places. Started as it was: block 2 (Fuzz) and 7 (Echo). Knobs of a model: Fuzz 2 at positions 1 and 3, the others one at 0 */
+static int menu_of[GP_BLOCKS] = { -1, -1, 2, -1, -1, -1, -1, 9, -1, -1, -1, -1 }, model_of[GP_BLOCKS];
+static float knob_of[GP_BLOCKS][GP_KNOBS] = { [2] = { 0, 50, 0, 0 }, [7] = { 300 } };
+static int by_block;
+static struct gp_route_view route_of;
+static char pname[PRESET_NAME_LEN + 1] = "Harness";
+static const char *const names[12][2] = { { "Comp" }, { "Wah" }, { "Fuzz", "Dirt" }, { "Gate" }, { "Amp" }, { "NR" }, { "Cab" }, { "EQ" },
+                                          { "Chorus" }, { "Echo", "Tape" }, { "Hall" }, { "Vol" } };
+
+int gp_fx_models(int b) { return menu_of[b] < 0 ? 0 : menu_of[b] == 2 || menu_of[b] == 9 ? 2 : 1; }
+int gp_fx_menu(int b) { return menu_of[b]; }
+int gp_fx_model(int b) { return model_of[b]; }
+const char *gp_fx_name(int b) { return names[menu_of[b]][model_of[b]]; }
+const char *gp_fx_model_type(int b, int i) { (void)b, (void)i; return "Type"; }
+uint32_t gp_fx_model_id(int b, int i) { return 0x2000u + (uint32_t)menu_of[b] * 16 + (uint32_t)i; }
+uint32_t gp_fx_cab_id(int i) { return 0x3000u + (uint32_t)i; }
+int gp_fx_items(int menu) { return menu < 0 || menu >= 12 ? 0 : menu == 2 || menu == 9 ? 2 : 1; }
+int gp_fx_item(int menu, int i, struct gp_item *o)
+{
+    if (i < 0 || i >= gp_fx_items(menu))
+        return 0;
+    *o = (struct gp_item){ .name = names[menu][i], .type = "Type", .id = 0x2000u + (uint32_t)menu * 16 + (uint32_t)i, .cost = 10 + menu };
+    o->n = menu == 2 ? 2 : 1;
+    o->param[0] = (typeof(o->param[0])){ menu == 2 ? "Gain" : "Time", menu == 2 ? 0 : 20, menu == 2 ? 100 : 1000, menu == 2 ? 1 : 10, menu == 2 ? 50 : 300, 0, 0 };
+    o->param[1] = (typeof(o->param[0])){ "Level", -12, 12, 0.5f, 0, 1, 0x10 };
+    return 1;
+}
+void gp_fx_knobs(int b, float o[GP_KNOBS]) { memcpy(o, knob_of[b], sizeof knob_of[b]); }
 /* a model looked at, not loaded: the menus 2 and 9 have one each, whatever the id */
 int gp_fx_peek(int menu, int index, uint32_t id, struct gp_peek *o)
 {
@@ -99,13 +124,100 @@ int gp_fx_peek(int menu, int index, uint32_t id, struct gp_peek *o)
     }
     return 1;
 }
-int gp_fx_params(int b) { return b == 2 ? 2 : 1; }
-int gp_fx_param_knob(int b, int k) { return b == 2 ? 1 + 2 * k : 0; }
+int gp_fx_params(int b) { return menu_of[b] == 2 ? 2 : 1; }
+int gp_fx_param_knob(int b, int k) { return menu_of[b] == 2 ? 1 + 2 * k : 0; }
 void gp_fx_param(int b, int k, struct gp_param *o)
 {
     static const struct gp_param f[2] = { { "Gain", 0, 100, 1, 50, 0 }, { "Level", -12, 12, 0.5f, 0, 0 } };
     static const struct gp_param e = { "Time", 20, 1000, 10, 300, 0 };
-    *o = b == 2 ? f[k] : e;
+    *o = menu_of[b] == 2 ? f[k] : e;
+    o->value = knob_of[b][gp_fx_param_knob(b, k)];
+}
+
+int gp_app_place(int b)
+{
+    for (int i = 0; i < GP_PLACES; i++)
+        if (gp_state.chain[i] == b)
+            return i;
+    return -1;
+}
+void gp_app_remote_blocks(int on) { by_block = on; }
+void gp_app_route(struct gp_route_view *v)
+{
+    *v = route_of;
+    for (int b = 0; b < GP_BLOCKS; b++) {
+        v->cell[b] = gp_app_place(b) < 0 ? 0xff : (uint8_t)gp_app_place(b);
+        v->menu[b] = gp_app_place(b) < 0 ? 0xff : (uint8_t)menu_of[b];
+    }
+}
+void gp_app_remote_route(const struct gp_route_view *v)
+{
+    int32_t next[GP_PLACES];
+    for (int i = 0; i < GP_PLACES; i++)
+        next[i] = -1;
+    for (int b = 0; b < GP_BLOCKS; b++) {
+        if (gp_app_place(b) < 0)
+            continue;
+        if (v->cell[b] >= GP_PLACES) {
+            menu_of[b] = -1;
+            continue;
+        }
+        if (next[v->cell[b]] >= 0)
+            return;
+        next[v->cell[b]] = b;
+    }
+    memcpy(gp_state.chain, next, sizeof next);
+    route_of.mode = v->mode, route_of.split = v->split, route_of.merge = v->merge;
+    memcpy(route_of.joint, v->joint, sizeof route_of.joint);
+    gp_state.route_mode = v->mode, gp_state.split = v->split, gp_state.merge = v->merge;
+    for (int k = 0; k < 6; k++)
+        gp_state.joint[k] = v->joint[k];
+    gp_state.changed = 1;
+}
+int gp_app_path(uint8_t o[GP_BLOCKS])
+{
+    int n = 0;
+    for (int i = 0; i < GP_PLACES; i++)
+        if (gp_state.chain[i] >= 0)
+            o[n++] = (uint8_t)gp_state.chain[i];
+    return n;
+}
+void gp_app_remote_on(int b, int on) { if (gp_app_place(b) >= 0) { gp_state.on[b] = on != 0; gp_state.changed = 1; } }
+void gp_app_remote_knob(int b, uint32_t id, int knob, float v)
+{
+    if (gp_app_place(b) >= 0 && id == gp_fx_model_id(b, model_of[b])) { knob_of[b][knob] = v; gp_state.changed = 1; }
+}
+void gp_app_remote_model(int b, uint32_t id)
+{
+    for (int i = 0; i < gp_fx_models(b); i++)
+        if (gp_fx_model_id(b, i) == id && i != model_of[b]) {
+            model_of[b] = i;
+            memset(knob_of[b], 0, sizeof knob_of[b]);
+            gp_state.changed = 1;
+        }
+}
+void gp_app_remote_add(int b, int menu, int cell, uint32_t id)
+{
+    if (gp_app_place(b) >= 0 || gp_state.chain[cell] >= 0)
+        return;
+    for (int i = 0; i < gp_fx_items(menu); i++) {
+        struct gp_item it;
+        if (gp_fx_item(menu, i, &it) && it.id == id) {
+            menu_of[b] = menu, model_of[b] = i;
+            memset(knob_of[b], 0, sizeof knob_of[b]);
+            gp_state.chain[cell] = b;
+            gp_state.on[b] = 1;
+            gp_state.changed = 1;
+        }
+    }
+}
+const char *gp_app_preset_name(void) { return pname; }
+int gp_app_remote_save(int n, const char *name)
+{
+    snprintf(pname, sizeof pname, "%s", name);
+    gp_state.preset = n;
+    gp_state.changed = 0;
+    return 0;
 }
 
 int gp_presets_erase(int n) { lens[n] = 0; return 0; }

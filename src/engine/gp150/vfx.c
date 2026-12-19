@@ -1,7 +1,7 @@
 /* See vfx.h. */
-#include "board/gp150/vfx.h"
+#include "engine/gp150/vfx.h"
 #include <string.h>
-#include "board/gp150/windows.h"
+#include "engine/gp150/windows.h"
 #include "fw/bytes.h"
 #include "fw/crc32.h"
 #include "platform/flash.h"

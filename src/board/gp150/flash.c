@@ -4,7 +4,7 @@
  * areas. fx.c has set the controller to the chip's 16 MB before this is used.
  */
 #include "board/gp150/rt1062/board.h"
-#include "board/gp150/vfx.h"
+#include "engine/gp150/vfx.h"
 #include "platform/flash.h"
 #include "platform/safety.h"
 #include "ui/gp150/gp_presets.h"

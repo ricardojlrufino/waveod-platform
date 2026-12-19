@@ -1,4 +1,4 @@
-// The box's editor server (board/gp150/box_msgs.c: link, LZO, WebSocket, the messages) as it is in the firmware, with the engine stubbed
+// The box's editor server (engine/gp150/box_msgs.c: link, LZO, WebSocket, the messages) as it is in the firmware, with the engine stubbed
 // (tests/box/harness.c), played by this package's Pedal over a real WebSocket. Skipped where there is no C compiler or no firmware tree.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,16 +8,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openWebSocket } from '../src/transport/websocket.ts';
 import { Link, PedalError } from '../src/proto/link.ts';
-import { Pedal } from '../src/proto/pedal.ts';
+import { Pedal, EDIT_OP } from '../src/proto/pedal.ts';
 import { MAIN, Preset, SLOT } from '../src/proto/wvpreset.ts';
 import { VFX_ROOM } from '../src/proto/vfx.ts';
 import type { Transport } from '../src/transport/types.ts';
 
 const root = new URL('../../', import.meta.url).pathname;
 const src = (f: string) => join(root, 'src', f);
-const sources = ['board/gp150/box_msgs.c', 'editor/link.c', 'editor/lzo.c', 'platform/linux/ws.c', 'platform/linux/midi_ws.c', 'fw/preset_format.c',
+const sources = ['engine/gp150/box_msgs.c', 'editor/link.c', 'editor/lzo.c', 'platform/linux/ws.c', 'platform/linux/midi_ws.c', 'fw/preset_format.c',
   'fw/preset_default.c', 'fw/wv_preset.c', 'fw/crc32.c', 'fw/preset_controls.c'];
-const can = existsSync(src('board/gp150/box_msgs.c')) && spawnSync('cc', ['--version']).status === 0;
+const can = existsSync(src('engine/gp150/box_msgs.c')) && spawnSync('cc', ['--version']).status === 0;
 
 let server: ChildProcess | undefined;
 const port = 20000 + Math.floor(Math.random() * 20000);
@@ -239,4 +239,72 @@ test('box: describe of a preset that does not play has its table, and its blocks
   assert.deepEqual(s.blocks.map((b) => [b.slot, b.menu, b.name]).sort(), [[2, 2, 'Fuzz'], [7, 9, 'Echo']]);
   assert.deepEqual(s.blocks.find((b) => b.slot === 2)!.params.map((x) => [x.knob, x.name, x.max]), [[1, 'Gain', 100], [3, 'Level', 12]]);
   await assert.rejects(p.describe(240), PedalError);
+});
+
+test('box: rig names the blocks of the chain with their cells, and block lists the knobs', opts, async () => {
+  const p = await connect();
+  const r = await p.rig() as any;
+  assert.deepEqual(r.blocks.map((b: any) => [b.slot, b.menu, b.cell, b.name]), [[2, 2, 1, 'Fuzz'], [7, 9, 0, 'Echo']]);
+  assert.deepEqual(r.order, [7, 2]);
+  const params = await p.block(2);
+  assert.deepEqual(params.map((q: any) => q.name), ['Gain', 'Level']);
+  await assert.rejects(p.block(5), PedalError);
+});
+
+test('box: catalog lists the models of a menu', opts, async () => {
+  const p = await connect();
+  assert.deepEqual((await p.catalog(2)).map((i) => i.name), ['Fuzz', 'Dirt']);
+  assert.deepEqual((await p.catalog(4)).map((i) => i.name), ['Amp']);
+  const fuzz = (await p.catalog(2))[0];
+  assert.equal(fuzz.cost, 12);
+  assert.deepEqual(fuzz.params?.map((q) => [q.name, q.knob, q.sync, q.min, q.max]), [['Gain', 0, 0, 0, 100], ['Level', 1, 0x10, -12, 12]]);
+  assert.deepEqual(await p.catalog(40), []);
+});
+
+test('box: edit changes a knob, on / off, the model, and gen moves', opts, async () => {
+  const p = await connect();
+  const g0 = (await p.rig() as any).gen;
+  assert.equal((await p.edit(EDIT_OP.PARAM, 2, 0, 0, 77)).result, 0);
+  assert.equal((await p.block(2))[0].value, 77);
+  const on = await p.edit(EDIT_OP.ON, 2, 1);
+  assert.ok(on.gen > g0);
+  assert.equal(((await p.rig() as any).blocks[0].on), true);
+  const cat = await p.catalog(2);
+  assert.equal((await p.edit(EDIT_OP.REPLACE, 2, 2, cat[1].index)).result, 0);
+  assert.equal(((await p.rig() as any).blocks.find((b: any) => b.slot === 2).name), 'Dirt');
+  assert.equal((await p.edit(EDIT_OP.PARAM, 2, 9, 0, 1)).result, -21);
+});
+
+test('box: edit places, moves and removes a block', opts, async () => {
+  const p = await connect();
+  const cat = await p.catalog(4);
+  const placed = await p.edit(EDIT_OP.PLACE, 5, 4, cat[0].index);
+  assert.ok(placed.result >= 0);
+  let r = await p.rig() as any;
+  assert.equal(r.blocks.find((b: any) => b.slot === placed.result).cell, 5);
+  assert.equal((await p.edit(EDIT_OP.PLACE, 5, 4, cat[0].index)).result, -21);       // the cell is taken
+  await p.edit(EDIT_OP.MOVE, placed.result, 0);                                       // swaps with Echo
+  r = await p.rig();
+  assert.equal(r.blocks.find((b: any) => b.slot === placed.result).cell, 0);
+  assert.equal(r.blocks.find((b: any) => b.slot === 7).cell, 5);
+  await p.edit(EDIT_OP.INSERT, 7, 1, 0);                                              // Echo to the head of lane 2
+  r = await p.rig();
+  assert.equal(r.blocks.find((b: any) => b.slot === 7).cell, 6);
+  await p.edit(EDIT_OP.REMOVE, placed.result);
+  r = await p.rig();
+  assert.ok(!r.blocks.some((b: any) => b.slot === placed.result));
+});
+
+test('box: edit sets the routing, and saves with a name', opts, async () => {
+  const p = await connect();
+  assert.equal((await p.edit(EDIT_OP.ROUTE, 1, 2, 4)).result, 1);
+  assert.deepEqual(((await p.rig() as any).route.mode), 1);
+  assert.equal((await p.edit(EDIT_OP.JOINT, 1, 60)).result, 0);
+  assert.equal(((await p.rig() as any).route.joints[1]), 60);
+  await p.edit(EDIT_OP.NAME, 0, 0, 0, 0, 'My tone');
+  assert.equal((await p.edit(EDIT_OP.SAVE, 9)).result, 0);
+  const r = await p.rig() as any;
+  assert.equal(r.name, 'My tone');
+  assert.equal(r.index, 9);
+  assert.equal(r.dirty, false);
 });
