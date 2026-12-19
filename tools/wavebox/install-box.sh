@@ -14,7 +14,7 @@ q="-o LogLevel=ERROR"
 # the names before wavebox (waveod service, /root/waveod-tvbox, the waveod command): stopped and moved out of the way
 ssh $q "$box" "systemctl disable --now waveod 2>/dev/null; rm -f /etc/systemd/system/waveod.service /etc/udev/rules.d/92-waveod-plug.rules /usr/local/bin/waveod;
     [ -d /root/waveod-tvbox ] && [ ! -d $dir ] && mv /root/waveod-tvbox $dir; mkdir -p $dir/nam $dir/irs; true"
-scp -q $q "$repo/.local/arm64/wavebox" "$repo/.local/box/wavebox-x32" "$repo/.local/box/waveod-nam" \
+scp -q $q "$repo/.local/arm64/wavebox" "$repo/.local/box/waveod-nam" \
     "$here/run-box.sh" "$here/waveboxctl" "$here/wavebox.conf" "$box:$dir/"
 scp -q $q "$repo/.local/nam/MasterOF.nam" "$box:$dir/nam/"
 for f in "$repo"/.local/irs/*.wav; do scp -q $q "$f" "$box:$dir/irs/"; done
@@ -65,7 +65,7 @@ scp -q $q "$b/stv3000-audio.service" "$here/wavebox.service" "$box:/etc/systemd/
 scp -q $q "$here/92-wavebox-plug.rules" "$box:/etc/udev/rules.d/"
 
 # wavebox.service: waveboxctl start at boot (the engine waits for the sound card and the panel, so the order of plugging does not matter)
-ssh $q "$box" "cd $dir && chmod +x waveboxctl run-box.sh wavebox wavebox-x32 waveod-nam /usr/local/sbin/stv3000-*.sh &&
+ssh $q "$box" "cd $dir && chmod +x waveboxctl run-box.sh wavebox waveod-nam /usr/local/sbin/stv3000-*.sh &&
     udevadm control --reload && systemctl daemon-reload &&
     systemctl enable --now stv3000-audio && systemctl enable usbsr-web && systemctl enable --now wavebox &&
     systemctl is-enabled wavebox && waveboxctl status"
