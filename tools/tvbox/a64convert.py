@@ -3,6 +3,8 @@
 
     python3 a64convert.py FILE.vfx OUTDIR            writes OUTDIR/<id>.va64 (and prints the block, the id and the name)
     python3 a64convert.py FILE.vfx OUTDIR --vfx      also OUTDIR/<id>.vfx: the container for the target vfx-arm64
+    python3 a64convert.py FILE.bin OUTDIR --container   FILE.bin is the gp150 container itself (what the panel sends, put
+        together); writes OUTDIR/<id>.vfx64: the container of the target vfx-arm64, which waveod-arm64 keeps in its slots' place
 
 It is what a64pack.py does for the modules of the firmware, with the module taken from the container instead (the record of the
 target gp150 is a library entry, tools/gp150/core/library.py) and the window of its block from the table below (the firmware's
@@ -22,7 +24,7 @@ import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-sys.path.insert(0, os.path.join(HERE, '..', 'gp150'))
+sys.path.insert(0, os.path.join(HERE, '..', 'gp150'))      # in the repository; on the box core/ is beside this file
 
 import a64pack
 import a64xlate
@@ -42,14 +44,21 @@ class Refused(Exception):
 
 def container(doc_or_path):
     """-> (block, id, record) of the build for the target gp150"""
-    with open(doc_or_path, encoding='utf-8') as f:
-        doc = json.load(f)
-    for b in doc.get('builds', []):
-        if b.get('target') == 'gp150':
-            raw = base64.b64decode(b['binary']['data'])
-            break
+    with open(doc_or_path, 'rb') as f:
+        data = f.read()
+    if data[:4] == b'VFX\0':
+        raw = data
     else:
-        raise Refused('no build for the target gp150')
+        try:
+            doc = json.loads(data.decode('utf-8'))
+        except ValueError:
+            raise Refused('neither a VFX container nor a .vfx file')
+        for b in doc.get('builds', []):
+            if b.get('target') == 'gp150':
+                raw = base64.b64decode(b['binary']['data'])
+                break
+        else:
+            raise Refused('no build for the target gp150')
     if len(raw) < HEADER.size:
         raise Refused('the container is shorter than its header')
     magic, version, header, total, crc, target, abi, block, flags, eid, name = HEADER.unpack_from(raw)
@@ -60,6 +69,15 @@ def container(doc_or_path):
     if target.rstrip(b'\0') != b'gp150':
         raise Refused('the container is not for gp150')
     return a64pack.BLOCKS[block], eid, raw[header:]
+
+
+def pack_container(block, eid, name, record):
+    """the container of the target vfx-arm64 (vfxfile.pack_container, which needs the SDK)"""
+    record = bytes(record) + bytes(-len(record) % 4)
+    fields = [b'VFX\0', 5, HEADER.size, HEADER.size + len(record), 0, b'vfx-arm64', 1, a64pack.BLOCKS.index(block), 0, eid,
+              name.encode('latin1')[:23]]
+    fields[4] = zlib.crc32(HEADER.pack(*fields) + record)
+    return HEADER.pack(*fields) + record
 
 
 def assemble(work, tag):
@@ -112,8 +130,12 @@ def main(argv):
         return 1
     os.makedirs(out, exist_ok=True)
     tag = '%08x' % e.id
-    with open(os.path.join(out, tag + '.va64'), 'wb') as f:
-        f.write(rec)
+    if '--container' not in argv:
+        with open(os.path.join(out, tag + '.va64'), 'wb') as f:
+            f.write(rec)
+    if '--container' in argv:
+        with open(os.path.join(out, tag + '.vfx64'), 'wb') as f:
+            f.write(pack_container(block, e.id, e.name, rec))
     if '--vfx' in argv:
         box, manifest = a64pack.vfx_file(e, block, rec)
         doc = dict(manifest, builds=[dict(target='vfx-arm64', abi=1, binary=dict(encoding='base64', data=base64.b64encode(box).decode()))])

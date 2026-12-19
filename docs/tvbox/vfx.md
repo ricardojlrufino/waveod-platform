@@ -24,6 +24,19 @@ e o `waveod-arm64` a carrega.
    arquivo, envia (em partes de até 7980 bytes, como para a GP-150) e reinicia o `waveod`, que lê os slots de novo.
 4. O efeito entra na lista do seu bloco depois dos modelos de fábrica (em AMP, depois das capturas NAM), com o tipo "VFX".
 
+## Efeitos da GP-150 (conversão na box)
+
+Um efeito que só tem a versão `gp150` também aparece na vitrine da box. O painel baixa essa versão e a envia como sempre; o
+`waveod-arm64` guarda o container nos slots como veio e, **ao iniciar** (`vfx_init` -> `vfx_native_convert`, em `a64_fx.c`), roda
+`a64/a64convert.py` (tradutor Thumb-2 + VFP -> AArch64, o mesmo dos 160 módulos de fábrica) e usa o container `vfx-arm64` gerado.
+O resultado fica em `a64cache/` (CRC e tamanho do container): só um efeito novo é convertido, 1 a 3 s cada, e um efeito que o
+tradutor recusa fica de fora (mensagem no log). Precisa de `python3-capstone` e `binutils` na box (o `install-box.sh` instala).
+A instalação ainda pede o restart do `waveod`; recarregar a lista sem reiniciar é uma melhoria a fazer.
+
+Medido em 2026-12-18 na box: os 160 módulos de fábrica convertidos por `a64convert.py` saíram idênticos byte a byte aos `.va64`
+da release (211 s no total); 4 efeitos instalados num store de teste foram convertidos no start e usaram o cache no seguinte
+(22 s -> 4 s). Não testado: instalar pelo painel com a loja, e o som de um módulo convertido.
+
 ## Sem o painel
 
 ```sh

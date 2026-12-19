@@ -83,6 +83,14 @@ static int record_ok(const uint8_t *e, uint32_t len, uint32_t id, const struct w
 }
 #endif
 
+#ifdef VFX_NATIVE
+/* a container (or part) of the target gp150, kept as it came and converted by keep() */
+static int is_gp150(const uint8_t *c) { static const uint8_t t[16] = "gp150"; return !memcmp(c + H_TARGET, t, sizeof t); }
+static uint8_t converted[256 * 1024];
+#else
+#define is_gp150(c) 0
+#endif
+
 /* what a container and a part have in common */
 static int head_check(const uint8_t *c, uint32_t n, uint32_t room, const char *magic, uint32_t version, uint32_t header)
 {
@@ -94,7 +102,7 @@ static int head_check(const uint8_t *c, uint32_t n, uint32_t room, const char *m
         return VFX_TOO_LARGE;
     if (crc_of(c, n) != rd32(c + H_CRC))
         return VFX_CRC;
-    if (memcmp(c + H_TARGET, target, sizeof target) || rd16(c + H_ABI) != 1)
+    if ((memcmp(c + H_TARGET, target, sizeof target) && !is_gp150(c)) || rd16(c + H_ABI) != 1)
         return VFX_TARGET;
     return c[H_BLOCK] < VFX_BLOCKS && !c[H_FLAGS] ? VFX_STORED : VFX_BLOCK;
 }
@@ -104,7 +112,7 @@ static int whole_check(const uint8_t *c, uint32_t n, uint32_t room)
     int status = head_check(c, n, room, "VFX", 5, HEADER);
     uint32_t header = n < HEADER ? 0 : rd16(c + H_HEADER);
 #ifdef VFX_NATIVE
-    if (!status && !vfx_native_check(c + header, n - header, rd32(c + H_ID), c[H_BLOCK]))
+    if (!status && !is_gp150(c) && !vfx_native_check(c + header, n - header, rd32(c + H_ID), c[H_BLOCK]))
         return VFX_RECORD;
 #else
     if (!status && !record_ok(c + header, n - header, rd32(c + H_ID), &window[menus[c[H_BLOCK]]]))
@@ -145,6 +153,14 @@ static enum kind look(int slot)
 /* a container already in `copies`, after those kept: kept too unless there is one like it */
 static void keep(uint32_t n)
 {
+#ifdef VFX_NATIVE
+    if (is_gp150(copies + used)) {
+        n = vfx_native_convert(copies + used, n, converted, sizeof converted);
+        if (!n || n > sizeof copies - used)
+            return;
+        memcpy(copies + used, converted, n);
+    }
+#endif
     const uint8_t *c = copies + used;
     uint8_t menu = menus[c[H_BLOCK]];
     for (int i = 0; i < neffects; i++)

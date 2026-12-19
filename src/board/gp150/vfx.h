@@ -27,6 +27,10 @@ enum vfx_status { VFX_STORED, VFX_NO_SLOT, VFX_TOO_LARGE, VFX_FORMAT, VFX_CRC, V
 #ifdef VFX_NATIVE
 /* a record of the target vfx-arm64 that can be loaded, for this identifier and block (enum vfx_block): the host's (a64_fx.c) */
 int vfx_native_check(const uint8_t *record, uint32_t len, uint32_t id, int block);
+/* the slots also take containers of the target gp150 (what the shop has for most effects): vfx_init turns each into the
+   container of vfx-arm64 with this (a64_fx.c: tools/tvbox/a64convert.py, kept in a cache). The length of the container
+   written to `out` (at most `room`), 0 when the effect cannot be converted: it is then left out */
+int vfx_native_convert(const uint8_t *container, uint32_t len, uint8_t *out, uint32_t room);
 #endif
 
 /* before the effects are listed; the flash readable. `load` 0: the slots are read, no effect is taken from them */

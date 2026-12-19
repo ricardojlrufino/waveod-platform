@@ -20,18 +20,20 @@ HEADER = struct.Struct('<4sHHII16sHBBI24s')           # 64 bytes: the container'
 PART = struct.Struct('<BBHIII')
 BLOCKS = ('gate', 'pre', 'wah', 'drive', 'amp', 'eq', 'mod', 'delay', 'reverb')
 TARGET = 'vfx-arm64'
+TARGETS = (TARGET, 'gp150')        # waveod-arm64 converts a container of the GP-150 when it starts (a64convert.py)
 
 
 def container_of(path):
     with open(path, encoding='utf-8') as f:
         doc = json.load(f)
-    for b in doc.get('builds', []):
-        if b.get('target') == TARGET:
-            raw = base64.b64decode(b['binary']['data'])
-            if raw[:4] != b'VFX\0' and raw[:3] != b'VFX':
-                raise SystemExit('%s: the build is not a container' % path)
-            return raw
-    raise SystemExit('%s: no build for %s' % (path, TARGET))
+    for want in TARGETS:
+        for b in doc.get('builds', []):
+            if b.get('target') == want:
+                raw = base64.b64decode(b['binary']['data'])
+                if raw[:4] != b'VFX\0' and raw[:3] != b'VFX':
+                    raise SystemExit('%s: the build is not a container' % path)
+                return raw
+    raise SystemExit('%s: no build for %s' % (path, ' or '.join(TARGETS)))
 
 
 def parts_of(c):
@@ -80,7 +82,7 @@ class Store:
         if s[:4] == b'\xff' * 4:
             return ('empty', 0, 0, '', 0, 0)
         magic, version, header, total, crc, target, abi, block, flags, eid, name = HEADER.unpack_from(s)
-        if magic not in (b'VFX\0', b'VFXP') or total > ROOM or total < 64 or target.rstrip(b'\0') != TARGET.encode():
+        if magic not in (b'VFX\0', b'VFXP') or total > ROOM or total < 64 or target.rstrip(b'\0') not in (t.encode() for t in TARGETS):
             return ('other', 0, 0, '', 0, 0)
         part = count = 0
         if magic == b'VFXP':
@@ -107,7 +109,7 @@ def drop(st, eid, block):
 def install(st, path):
     c = container_of(path)
     magic, version, header, total, crc, target, abi, block, flags, eid, name = HEADER.unpack_from(c)
-    if total != len(c) or target.rstrip(b'\0') != TARGET.encode():
+    if total != len(c) or target.rstrip(b'\0') not in (t.encode() for t in TARGETS):
         raise SystemExit('%s: the container is not for %s' % (path, TARGET))
     drop(st, eid, block)
     pieces = [c] if len(c) <= ROOM else parts_of(c)

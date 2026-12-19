@@ -51,6 +51,10 @@ fi
 "$gp/usb-send-return/box-kit/instalar.sh" "${box#*@}"
 # the converter of GP-150 effects to aarch64 (a64xlate.py): capstone to read the Thumb-2, binutils for the assembler
 ssh $q "$box" "DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends python3-capstone binutils >/dev/null"
+# waveod-arm64 converts the GP-150 effects the panel installs (container gp150) with these, at its start (a64/a64convert.py)
+ssh $q "$box" "mkdir -p $dir/a64/core"
+scp -q $q "$here"/a64convert.py "$here"/a64pack.py "$here"/a64xlate.py "$box:$dir/a64/"
+scp -q $q "$repo"/tools/gp150/core/library.py "$repo"/tools/gp150/core/__init__.py "$box:$dir/a64/core/"
 b=$gp/box-files
 scp -q $q "$b"/stv3000-*.sh "$box:/usr/local/sbin/"
 scp -q $q "$b"/9*.rules "$box:/etc/udev/rules.d/"

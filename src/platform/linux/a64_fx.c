@@ -17,7 +17,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <sys/syscall.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 #include "board/gp150/board.h"
@@ -184,6 +186,65 @@ static int add_native(const uint8_t *file, uint32_t len, int menu)
     n->len = len;
     native_at[menu][native_n[menu]++] = (uint8_t)nnative++;
     return 1;
+}
+
+/* a container of the target gp150 as the container of vfx-arm64, by tools/tvbox/a64convert.py (python3-capstone and binutils on
+   the box: 1 to 3 s). The result is kept in a64cache/ by the container's CRC and size, so only a new effect is converted */
+static int cache_read(const char *path, uint8_t *out, uint32_t room)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return 0;
+    size_t n = fread(out, 1, room, f);
+    fclose(f);
+    return n >= 64 && !memcmp(out, "VFX", 4) && rd32(out + 8) == n ? (int)n : 0;
+}
+
+int vfx_native_convert(const uint8_t *c, uint32_t len, uint8_t *out, uint32_t room)
+{
+    const char *dir = getenv("WAVEOD_A64_CACHE"), *script = getenv("WAVEOD_A64_CONVERT");
+    if (!dir)
+        dir = "a64cache";
+    if (!script)
+        script = "a64/a64convert.py";
+    char key[320], in[320], made[320];
+    snprintf(key, sizeof key, "%s/%08x-%u.vfx64", dir, rd32(c + 12), len);
+    int n = cache_read(key, out, room);
+    if (n)
+        return n;
+    mkdir(dir, 0755);
+    snprintf(in, sizeof in, "%s/%08x-%u.in", dir, rd32(c + 12), len);
+    snprintf(made, sizeof made, "%s/%08x.vfx64", dir, rd32(c + 36));
+    FILE *f = fopen(in, "wb");
+    if (!f || fwrite(c, 1, len, f) != len) {
+        if (f)
+            fclose(f);
+        return 0;
+    }
+    fclose(f);
+    int status = -1;
+    pid_t pid = fork();
+    if (pid == 0) {
+        execlp("python3", "python3", "-I", script, in, dir, "--container", (char *)0);
+        _exit(127);
+    }
+    if (pid > 0 && waitpid(pid, &status, 0) < 0)
+        status = -1;
+    remove(in);
+    n = status == 0 ? cache_read(made, out, room) : 0;
+    remove(made);
+    snprintf(made, sizeof made, "%s/%08x.va64", dir, rd32(c + 36));
+    remove(made);                       /* a64convert.py leaves the record beside the container */
+    if (!n) {
+        fprintf(stderr, "vfx: an effect of the GP-150 (%.23s) could not be converted, left out\n", (const char *)c + 40);
+        return 0;
+    }
+    if ((f = fopen(key, "wb"))) {
+        fwrite(out, 1, (size_t)n, f);
+        fclose(f);
+    }
+    printf("vfx: %.23s converted from the GP-150's\n", (const char *)c + 40);
+    return n;
 }
 
 static int by_name(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }

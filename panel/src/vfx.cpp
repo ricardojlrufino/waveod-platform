@@ -59,8 +59,9 @@ void vfxText(char *to, size_t max, const char *from) {
 static bool native;
 void vfxNative(bool on) { native = on; }
 bool vfxNative() { return native; }
-bool vfxFits(const VfxItem &e) { return e.targets & (native ? VFX_FOR_ARM64 : VFX_FOR_GP150); }
-const char *vfxFile(const VfxItem &e) { return native ? e.file64 : e.file; }
+// uma TV box usa a versão vfx-arm64 e, quando o efeito não tem, a da GP-150: a box a converte (a64convert.py) ao reiniciar
+bool vfxFits(const VfxItem &e) { return e.targets & (native ? VFX_FOR_ARM64 | VFX_FOR_GP150 : VFX_FOR_GP150); }
+const char *vfxFile(const VfxItem &e) { return native && (e.targets & VFX_FOR_ARM64) ? e.file64 : e.file; }
 
 static const char *str(JsonVariantConst v) { return v["stringValue"] | ""; }
 static float num(JsonVariantConst v) {          // os inteiros vêm como texto
@@ -122,8 +123,9 @@ std::string vfxField(const char *json, const char *name) {
 int vfxBox(const char *json, uint8_t *box, int max) {
   DOC;
   if (deserializeJson(doc, json)) return 0;
+  for (int pass = 0; pass < 2; pass++)
   for (JsonObjectConst b : doc["builds"].as<JsonArrayConst>()) {
-    if (strcmp(b["target"] | "", native ? "vfx-arm64" : "gp150")) continue;
+    if (strcmp(b["target"] | "", native && !pass ? "vfx-arm64" : "gp150")) continue;
     const char *p = b["binary"]["data"] | "";
     uint32_t bits = 0;
     int n = 0, have = 0;
