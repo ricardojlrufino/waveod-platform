@@ -1,5 +1,5 @@
-# make -C sim     (usa ../waveod, configurado: build/host/generated; outro lugar: WAVEOD=/caminho)
-WAVEOD ?= $(abspath ../../waveod)
+# make -C sim     (usa ../.. (waveod-tvbox), configurado: build/host/generated; outro lugar: WAVEOD=/caminho)
+WAVEOD ?= $(abspath ../..)
 LVGL := ../.pio/libdeps/wt32-sc01/lvgl
 # BOX=1: o painel como na TV box (roteamento e blocos repetidos)
 OUT := build$(if $(BOX),-box)

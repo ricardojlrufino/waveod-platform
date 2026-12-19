@@ -144,6 +144,8 @@ else()
     target_link_libraries(waveod-sim PRIVATE lvgl_host)
     if(WIN32)
         target_link_libraries(waveod-sim PRIVATE user32 gdi32)      # the command "window" (host/host_window.c)
+    else()
+        target_link_libraries(waveod-sim PRIVATE m)                 # the C library's maths, apart from libc on Linux
     endif()
 
     # the GP-150's screen on the PC: cmake --build --preset host --target gp150-sim (ui/gp150/sim_main.c)
