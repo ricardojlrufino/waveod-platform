@@ -1,10 +1,10 @@
-# waveOD GP-150 na TV box: arquitetura
+# waveOD GP-150 na wavebox: arquitetura
 
-A TV box (Amlogic S905W2, 4 x Cortex-A35, Debian) roda o processamento de efeitos; a GP-150 entra com a guitarra e a
+A wavebox (Amlogic S905W2, 4 x Cortex-A35, Debian) roda o processamento de efeitos; a GP-150 entra com a guitarra e a
 saída, pela USB; um WT32-SC01 (ESP32) é a tela.
 
 ```
-guitarra -> GP-150 ==USB audio==> TV box: waveod-box ==USB audio==> GP-150 -> saída
+guitarra -> GP-150 ==USB audio==> wavebox: waveod-box ==USB audio==> GP-150 -> saída
             (bloco USB Loop)        ^
                                     | serial USB, 921600
                                     v

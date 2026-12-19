@@ -48,7 +48,7 @@ struct pedal {
     const char *error;                  /* por que a última falhou; "" = deu certo */
     int redial;                         /* a conexão está de pé, mas ninguém responde: quem conecta a refaz, e zera */
     int restart_due;                    /* há efeitos gravados que só aparecem depois de reiniciar */
-    int routed;                         /* é a TV box: os índices acima são blocos, não menus (a pedaleira: menus) */
+    int routed;                         /* é a wavebox: os índices acima são blocos, não menus (a pedaleira: menus) */
     struct pedal_route route;
 };
 
@@ -64,7 +64,7 @@ void pedal_on(int menu, int on);
 void pedal_model(int menu, const struct cat_effect *e);
 void pedal_knob(int menu, int knob, float value);       /* a chave de sync muda também o valor que ela comanda */
 void pedal_order(const uint8_t order[CAT_MENUS]);
-/* Na TV box os `menu` das funções acima e os índices de struct pedal são blocos; na pedaleira, menus. */
+/* Na wavebox os `menu` das funções acima e os índices de struct pedal são blocos; na pedaleira, menus. */
 int pedal_kind(int i);                                   /* o menu do índice; -1 = bloco livre */
 void pedal_set_route(const struct pedal_route *r);
 int pedal_add(int menu, int cell, const struct cat_effect *e);  /* só na box: o bloco que ficou, -1 = sem lugar */

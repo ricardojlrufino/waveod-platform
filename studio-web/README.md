@@ -1,12 +1,12 @@
 # waveod Studio Web
 
-waveod Studio as a stand-alone web page: no Python, no pywebview. The page talks to the pedal or the TV box itself, over
+waveod Studio as a stand-alone web page: no Python, no pywebview. The page talks to the pedal or the wavebox itself, over
 
 | Transport | Wire | Where |
 |---|---|---|
 | Web MIDI | USB MIDI SysEx | QME-200 and GP-150 on USB (Chrome, Edge, Opera) |
 | Web Bluetooth | the editor's GATT channel, service `0809`, characteristic `af40` | GP-150 and the box, through the panel's Bluetooth |
-| WebSocket | the same packets, one per binary message | `waveod-arm64` on the TV box |
+| WebSocket | the same packets, one per binary message | `waveod-arm64` on the wavebox |
 
 Two protocols run over them, one driver each, behind the `Backend` interface of `studio/ui/src/lib/api.ts`:
 

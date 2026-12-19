@@ -229,7 +229,7 @@ static void task(void *) {
     publish(BoxLink::Search);
     IPAddress ip;
     if (!find(ip)) {
-      if (wanted) publish(BoxLink::Search, "A TV box não respondeu nesta rede");
+      if (wanted) publish(BoxLink::Search, "A wavebox não respondeu nesta rede");
       WiFi.disconnect();
       other = !other;                             // na próxima, começa pela outra rede
       for (int i = 0; i < 20 && wanted; i++) vTaskDelay(pdMS_TO_TICKS(100));

@@ -1,4 +1,4 @@
-// A tela de ajustes da TV box, pelo cabo: ganhos e volumes das interfaces de áudio, rede, disco e sobre.
+// A tela de ajustes da wavebox, pelo cabo: ganhos e volumes das interfaces de áudio, rede, disco e sobre.
 // Fala com o waveod por linhas de texto na serial ("#cfg get", "#cfg set CHAVE VALOR", "#cfg save"; a resposta é
 // uma linha "!cfg|chave=valor|..."): src/platform/linux/settings.c, na pasta de cima.
 #pragma once

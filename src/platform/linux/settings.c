@@ -5,7 +5,7 @@
  *     #cfg get              answer: one line, "!cfg|key=value|key=value..."
  *     #cfg set KEY VALUE    sets it now, answers as get
  *     #cfg save             keeps the values in waveod.conf, which run-box.sh reads when it starts
- * Keys: restart (set only: box = reboot the TV box), card (set only: auto, gp150, momix, momixusb: runs "./waveod auto|loop|momix", which restarts this program),
+ * Keys: restart (set only: box = reboot the wavebox), card (set only: auto, gp150, momix, momixusb: runs "./waveod auto|loop|momix", which restarts this program),
  * ingain outgain (this program's gains) av (the box's analog output) mic pcm (the Momix-Cab's capture and
  * playback volume), 0..100. Main thread only: the mixers go through the ALSA library, no process is started but "iw".
  */

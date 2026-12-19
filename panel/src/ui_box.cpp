@@ -144,7 +144,7 @@ void boxCreate() {
     show(ui.page, false);
   });
   chevron(b, 6, false);
-  at(ui.page, 80, 4, &gp_value_20, C_TEXT, "TV Box");
+  at(ui.page, 80, 4, &gp_value_20, C_TEXT, "wavebox");
   ui.status = at(ui.page, 80, 27, &gp_bold_13, C_LABEL);
   ui.mute = textButton(ui.page, 302, 2, 80, 40, &ui.muteText, [](lv_event_t *) { boxSet("mute", -1, !view.mute); }, 0);
   ui.power = textButton(ui.page, 388, 2, 88, 40, &ui.powerText, [](lv_event_t *) { boxPower(!view.active); }, 0);

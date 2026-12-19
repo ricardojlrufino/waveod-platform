@@ -1,4 +1,4 @@
-// A TV box (usbsr, o NAM no USB Loop) vista daqui, pela interface web dela (porta 8081). Sem Arduino nesta face:
+// A wavebox (usbsr, o NAM no USB Loop) vista daqui, pela interface web dela (porta 8081). Sem Arduino nesta face:
 // serve também ao simulador. Tudo aqui se chama da tarefa da tela; a rede roda em tarefa própria.
 #pragma once
 #include <stdint.h>

@@ -1,4 +1,4 @@
-/* The Suite protocol of the real pedal over BLE. The TV box over the cable (PEDAL_UART) speaks waveOD's group 0xF: pedal_box.c */
+/* The Suite protocol of the real pedal over BLE. The wavebox over the cable (PEDAL_UART) speaks waveOD's group 0xF: pedal_box.c */
 #ifndef PEDAL_UART
 #include "pedal.h"
 #include <string.h>
@@ -363,7 +363,7 @@ static void take_info(const uint8_t *p, int n)
     int slots = n < 24 ? 0 : (n - 24) / 40, found = 0;
     if (pedal.job != JOB_SLOTS || !slots)
         return;
-    /* o alvo que ela diz é o do efeito; a TV box (vfx-arm64) também guarda o da GP-150 e o converte ao reiniciar */
+    /* o alvo que ela diz é o do efeito; a wavebox (vfx-arm64) também guarda o da GP-150 e o converte ao reiniciar */
     const int exact = !memcmp(p + 4, job.file + 16, 16);
     const int converts = !memcmp(p + 4, "vfx-arm64", 10) && !memcmp(job.file + 16, "gp150", 6);
     if (!(exact || converts) || slots > SLOTS) {

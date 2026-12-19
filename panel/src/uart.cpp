@@ -1,4 +1,4 @@
-// O mesmo de ble.h pelo cabo USB, até o waveod rodando na TV box (env:cabo). Os pacotes do canal do editor vão em
+// O mesmo de ble.h pelo cabo USB, até o waveod rodando na wavebox (env:cabo). Os pacotes do canal do editor vão em
 // quadros COBS entre zeros (cobs.h); o texto entre eles são os comandos de teste e as respostas "@" da box.
 #ifdef PEDAL_UART
 #include <Arduino.h>

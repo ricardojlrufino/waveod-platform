@@ -1,4 +1,4 @@
-# Guia: o que dá para fazer com a GP-150 e a TV box
+# Guia: o que dá para fazer com a GP-150 e a wavebox
 
 Situação em 2026-12-17. Detalhes técnicos e medições: [linux.md](linux.md).
 
@@ -6,9 +6,9 @@ Situação em 2026-12-17. Detalhes técnicos e medições: [linux.md](linux.md).
 
 | Forma | Quem processa o som | O que precisa | Situação |
 |---|---|---|---|
-| **1. Só a GP-150** | a pedaleira | a GP-150 | o uso normal; a TV box não entra |
-| **2. GP-150 + TV box** | a box (a pedaleira é a placa de som) | GP-150 no USB da box, painel no USB da box | **funciona, é o que está instalado** |
-| **3. Só TV box, sem GP-150** | a box | uma interface de áudio USB no lugar da pedaleira | **não testado** |
+| **1. Só a GP-150** | a pedaleira | a GP-150 | o uso normal; a wavebox não entra |
+| **2. GP-150 + wavebox** | a box (a pedaleira é a placa de som) | GP-150 no USB da box, painel no USB da box | **funciona, é o que está instalado** |
+| **3. Só wavebox, sem GP-150** | a box | uma interface de áudio USB no lugar da pedaleira | **não testado** |
 
 Sobre a forma 3: o programa aceita outra placa (`--card NOME`), mas ela precisa dar 48 kHz, 32 bits e blocos de 64
 amostras. A placa interna da box (`aq222`) não serve como está: entrada e saída ficam em dispositivos separados, e o

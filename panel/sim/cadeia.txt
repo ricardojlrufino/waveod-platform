@@ -1,4 +1,4 @@
-# os modos de cadeia na TV box (compilar com BOX=1): telas para conferir
+# os modos de cadeia na wavebox (compilar com BOX=1): telas para conferir
 wait 3000
 state
 shot c1-serie

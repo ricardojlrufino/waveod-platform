@@ -59,7 +59,7 @@ void vfxText(char *to, size_t max, const char *from) {
 static bool native;
 void vfxNative(bool on) { native = on; }
 bool vfxNative() { return native; }
-// uma TV box usa a versão vfx-arm64 e, quando o efeito não tem, a da GP-150: a box a converte (a64convert.py) ao reiniciar
+// uma wavebox usa a versão vfx-arm64 e, quando o efeito não tem, a da GP-150: a box a converte (a64convert.py) ao reiniciar
 bool vfxFits(const VfxItem &e) { return e.targets & (native ? VFX_FOR_ARM64 | VFX_FOR_GP150 : VFX_FOR_GP150); }
 const char *vfxFile(const VfxItem &e) { return native && (e.targets & VFX_FOR_ARM64) ? e.file64 : e.file; }
 

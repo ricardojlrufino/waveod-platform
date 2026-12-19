@@ -77,7 +77,7 @@ void setup() {
   bleBegin();
 }
 
-// Para testar de longe, pela serial: "box" abre a tela da TV box; nela, "ligar", "parar", "vol 0.2" e "eco"; "fechar" volta.
+// Para testar de longe, pela serial: "box" abre a tela da wavebox; nela, "ligar", "parar", "vol 0.2" e "eco"; "fechar" volta.
 static void remote(bool ready) {
   static char line[4096];                        // as respostas da box pelo cabo são longas
   static size_t n;

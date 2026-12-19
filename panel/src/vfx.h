@@ -5,12 +5,12 @@
 
 #include <string>
 
-// Para que pedal o efeito tem versão: a GP-150 (gp150) e a TV box (vfx-arm64, o que o waveod roda por conta própria).
+// Para que pedal o efeito tem versão: a GP-150 (gp150) e a wavebox (vfx-arm64, o que o waveod roda por conta própria).
 enum : uint8_t { VFX_FOR_GP150 = 1, VFX_FOR_ARM64 = 2 };
 
 struct VfxItem {
   char id[65], file[40];        // published/<id>/v<version>/<file>
-  char file64[40];              // o mesmo, da versão para a TV box
+  char file64[40];              // o mesmo, da versão para a wavebox
   uint8_t targets;              // VFX_FOR_*
   char cover[40];               // a imagem, na mesma pasta; "" = não tem
   uint32_t fxid;                // o número do efeito na pedaleira
@@ -24,7 +24,7 @@ static constexpr int VFX_MAX = 200;
 
 const char *vfxSlot(int menu);
 
-// Qual pedal está ligado: a TV box (waveod-arm64) traz as versões vfx-arm64; qualquer outra, as da GP-150.
+// Qual pedal está ligado: a wavebox (waveod-arm64) traz as versões vfx-arm64; qualquer outra, as da GP-150.
 void vfxNative(bool on);
 bool vfxNative();
 bool vfxFits(const VfxItem &item);              // tem versão para o pedal ligado

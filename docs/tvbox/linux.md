@@ -1,4 +1,4 @@
-# waveod-box: a GP-150 como processo na TV box
+# waveod-box: a GP-150 como processo na wavebox
 
 Código: `src/platform/linux/` (armhf), painel em `panel/` (cópia do wt32-sc01-waveod, env `cabo`).
 

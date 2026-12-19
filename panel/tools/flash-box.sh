@@ -1,5 +1,5 @@
 #!/bin/sh
-# Flashes the panel (ESP32) that is plugged into the TV box by USB, from the PC, over SSH.
+# Flashes the panel (ESP32) that is plugged into the wavebox by USB, from the PC, over SSH.
 #   tools/flash-box.sh root@IP              build env cabo and flash it
 #   tools/flash-box.sh root@IP --previous   flash the firmware that was there before
 # Writes only the application (0x10000). usbsr-web also opens /dev/ttyUSB0 and "waveod stop" starts it again,

@@ -1,6 +1,6 @@
-# Efeitos VFX na TV box (vfx-arm64)
+# Efeitos VFX na wavebox (vfx-arm64)
 
-A TV box roda o `waveod-arm64` em 64 bits, e os efeitos VFX da GP-150 são código ARM de 32 bits ligado aos endereços da pedaleira:
+A wavebox roda o `waveod-arm64` em 64 bits, e os efeitos VFX da GP-150 são código ARM de 32 bits ligado aos endereços da pedaleira:
 não rodam aqui. Por isso existe um alvo próprio no SDK, **`vfx-arm64`**: o mesmo efeito em C, compilado para aarch64, no
 mesmo container VFX (alvo `vfx-arm64`, ABI 1). A loja do painel baixa essa versão, o painel a envia à box pelo cabo,
 e o `waveod-arm64` a carrega.

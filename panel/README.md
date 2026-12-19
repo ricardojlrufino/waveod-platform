@@ -37,7 +37,7 @@ The interface is part of the ESP32 firmware: edit `src/ui*.cpp`, build, and flas
 
 **With the panel connected to the PC by USB:** `pio run -e wt32-sc01 -t upload`.
 
-**With the panel connected to the TV box by USB** (`/dev/ttyUSB0` on the box), from this folder:
+**With the panel connected to the wavebox by USB** (`/dev/ttyUSB0` on the box), from this folder:
 
 ```sh
 tools/flash-box.sh root@<box IP>              # build (env cabo) and flash
@@ -50,10 +50,10 @@ checks the hash and starts again what was running. The write takes about 20 s; t
 `usbsr-web` also opens the serial port, and `waveod stop` starts it again: with it running, long writes fail. It needs the
 PlatformIO `esptool` (with the flasher stub) in `/root/waveod-tvbox/esptool-pio`; the Debian package has no stub.
 
-## TV box (USB Loop)
+## wavebox (USB Loop)
 
 With the AMP block set to the **USB Loop** model, the **BOX** button appears: it opens the screen for the chain running on the
-TV box (`usbsr`, project `linux-gp150/usb-send-return`). Controls include start/stop, mute, CPU and xrun monitoring, output
+wavebox (`usbsr`, project `linux-gp150/usb-send-return`). Controls include start/stop, mute, CPU and xrun monitoring, output
 volume, and per-amp model, lite/full mode, IR, pan, level, and mute. Model, IR, and lite/full changes only take effect after
 APLICAR (Apply), which restarts audio on the box.
 

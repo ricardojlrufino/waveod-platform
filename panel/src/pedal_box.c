@@ -1,5 +1,5 @@
 /*
- * The pedal.h of the panel for the TV box over the cable (env:cabo): waveOD's group 0xF (src/editor, src/board/gp150/box_msgs.h)
+ * The pedal.h of the panel for the wavebox over the cable (env:cabo): waveOD's group 0xF (src/editor, src/board/gp150/box_msgs.h)
  * instead of the Valeton Suite of pedal.c. The SysEx packets of editor/link.c travel as a byte stream in the COBS frames of the
  * serial line, each frame marked by 0xF1 (src/platform/linux/link.c). One request at a time; what the box says
  * (rig, block, catalog) fills `struct pedal` as pedal.c does, so the screens do not know the difference.

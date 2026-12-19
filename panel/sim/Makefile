@@ -1,7 +1,7 @@
 # make -C sim     (usa ../.. (waveod-tvbox), configurado: build/host/generated; outro lugar: WAVEOD=/caminho)
 WAVEOD ?= $(abspath ../..)
 LVGL := ../.pio/libdeps/wt32-sc01/lvgl
-# BOX=1: o painel como na TV box (roteamento e blocos repetidos)
+# BOX=1: o painel como na wavebox (roteamento e blocos repetidos)
 OUT := build$(if $(BOX),-box)
 FW := $(addprefix $(WAVEOD)/src/,model/route.c model/route_prog.c ui/gp150/gp_app.c ui/gp150/gp_presets.c board/gp150/bt_suite.c engine/gp150/vfx.c \
       ui/i18n.c ui/i18n_msgs.c fw/preset_format.c fw/preset_default.c fw/preset_controls.c fw/wv_store.c fw/wv_preset.c \

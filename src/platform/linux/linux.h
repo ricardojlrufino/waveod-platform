@@ -1,5 +1,5 @@
 /*
- * waveOD GP-150 as a Linux process (armhf, the TV box): the pedal's effect loader, presets and editor protocol as
+ * waveOD GP-150 as a Linux process (armhf, the wavebox): the pedal's effect loader, presets and editor protocol as
  * they are, with ALSA for the converters, a file for the flash, a serial port for Bluetooth and no screen.
  */
 #pragma once

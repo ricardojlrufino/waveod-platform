@@ -50,7 +50,7 @@ static int tab;
 static uint32_t armedAt;                              // o toque que pede confirmação (reiniciar): quando, e qual
 static int armed = -1;
 static constexpr int CONFIRM_MS = 3000;
-static const char *const ACT_LABEL[2] = {"REINICIAR PAINEL", "REINICIAR TV BOX"};
+static const char *const ACT_LABEL[2] = {"REINICIAR PAINEL", "REINICIAR WAVEBOX"};
 
 // ---- A resposta do waveod ---------------------------------------------------
 

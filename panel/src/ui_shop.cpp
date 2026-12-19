@@ -216,7 +216,7 @@ static void installPoll() {
   if (step == SENDING && !pedal.job) {
     problem = pedal.error;
     step = problem[0] ? NOTHING : STORED;
-    if (step == STORED && vfxNative()) {        // a TV box converte e lista o efeito no lugar, sem reiniciar: segue sozinho
+    if (step == STORED && vfxNative()) {        // a wavebox converte e lista o efeito no lugar, sem reiniciar: segue sozinho
       step = RESTARTING;
       waitSince = lv_tick_get(), listsAtStart = pedal_lists_read(), onBox = vfxNative();
       pedal_restart();

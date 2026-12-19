@@ -1,4 +1,4 @@
-# waveOD GP-150 na TV box: fase 0 (2026-12-16)
+# waveOD GP-150 na wavebox: fase 0 (2026-12-16)
 
 Box S905W2 (4x A35), kernel de teste 6.18.55-meson64-compat (CONFIG_COMPAT + KVM). Bloco de 64 quadros = 1333 us.
 

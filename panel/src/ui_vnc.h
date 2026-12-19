@@ -1,4 +1,4 @@
-// O navegador da TV box (Chromium numa tela virtual, tools/tvbox/vnc) mostrado e tocado pelo painel, por VNC (vnc.h).
+// O navegador da wavebox (Chromium numa tela virtual, tools/tvbox/vnc) mostrado e tocado pelo painel, por VNC (vnc.h).
 // O waveod liga e desliga o navegador por linhas na serial ("#vnc on|off|get"; a resposta é "!vnc|run=1|port=5900|ips=...").
 #pragma once
 #include <stdint.h>

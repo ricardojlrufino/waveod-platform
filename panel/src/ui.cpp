@@ -15,7 +15,7 @@
 #include "ui_vnc.h"
 #include "ui_shop.h"
 
-static constexpr uint32_t USB_LOOP = 0x04ff0001;   // o modelo do AMP do waveod que manda o som para a TV box
+static constexpr uint32_t USB_LOOP = 0x04ff0001;   // o modelo do AMP do waveod que manda o som para a wavebox
 static constexpr int MENU_AMP = 4;
 static constexpr int MENU_NS = 3;           // o waveod não tem efeitos para ele: fora da tela
 static constexpr int PLACES = CAT_MENUS;          // 12 na box; na pedaleira os menus sem o NS, 11
@@ -665,7 +665,7 @@ static void listShow() {
   lv_obj_clean(ui.list);
   const cat_effect *now = present(modelBlock) ? pedal_effect(modelBlock) : nullptr;
   int n = 0, chosenAt = -1;
-  if (vfxSlot(modelKind)) {       // o primeiro: a vitrine do site, já neste tipo (na TV box, as versões dela)
+  if (vfxSlot(modelKind)) {       // o primeiro: a vitrine do site, já neste tipo (na wavebox, as versões dela)
     const VfxItem *all;
     const int total = vfxList(&all);
     int same = 0;
@@ -1222,7 +1222,7 @@ void uiCreate() {
 
 void uiShow(int link, uint32_t nowMs) {
   now = nowMs;
-  vfxNative(pedal_own());                       // a TV box traz as versões vfx-arm64 da vitrine; a pedaleira, as da GP-150
+  vfxNative(pedal_own());                       // a wavebox traz as versões vfx-arm64 da vitrine; a pedaleira, as da GP-150
   shopShow();
   boxScreenShow(nowMs);
   settingsShow(nowMs);
