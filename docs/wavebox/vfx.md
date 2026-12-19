@@ -48,7 +48,7 @@ da release (211 s no total); 4 efeitos instalados num store de teste foram conve
 
 ```sh
 # na box, com o waveod parado ou não: o arquivo é o da loja de dados (data/vfx-arm64-store)
-python3 tools/tvbox/vfx-install.py data/vfx-arm64-store EFEITO.vfx ...      # --list, --remove 0xID
+python3 tools/wavebox/vfx-install.py data/vfx-arm64-store EFEITO.vfx ...      # --list, --remove 0xID
 waveod restart
 WAVEOD_VFX_BENCH=1 ./waveod-arm64 --store data/vfx-arm64-store --import        # tempo de cada efeito instalado, sem abrir o áudio
 ```

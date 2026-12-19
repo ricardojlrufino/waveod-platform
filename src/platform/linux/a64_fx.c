@@ -1,7 +1,7 @@
 /*
  * The effects of the native build of the box (waveod-arm64) behind the interface of ui/gp150/gp_model.h, in place of
  * engine/gp150/fx.c and the factory's modules: the records of the target vfx-arm64 (a64load.h; the GP-150's own modules
- * translated to 64 bits by tools/tvbox/a64pack.py, or any other), the NAM captures (nam_block.c) among the amps and the
+ * translated to 64 bits by tools/wavebox/a64pack.py, or any other), the NAM captures (nam_block.c) among the amps and the
  * IRs (ir_conv.c) among the cabs. Each block is an instance of its own; the panel is told of the effects by records in
  * the factory library's format, made here from those of the target.
  *
@@ -198,7 +198,7 @@ static int add_native(const uint8_t *file, uint32_t len, int menu)
     return 1;
 }
 
-/* a container of the target gp150 as the container of vfx-arm64, by tools/tvbox/a64convert.py (python3-capstone and binutils on
+/* a container of the target gp150 as the container of vfx-arm64, by tools/wavebox/a64convert.py (python3-capstone and binutils on
    the box: 1 to 3 s). The result is kept in a64cache/ by the container's CRC and size, so only a new effect is converted */
 static int cache_read(const char *path, uint8_t *out, uint32_t room)
 {
@@ -260,7 +260,7 @@ int vfx_native_convert(const uint8_t *c, uint32_t len, uint8_t *out, uint32_t ro
 static int by_name(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
 
 /* the records (*.va64) in a folder: WAVEOD_VFX_DIR, else "vfx-a64" beside the program. They are not in the store's slots, so
-   they are not limited by them (tools/tvbox/a64pack.py makes them) */
+   they are not limited by them (tools/wavebox/a64pack.py makes them) */
 static void load_native_dir(void)
 {
     const char *dir = getenv("WAVEOD_VFX_DIR");

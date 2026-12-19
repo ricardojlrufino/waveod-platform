@@ -77,6 +77,6 @@ texts) are not ported yet: they belong to the `Backend` adapter (step 5).
 
 ## The box (GP-150 engine)
 
-The box's firmware answers the same group 0xF (the subset in `docs/tvbox/editor.md`: info, presets with move / copy / erase, describe, and the VFX effects, `vfx_slots`,
+The box's firmware answers the same group 0xF (the subset in `docs/wavebox/editor.md`: info, presets with move / copy / erase, describe, and the VFX effects, `vfx_slots`,
 `vfx_about`, `vfx_write`, `vfx_reload`), over a WebSocket (`waveod-arm64 --ws 8765`). `info().engine` says `gp150` there. `npm test` compiles that
 server with the engine stubbed (`tests/box/harness.c`) and runs the Pedal against it (`tests/box.e2e.test.ts`; skipped without `cc`).

@@ -59,8 +59,8 @@ Na pedaleira, o bloco AMP tem de estar em "USB Loop". A tela BOX do painel com o
 No modo `loop`, ligar o bloco USB Loop na pedaleira põe a box no lugar da guitarra; desligado, toca só a pedaleira.
 O modo exige o firmware da pedaleira com o modelo "USB Loop".
 
-**O `waveod` sobe sozinho no boot** (`waveod.service`, instalado por `tools/tvbox/install-box.sh root@IP`, que também faz a instalação de uma box nova). Sem a GP-150 ou o painel ele espera e abre quando aparecem. Para o motor `vfx-gp150`, antes é preciso
-voltar ao kernel compat (no PC: `tools/tvbox/kernel/try.sh root@IP compat`).
+**O `waveod` sobe sozinho no boot** (`waveod.service`, instalado por `tools/wavebox/install-box.sh root@IP`, que também faz a instalação de uma box nova). Sem a GP-150 ou o painel ele espera e abre quando aparecem. Para o motor `vfx-gp150`, antes é preciso
+voltar ao kernel compat (no PC: `tools/wavebox/kernel/try.sh root@IP compat`).
 
 ## Escolher a placa: qualquer uma, automático
 
@@ -79,7 +79,7 @@ relógio próprio: a fila é reamostrada e, se a AV falhar, o som da placa conti
 Na tela de **Ajustes > Áudio** do painel, a linha **PLACA** tem AUTO, GP-150, MOMIX AV e MOMIX USB (o firmware do painel
 ainda não lista outras placas). AUTO liga o `AUTO`; os outros o desligam e fixam a placa (`loop`, `momix`: Momix-Cab com
 `AV=only`, `momix usb`: Momix-Cab com `AV=off`). Escolher reinicia o `waveod` por uns 3 s. Instalado por
-`tools/tvbox/install-box.sh`. Testado com a GP-150; o caminho de uma placa genérica não foi testado com outra placa de verdade.
+`tools/wavebox/install-box.sh`. Testado com a GP-150; o caminho de uma placa genérica não foi testado com outra placa de verdade.
 
 ## Momix-Cab (JOYO) no lugar da GP-150
 

@@ -26,7 +26,7 @@ with open(sys.argv[2] + '/ports.txt', 'w') as o:
 P
 run() { docker run --rm -u "$(id -u):$(id -g)" -v "$repo:/w" -w /w "$@"; }
 flags="-std=gnu11 -O3 -ffp-contract=off -fno-math-errno -static -Isrc -Wall -Wno-unknown-pragmas -Wno-unused"
-src="tools/tvbox/native/verify.c $(cd "$repo" && echo src/blocks/gp150/*.c)"
+src="tools/wavebox/native/verify.c $(cd "$repo" && echo src/blocks/gp150/*.c)"
 run waveod-armhf arm-linux-gnueabihf-gcc $flags -march=armv8-a -mtune=cortex-a35 -mfpu=neon-fp-armv8 -mfloat-abi=hard \
     -mthumb -Wl,-Ttext-segment=0x50000000 -o .local/native/verify $src
 run waveod-nam aarch64-linux-gnu-gcc $flags -mcpu=cortex-a35 -o .local/native/verify64 $src

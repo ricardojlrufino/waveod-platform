@@ -1,4 +1,4 @@
-/* See linux.h. The same map as tools/tvbox/fxprobe, which proves the modules bit by bit in it. */
+/* See linux.h. The same map as tools/wavebox/fxprobe, which proves the modules bit by bit in it. */
 #define _GNU_SOURCE
 #include <fcntl.h>
 #include <stdio.h>

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The GP-150's own effect modules as vfx-arm64 effects (.vfx files the wavebox installs, see docs/tvbox/vfx.md).
+"""The GP-150's own effect modules as vfx-arm64 effects (.vfx files the wavebox installs, see docs/wavebox/vfx.md).
 
     python3 a64pack.py FIRMWARE.bin OUTDIR [NAME ...]         one OUTDIR/<menu>-<name>.vfx per module
 

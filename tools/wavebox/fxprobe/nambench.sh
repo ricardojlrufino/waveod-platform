@@ -4,7 +4,7 @@
 #   nambench.sh /path/to/linux-gp150/scripts/namhost
 set -e
 repo=$(cd "$(dirname "$0")/../../.." && pwd)
-docker build -q -t waveod-nam -f "$repo/tools/tvbox/fxprobe/Dockerfile.nam" "$repo/tools/tvbox/fxprobe"
+docker build -q -t waveod-nam -f "$repo/tools/wavebox/fxprobe/Dockerfile.nam" "$repo/tools/wavebox/fxprobe"
 docker run --rm -u "$(id -u):$(id -g)" -v "$repo:/w" -v "$1:/namhost:ro" -w /w/.local/nam waveod-nam sh -ec '
 for t in armhf aarch64; do
     case $t in

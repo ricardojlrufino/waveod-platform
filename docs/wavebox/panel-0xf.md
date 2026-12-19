@@ -29,16 +29,16 @@ waveOD messages `rig / block / catalog / edit` (`0x1F000015..18`, `src/editor/wv
 2. **Transport**: the panel's serial link (COBS, `platform/linux/link.c`, `bt_link_*`) carries the SysEx+LZO packets of `editor/link.c` instead of
    Suite parts. The panel firmware needs `editor/link.c` and `lzo.c` (portable C) in `platformio.ini`.
 3. **Panel** (`panel/src/pedal.c`, 1015 lines): a box transport beside the pedal's: the same `struct pedal` and `pedal_*` API, so the UI is untouched.
-4. **Remove** the Suite on the box side once `tools/tvbox/panelcli.c` (the panel's `pedal.c` against waveod-box over a pty) and the `*.test`
-   scripts in `tools/tvbox` pass on 0xF. `vfx about` is `vfx_describe` (`engine/gp150/vfx.c`), shared by the Suite and `box_msgs.c`.
+4. **Remove** the Suite on the box side once `tools/wavebox/panelcli.c` (the panel's `pedal.c` against waveod-box over a pty) and the `*.test`
+   scripts in `tools/wavebox` pass on 0xF. `vfx about` is `vfx_describe` (`engine/gp150/vfx.c`), shared by the Suite and `box_msgs.c`.
 
 ## Checks to pass
-`panelcli` scripts (`tools/tvbox/panel.test`, `preset-switch.test`, `route.test`, `save.test`, `switch.test`, `blocks.test`, `vfx-arm64.test`), the C host suite,
+`panelcli` scripts (`tools/wavebox/panel.test`, `preset-switch.test`, `route.test`, `save.test`, `switch.test`, `blocks.test`, `vfx-arm64.test`), the C host suite,
 `studio-web` `npm test`, and the box under qemu with a real VFX. The panel on hardware is not tested.
 
 ## State (2026-12-19)
 
-Done and run against waveod-arm64 under qemu (`tools/tvbox/test.sh [script]`): box `rig / block / catalog / edit` (catalog extended with each effect's
+Done and run against waveod-arm64 under qemu (`tools/wavebox/test.sh [script]`): box `rig / block / catalog / edit` (catalog extended with each effect's
 cost and parameters), the serial transport (SysEx in frames marked 0xF1, `platform/linux/link.c`, `midi_ws.c`), and the panel's `panel/src/pedal_box.c`
 (the same `pedal.h`; `pedal.c`, the Suite, is now only for the real pedal over BLE). `panelcli` passes `box-0xf.test`, `panel.test`, `route.test`,
 `blocks.test`, `switch.test`, `preset-switch.test` and `save.test` (once in a run a save took longer than the script's 1.5 s). The VFX install

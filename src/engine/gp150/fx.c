@@ -216,7 +216,7 @@ static const uint8_t *entry_in(int menu, int i) { return models[menu][menu == ME
 static const uint8_t *entry_of(int b, int i) { return entry_in(menu_of[b], i); }
 
 #ifdef WAVEOD_LINUX
-/* A Linux process (tools/tvbox): the library is a file mapped at LIBRARY, the cycle counter is the clock at the
+/* A Linux process (tools/wavebox): the library is a file mapped at LIBRARY, the cycle counter is the clock at the
    pedal's 600 MHz, and the caches of the code just written have to be told (the pedal's barriers do not do that) */
 #include <time.h>
 static void flash_whole_chip(void) {}
@@ -342,7 +342,7 @@ static int load(int b)
     words_zero(sram, w->sram_size);
     bytes_copy(code, entry + code_off, code_size);
     /* the state a module keeps after its code: without this it starts with the previous model's (AMP Z38 CL sounds
-       different for it, tools/tvbox/fxprobe) */
+       different for it, tools/wavebox/fxprobe) */
     uint32_t tail = (code_size + 3u) & ~3u;
     if (tail < w->code_cap)
         words_zero(code + tail, w->code_cap - tail);

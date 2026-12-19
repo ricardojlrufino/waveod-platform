@@ -30,7 +30,7 @@ out) until the engine has something to say; the QME-200's library (`0D..0F`) doe
 | `0x1F000030` vfx info | | the specification's 0x1003: `u16 version, u16 abi, char target[16], u16 slots, u16 parts`, then 150 x 40 bytes (slot, state 0 whole / 1 empty / 2 part, room, id, block, part, parts, name) |
 | `0x1F000031` vfx about | `u32 block, u32 index` | `u8 block, u8 flags (1 installed, 2 the whole catalogue), u16 index, u16 count, u16 0`, then the effect: `u32 id, u8 block, u8 cost, u8 knobs, u8 0, name\0, type\0`, per knob `name\0, f32 min, max, step, default, u8 position, unit, flags (1 synced, 2 hidden), division (0xFF none), 0, 0` |
 | `0x1F000032` vfx write | `u32 slot (1..150), container` | `u32 slot, i32 status` (enum vfx_status: 0 stored, 1 no slot, 2 too large, 3 format, 4 CRC, 5 target, 6 block, 7 flash, 8 record) |
-| `0x1F000033` vfx reload | | `u32 0, i32 0`; the effects written are then listed: on the box in place, the audio goes on (`a64_fx.c`: `fx_reload`), an effect installed again with another content replaces the one listed in the blocks that run it (docs/tvbox/vfx.md) |
+| `0x1F000033` vfx reload | | `u32 0, i32 0`; the effects written are then listed: on the box in place, the audio goes on (`a64_fx.c`: `fx_reload`), an effect installed again with another content replaces the one listed in the blocks that run it (docs/wavebox/vfx.md) |
 
 A container is at most 7980 bytes; a larger effect goes in parts, one a slot, as the specification has it (`vfx_write` takes the part's header).
 Not there yet: removing an effect.
@@ -44,7 +44,7 @@ Not there yet: removing an effect.
 - `studio-web/tests/box.e2e.test.ts`: compiles the firmware's server (`box_msgs.c`, `editor/link.c`, `lzo.c`, `ws.c`) with the engine stubbed
   (`tests/box/harness.c`), and plays it with the Pedal over a real WebSocket. It found two defects of `ws.c` on its way (a full queue dropping the
   link, a frame unmasked twice).
-- By hand, 2026-12-19: `waveod-arm64` (`tools/tvbox/arm64/build-box.sh`) under `qemu-aarch64-static`, `--card none`: info, the 240 presets, get / put /
+- By hand, 2026-12-19: `waveod-arm64` (`tools/wavebox/arm64/build-box.sh`) under `qemu-aarch64-static`, `--card none`: info, the 240 presets, get / put /
   load, copy, move (114 ms for 4 places, the active preset follows), erase, describe's table, the slots of the target `vfx-arm64`. Then, with a real effect
   of `UnpackedEffects/CONVERTE_VFX` (`05_01.vfx`, the container of its gp150 build, installed by `vfx_write` + `vfx_reload`: listed as slot 1,
   id 27, block 0, "Gate 1"): describe of a stored preset named it with its parameter (Threshold 0..100, step 1) by menu and index, by id with a

@@ -11,7 +11,7 @@
 
 #define A64_KNOBS     15
 #define A64_MAX_IMAGE (64u << 20)       /* memsz, the most a record may ask for */
-#define A64_MAX_ARENA 0x84000000u       /* ... with flag 2 (the module's own address space, translated by tools/tvbox/a64xlate.py) */
+#define A64_MAX_ARENA 0x84000000u       /* ... with flag 2 (the module's own address space, translated by tools/wavebox/a64xlate.py) */
 
 struct a64_knob {
     float min, max, step, def;

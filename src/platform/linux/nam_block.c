@@ -2,7 +2,7 @@
  * NAM captures as models of the AMP menu. Each .nam gets a library entry made here, so the loader, the presets and the
  * editor protocol treat it as an installed effect: the panel lists it under AMP with no change there. The small
  * model of the file (A2 Lite) runs here: it fits the block with the factory effects, the full one does not
- * (docs/tvbox). Gain into the network and Volume out of it, -20..+20 dB at 0..100; the output is normalised to
+ * (docs/wavebox). Gain into the network and Volume out of it, -20..+20 dB at 0..100; the output is normalised to
  * -18 dB of loudness, as the NAM plugin does. With waveod-nam beside this program there is a third one, the switch
  * Full: that process runs the full model (nam_shared.h), and the small one stands in while it has no result.
  */

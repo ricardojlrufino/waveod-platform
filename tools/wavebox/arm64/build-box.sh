@@ -1,7 +1,7 @@
 #!/bin/sh
 # waveod-arm64: the box's app as a 64-bit process (the engine vfx-arm64), in .local/arm64. NAM: after fxprobe/nambench.sh
 # (.local/nam), and Full by the waveod-nam that build.sh makes. The effects are not in it: the records of the target
-# vfx-arm64 (tools/tvbox/a64pack.py) are loaded at run time, from the store and from the vfx-a64 folder.
+# vfx-arm64 (tools/wavebox/a64pack.py) are loaded at run time, from the store and from the vfx-a64 folder.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../.." && pwd)

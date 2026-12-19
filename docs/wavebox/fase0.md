@@ -34,6 +34,6 @@ processo aarch64 separado.
 no bloco. Corrigido aqui em `load()`; o waveOD da pedaleira tem o mesmo código (não testado nela).
 
 ## Kernel de teste
-`tools/tvbox/kernel/`: `prepare.sh`, `build.sh`, `modules.sh`, `install.sh`, `try.sh probe|compat` (um boot só: o U-Boot
+`tools/wavebox/kernel/`: `prepare.sh`, `build.sh`, `modules.sh`, `install.sh`, `try.sh probe|compat` (um boot só: o U-Boot
 regrava o `boot.config` antigo antes de arrancar o kernel). Sem os patches de vídeo do S4: sem imagem na HDMI.
-Medição: `tools/tvbox/bench.sh`. Um serviço (provavelmente o de Bluetooth) ainda tenta carregar módulos do kernel antigo.
+Medição: `tools/wavebox/bench.sh`. Um serviço (provavelmente o de Bluetooth) ainda tenta carregar módulos do kernel antigo.

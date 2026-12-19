@@ -3,7 +3,7 @@
 # waveod
 
 > **Este repositório** porta o waveOD da GP-150 para uma wavebox, com NAM, IRs e um painel de toque no ESP32. A
-> arquitetura, o tempo real e o painel estão em **[docs/tvbox/README.md](docs/tvbox/README.md)**.
+> arquitetura, o tempo real e o painel estão em **[docs/wavebox/README.md](docs/wavebox/README.md)**.
 
 **A new brain for the Sonicake Matribox II Pro (QME-200).** waveod is an open firmware for the pedal, written
 from scratch in C: a new interface, a new effect engine and a PC app of its own, on the hardware you already own.

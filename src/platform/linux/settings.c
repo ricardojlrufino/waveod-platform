@@ -528,7 +528,7 @@ static int wifi_line(const char *line, char *reply, int size)
     return snprintf(reply, (size_t)size, bad ? "!wifi|ok=0|err=a box recusou a rede\n" : "!wifi|ok=1\n");
 }
 
-/* "#vnc on|off|get": the browser shown to the panel over VNC (tools/tvbox/vnc). Answer: "!vnc|run=0|1|port=5900|ips=A,B" -
+/* "#vnc on|off|get": the browser shown to the panel over VNC (tools/wavebox/vnc). Answer: "!vnc|run=0|1|port=5900|ips=A,B" -
    run is 1 when the VNC port answers; ips are the addresses of the box the panel can try */
 static int vnc_line(const char *line, char *reply, int size)
 {

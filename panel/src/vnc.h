@@ -1,5 +1,5 @@
 // Um cliente VNC (RFB 3.8, sem senha, Raw e CopyRect em RGB565) para ver e tocar o navegador que a box mostra
-// (tools/tvbox/vnc). Tudo roda numa tarefa própria; quem chama é a tarefa da tela.
+// (tools/wavebox/vnc). Tudo roda numa tarefa própria; quem chama é a tarefa da tela.
 #pragma once
 #include <stdint.h>
 

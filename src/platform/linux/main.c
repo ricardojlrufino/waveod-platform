@@ -71,7 +71,7 @@ static void one_cpu(int cpu)
         perror("affinity");
 }
 
-/* NNN.wp (tools/tvbox/preset-converter.py) into preset NNN of the store */
+/* NNN.wp (tools/wavebox/preset-converter.py) into preset NNN of the store */
 static int import(char **files, int n)
 {
     static uint8_t record[0x10000];

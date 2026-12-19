@@ -3,7 +3,7 @@
 # objects in .local/nam).
 set -e
 repo=$(cd "$(dirname "$0")/../.." && pwd)
-docker build -q -t waveod-box "$repo/tools/tvbox"
+docker build -q -t waveod-box "$repo/tools/wavebox"
 mkdir -p "$repo/.local/box/obj" "$repo/.local/ver"
 printf '#define WAVEOD_VERSION "%s"\n' "$(cat "$repo/VERSION")" > "$repo/.local/ver/waveod_version.h"
 docker run --rm -u "$(id -u):$(id -g)" -v "$repo:/w" -w /w waveod-box sh -ec '
@@ -20,7 +20,7 @@ for f in engine/gp150/fx engine/gp150/reloc engine/gp150/vfx board/gp150/suite b
          model/route model/route_prog engine/chain_prog; do
     $cc -std=gnu11 -O2 $arch -mthumb $def $inc -Wall -Wno-unused-function -c src/$f.c -o $obj/$(echo $f | tr / _).o
 done
-# the effects in C: every fused product written out (tools/tvbox/native checks them against the modules)
+# the effects in C: every fused product written out (tools/wavebox/native checks them against the modules)
 for f in src/blocks/gp150/*.c; do
     $cc -std=gnu11 -O3 -ffp-contract=off -fno-math-errno $arch -mthumb -Isrc -Wall -Wno-unknown-pragmas -Wno-unused \
         -c $f -o $obj/$(basename $f .c).o

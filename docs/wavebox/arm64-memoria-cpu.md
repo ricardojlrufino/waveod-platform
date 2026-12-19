@@ -76,6 +76,6 @@ um defeito do motor de 64 bits; teste de preset só vale com o outro motor parad
 ## Pendências
 
 1. As mensagens de erro do usuário no motor vfx-arm64, para reproduzir de fato.
-2. Teste no kernel sem CONFIG_COMPAT (`tools/tvbox/kernel/try.sh root@IP <modo>`, com aviso, é um boot).
+2. Teste no kernel sem CONFIG_COMPAT (`tools/wavebox/kernel/try.sh root@IP <modo>`, com aviso, é um boot).
 3. Descobrir qual preset estoura 1333 µs de CPU (26 casos acima).
 4. Sessão longa (horas) com áudio real e cadeia cheia.

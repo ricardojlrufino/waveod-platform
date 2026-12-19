@@ -1,5 +1,5 @@
 /*
- * AMP UK 50JP of the GP-150 V1.1.1, its output bit for bit (tools/tvbox/native/). The same circuit as the QME-200's
+ * AMP UK 50JP of the GP-150 V1.1.1, its output bit for bit (tools/wavebox/native/). The same circuit as the QME-200's
  * Brit 50JP (amps/brit50jp.c), with the coefficients, FIR taps and tapers this module has for 48 kHz, its gain
  * stages' coefficients in double and its own tone stack formulas. Built with -ffp-contract=off: every fused product
  * is written as one (st_fma), the others round.

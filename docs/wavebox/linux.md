@@ -4,10 +4,10 @@ Código: `src/platform/linux/` (armhf), painel em `panel/` (cópia do wt32-sc01-
 
 ## Montar e testar no PC
 
-    tools/tvbox/fxprobe/nambench.sh <linux-gp150/scripts/namhost>   # fontes e objetos do NAM em .local/nam
-    tools/tvbox/build.sh                                            # .local/box/waveod-box
-    tools/tvbox/test.sh                                             # qemu + pedal.c do painel por um pty
-    tools/tvbox/test.sh tools/tvbox/switch.test                     # trocas seguidas com e sem NAM
+    tools/wavebox/fxprobe/nambench.sh <linux-gp150/scripts/namhost>   # fontes e objetos do NAM em .local/nam
+    tools/wavebox/build.sh                                            # .local/box/waveod-box
+    tools/wavebox/test.sh                                             # qemu + pedal.c do painel por um pty
+    tools/wavebox/test.sh tools/wavebox/switch.test                     # trocas seguidas com e sem NAM
     (cd panel && pio run -e cabo)
 
 `.local/probe` (library.bin, cabs.bin) vem de `fxprobe/make_ref.py`: firmware de fábrica, não redistribuir.
@@ -29,7 +29,7 @@ modelo do bloco AMP (só o A2 Lite), com Gain e Volume.
 
 ## Medido na box (kernel 6.18.55-meson64-compat, placa GP150, 2026-12-16)
 
-`tools/tvbox/run-box.sh` para os serviços de áudio, roda o `panelcli` (o `pedal.c` do painel) contra o `waveod-box`
+`tools/wavebox/run-box.sh` para os serviços de áudio, roda o `panelcli` (o `pedal.c` do painel) contra o `waveod-box`
 e religa os serviços. Scripts: `box.test` (~2 min com 20 trocas) e `save.test` (30 gravações).
 
 - Preset "Clean amp" com NAM lite (MasterOF): bloco normal ~0,5 ms, pior 574 us de 1333; 0 xruns.
@@ -48,7 +48,7 @@ Na box: `waveod start` / `waveod stop` (religa os serviços).
 
 ## Presets do original (.prst)
 
-    python tools/tvbox/preset-converter.py "GP-150 Firmware V1.1.1.bin" .local/presets Backup/*.prst   # venv do fx-studio
+    python tools/wavebox/preset-converter.py "GP-150 Firmware V1.1.1.bin" .local/presets Backup/*.prst   # venv do fx-studio
     ./waveod-box --data data --store data/store --import presets/*.wp                      # na box, com ele parado
 
 O número no nome do arquivo é o preset. IR de usuário (CAB) e captura no NS entram desligados. Em 2026-12-16 os 12
@@ -56,7 +56,7 @@ de `Backup/` foram gravados na box; o arquivo anterior está em `data/store.befo
 
 ## Ligação com a pedaleira e configuração
 
-Padrão (`tools/tvbox/waveod.conf`): entrada 7 e saídas 5/6, o laço do bloco AMP "USB Loop" (firmware com USB Loop). O
+Padrão (`tools/wavebox/waveod.conf`): entrada 7 e saídas 5/6, o laço do bloco AMP "USB Loop" (firmware com USB Loop). O
 bloco ligado põe a box no lugar da guitarra; desligado, só a pedaleira toca. Na box, o comando `waveod`
 (`status`, `stop`, `start`, `loop`, `direct`, `gain X`, `periods N`).
 
@@ -68,7 +68,7 @@ só com o bloco USB Loop ligado, e o som chega à mistura final ~12 dB abaixo do
 `--ir DIR`: cada `NN-nome.wav` (48 kHz) é um modelo do CAB, tocado pelo motor de IR da fábrica; `NN` (1..20) é o
 "User IR NN" da pedaleira, que os `.prst` citam. O painel os pede como mais um bloco do protocolo de efeitos (só no
 env `cabo`). Na box: `05-WALK2N.wav` (003) e `06-Justice_IR.wav` (007, escolha do usuário). Testado no PC com
-`tools/tvbox/test.sh tools/tvbox/ir.test`; o som não foi comparado com o da pedaleira.
+`tools/wavebox/test.sh tools/wavebox/ir.test`; o som não foi comparado com o da pedaleira.
 
 ## XRUN na tela
 
@@ -86,7 +86,7 @@ O `waveod-box` manda `!xruns N` (texto entre os quadros) a cada 500 ms; o painel
 Os do waveOD (`model/route.c`, `engine/chain_prog.c`), com as 12 posições da porta como as 2 linhas x 6 células, e
 gravados no preset no formato do waveOD. Pelo cabo, o painel pede a mensagem `T_ROUTE` (0x3090, `struct
 gp_route_view`) e a partir daí os índices do protocolo são blocos, não menus: é o que permite blocos repetidos. Pela
-pedaleira (BLE, Suite) nada muda. Testes: `tools/tvbox/route.test`, `tools/tvbox/blocks.test`,
+pedaleira (BLE, Suite) nada muda. Testes: `tools/wavebox/route.test`, `tools/wavebox/blocks.test`,
 `fxprobe DIR route MENU:ID MENU:ID`; telas: `make -C panel/sim BOX=1` e `panel/sim/cadeia.txt`.
 A opção "saída R = cópia de L" anula a segunda linha no dual.
 
@@ -104,7 +104,7 @@ O Full não cabe em 32 bits, então roda no `waveod-nam` (64 bits, núcleo 2, `s
 `waveod-box` inicia quando o encontra ao lado dele; sem ele o parâmetro não aparece. Os dois trocam o áudio por
 `/dev/shm/waveod-nam`. Com Full o bloco atrasa 64 amostras (1,33 ms); o áudio espera até 600 us pelo resultado; se não vier, sai o Lite (a emenda estala
 e não conta como xrun)
-(`nam full: N blocks, M late` no `box.log`). Só um bloco por vez toca em Full. `tools/tvbox/build.sh` gera os dois;
+(`nam full: N blocks, M late` no `box.log`). Só um bloco por vez toca em Full. `tools/wavebox/build.sh` gera os dois;
 copiar os dois para a box.
 
 Os 9 dão a saída do módulo bit a bit no PC (qemu); só o UK 50JP foi medido na box.
@@ -119,14 +119,14 @@ não tinha ido para o disco). As duas seguintes, iguais ou mais longas, passaram
 ## Depois que a box reinicia
 
 Ela volta no kernel original, sem 32 bits, e o `waveod` falha com `Exec format error`. Do PC:
-`tools/tvbox/kernel/try.sh root@IP compat` e, na box, `waveod start`.
+`tools/wavebox/kernel/try.sh root@IP compat` e, na box, `waveod start`.
 
 
 ## Efeitos em C (nativos)
 
 Um efeito portado (`src/blocks/gp150`, hoje os 9 AMPs **UK**: 45, 45+, 45JP, 50, 50+, 50JP, SLP, 800 e 900) roda no lugar do módulo de fábrica; `WAVEOD_NATIVE=0`
-no ambiente volta ao módulo. `tools/tvbox/native/build.sh <code.bin>` confere o C contra o módulo bit a bit (qemu) e
-`tools/tvbox/native/measure.sh root@IP` mede na box, no ritmo do áudio, depois de `tools/tvbox/fxprobe/build.sh`.
+no ambiente volta ao módulo. `tools/wavebox/native/build.sh <code.bin>` confere o C contra o módulo bit a bit (qemu) e
+`tools/wavebox/native/measure.sh root@IP` mede na box, no ritmo do áudio, depois de `tools/wavebox/fxprobe/build.sh`.
 
 Os 9 dão a saída do módulo bit a bit no PC (qemu); só o UK 50JP foi medido na box.
 
@@ -140,11 +140,11 @@ Medido em 2026-12-16 (média por bloco de 64, limite 1333 us; o áudio de saída
 
 ## Versão nativa em 64 bits (AArch64)
 
-`tools/tvbox/arm64/build-box.sh` gera `.local/arm64/waveod-arm64` (aarch64): o mesmo app, painel, presets e rotas, com
-os módulos da GP-150 traduzidos para AArch64 (`tools/tvbox/a64pack.py`, carregados por `src/platform/linux/a64_fx.c`) no lugar dos módulos da fábrica. Não usa `library.bin` nem
+`tools/wavebox/arm64/build-box.sh` gera `.local/arm64/waveod-arm64` (aarch64): o mesmo app, painel, presets e rotas, com
+os módulos da GP-150 traduzidos para AArch64 (`tools/wavebox/a64pack.py`, carregados por `src/platform/linux/a64_fx.c`) no lugar dos módulos da fábrica. Não usa `library.bin` nem
 `cabs.bin`; dê a ele um `--store` próprio (os ids dos efeitos são outros). O binário é GPL-3.0-only.
 
-    panelcli - -- ./waveod-arm64 --store data/vfx-arm64-store --card none < tools/tvbox/vfx-arm64.test     # na box
+    panelcli - -- ./waveod-arm64 --store data/vfx-arm64-store --card none < tools/wavebox/vfx-arm64.test     # na box
 
 Ainda faltam: NAM e IRs do usuário; no painel, esconder o catálogo de fábrica que ele traz embutido e dar nome à caixa e ao volume em uso. O Cab (16 parâmetros) e o EQ
 paramétrico (18) ficam com os últimos no valor padrão: os presets guardam 15.

@@ -1,7 +1,7 @@
 #!/bin/sh
 # From the PC: installs waveod on a new box (Debian arm64, ssh key as root) and makes it start on boot.
-#   tools/tvbox/install-box.sh root@IP
-# Needs: tools/tvbox/build.sh and arm64/build-box.sh already run (.local/box, .local/arm64), .local/nam/MasterOF.nam,
+#   tools/wavebox/install-box.sh root@IP
+# Needs: tools/wavebox/build.sh and arm64/build-box.sh already run (.local/box, .local/arm64), .local/nam/MasterOF.nam,
 # .local/irs. The audio routing scripts and usbsr come from linux-gp150 (LINUX_GP150=path, default below).
 set -eu
 box=${1:?usage: install-box.sh root@IP}
@@ -16,7 +16,7 @@ scp -q $q "$repo/.local/arm64/waveod-arm64" "$repo/.local/box/waveod-box" "$repo
     "$here/run-box.sh" "$here/waveod" "$here/waveod.conf" "$box:$dir/"
 scp -q $q "$repo/.local/nam/MasterOF.nam" "$box:$dir/nam/"
 for f in "$repo"/.local/irs/*.wav; do scp -q $q "$f" "$box:$dir/irs/"; done
-# The GP-150 factory effects translated to 64 bits (tools/tvbox/a64pack.py): a release asset, not kept in the repository.
+# The GP-150 factory effects translated to 64 bits (tools/wavebox/a64pack.py): a release asset, not kept in the repository.
 # waveod-arm64 lists the *.va64 of vfx-a64 beside it. VFX_A64_URL: where to get the zip (a file path works too; empty = skip),
 # VFX_A64_SHA256: its checksum (empty = not checked). Downloaded once to the cache folder.
 url=${VFX_A64_URL-https://github.com/ricardojlrufino/vfx-firmware/releases/download/gp150-aarch64/gp150-effects-a64-vfx.zip}
@@ -40,7 +40,7 @@ if [ -n "$url" ]; then
     rm -rf "$tmp"
 fi
 
-# The panel's browser (tools/tvbox/vnc): Xvfb, x11vnc and Chromium on a virtual screen, turned on by the panel. Skip: WAVEOD_VNC=0
+# The panel's browser (tools/wavebox/vnc): Xvfb, x11vnc and Chromium on a virtual screen, turned on by the panel. Skip: WAVEOD_VNC=0
 if [ "${WAVEOD_VNC-1}" = 1 ]; then
     scp -q $q "$here/vnc/waveod-vnc.sh" "$box:/usr/local/sbin/"
     scp -q $q "$here/vnc/waveod-vnc.service" "$box:/etc/systemd/system/"
