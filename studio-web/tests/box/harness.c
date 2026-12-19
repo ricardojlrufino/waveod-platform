@@ -259,7 +259,7 @@ void vfx_info(uint8_t o[VFX_INFO])
 }
 
 /* one effect: "Fuzz" (type "DST") with two knobs; `count` says how many times the list was read again */
-int suite_about(uint8_t *p, uint32_t block, uint32_t index)
+int vfx_describe(uint8_t *p, uint32_t block, uint32_t index)
 {
     memset(p, 0, 8 + VFX_ABOUT);
     p[0] = (uint8_t)block;

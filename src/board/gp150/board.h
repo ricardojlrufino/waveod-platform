@@ -10,7 +10,7 @@ int audio_start(void);              /* codec writes that failed: ADC count | DAC
 void audio_stop(void);              /* outputs muted, before a restart */
 uint32_t audio_blocks(void);
 void audio_mute(int on);            /* faded */
-void audio_set_mono(int on);        /* output R a copy of L, the outside inputs too */
+/* audio_set_mono: engine/gp150/fx.h */
 int audio_outputs_poll(void);               /* every 10 ms; 1 = the analog outputs are released */
 void audio_set_volume(uint32_t v);          /* 0..255, the VOL knob; reached in small steps */
 void audio_peaks(float *in, float *out);    /* since the last call, 1.0 = full scale of the converters */

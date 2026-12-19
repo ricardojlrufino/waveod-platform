@@ -12,7 +12,6 @@
  * The bootloader's flash configuration block declares 8 MB to the FlexSPI controller and the library starts at
  * 8 MB: a read there is a bus fault until the size is set to the 16 MB of the chip, as the original does.
  */
-#include "board/gp150/board.h"
 #include "engine/gp150/fx.h"
 #include "engine/gp150/reloc.h"
 #include "engine/gp150/vfx.h"

@@ -16,6 +16,11 @@ int vfx_test_program(uint32_t at, const void *data, uint32_t len);
 #define flash_erase_sector  vfx_test_erase
 #define flash_program       vfx_test_program
 #define safety_feed()       ((void)0)
+const uint8_t *fx_entry(int menu, int index, int *count, int *installed)    /* vfx_describe's catalog: none here */
+{
+    (void)menu, (void)index, *count = *installed = 0;
+    return 0;
+}
 #include "engine/gp150/vfx.c"
 
 static uint8_t chip[VFX_SLOTS * VFX_SLOT];

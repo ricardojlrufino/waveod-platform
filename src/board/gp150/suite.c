@@ -286,39 +286,10 @@ static void send_status(struct suite *s, uint32_t tag, uint32_t status, uint32_t
     ready(s, HEAD + 4);
 }
 
-/* the body of the answer to 0x1004 (an effect of a block's list): its length; `p` has room for 8 + VFX_ABOUT */
-int suite_about(uint8_t *p, uint32_t block, uint32_t index)
-{
-    int count = 0, installed = 0, menu = vfx_menu((int)block), n = 8;
-#ifdef WAVEOD_LINUX
-    if (block == VFX_BLOCKS)                    /* one more: CAB, for the user IRs (platform/linux/ir.c) */
-        menu = 6;
-#endif
-#ifdef WAVEOD_A64
-    if (block == VFX_BLOCKS)                    /* no list of this box is built into the panel: CAB, */
-        menu = 6;
-    if (block == VFX_BLOCKS + 1)                /* and VOL too */
-        menu = 11;
-#endif
-    memset(p, 0, 8 + VFX_ABOUT);
-    const uint8_t *entry = menu < 0 ? 0 : fx_entry(menu, (int)index, &count, &installed);
-    p[0] = (uint8_t)block;
-    put16(p + 2, index);
-    put16(p + 4, (uint32_t)count);
-    if (entry) {
-        p[1] = (uint8_t)installed;
-        n += vfx_about(entry, (int)block, p + 8);
-    }
-#ifdef WAVEOD_A64
-    p[1] = (uint8_t)(installed | 2);            /* bit 1: these lists are the whole catalogue */
-#endif
-    return n;
-}
-
 static void send_about(struct suite *s, uint32_t block, uint32_t index)
 {
     uint8_t *p = begin(s, T_VFX_ABOUT, 8 + VFX_ABOUT);
-    int n = suite_about(p, block, index);
+    int n = vfx_describe(p, block, index);
     put16(s->object + 10, (uint32_t)n);
     ready(s, HEAD + n);
 }

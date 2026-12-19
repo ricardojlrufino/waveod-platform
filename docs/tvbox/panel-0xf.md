@@ -30,7 +30,7 @@ waveOD messages `rig / block / catalog / edit` (`0x1F000015..18`, `src/editor/wv
    Suite parts. The panel firmware needs `editor/link.c` and `lzo.c` (portable C) in `platformio.ini`.
 3. **Panel** (`panel/src/pedal.c`, 1015 lines): a box transport beside the pedal's: the same `struct pedal` and `pedal_*` API, so the UI is untouched.
 4. **Remove** the Suite on the box side once `tools/tvbox/panelcli.c` (the panel's `pedal.c` against waveod-box over a pty) and the `*.test`
-   scripts in `tools/tvbox` pass on 0xF. Keep `suite_about` logic (moved to `box_msgs.c`) for `vfx about`.
+   scripts in `tools/tvbox` pass on 0xF. `vfx about` is `vfx_describe` (`engine/gp150/vfx.c`), shared by the Suite and `box_msgs.c`.
 
 ## Checks to pass
 `panelcli` scripts (`tools/tvbox/panel.test`, `preset-switch.test`, `route.test`, `save.test`, `switch.test`, `blocks.test`, `vfx-arm64.test`), the C host suite,
@@ -46,4 +46,4 @@ cost and parameters), the serial transport (SysEx in frames marked 0xF1, `platfo
 The armhf engine (`engine/gp150/fx.c`) has no catalog (`gp_fx_items` gives 0): the panel needs the arm64 engine. The panel on hardware is not tested.
 
 Not done: removing the Suite from the box. `suite.c` and `bt_suite.c` are shared with the pedal firmware (the original's editor over USB / BLE) and
-`suite_about` serves `vfx about`, so they stay until that is decided.
+`vfx_describe` (the engine) serves `vfx about` for both, so they stay until that is decided.

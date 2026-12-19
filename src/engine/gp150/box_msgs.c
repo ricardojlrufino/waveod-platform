@@ -2,7 +2,7 @@
 #include "engine/gp150/box_msgs.h"
 #include <stdio.h>
 #include <string.h>
-#include "board/gp150/suite.h"
+#include "engine/gp150/fx.h"
 #include "engine/gp150/vfx.h"
 #include "editor/link.h"
 #include "editor/lzo.h"
@@ -671,7 +671,7 @@ static void edit_msg(uint32_t cmd, const uint8_t *p, uint32_t n)
 static void vfx_about_msg(uint32_t cmd, const uint8_t *p, uint32_t n)
 {
     static uint8_t body[8 + VFX_ABOUT];
-    int len = n >= 8 ? suite_about(body, r32(p), r32(p + 4)) : 0;
+    int len = n >= 8 ? vfx_describe(body, r32(p), r32(p + 4)) : 0;
     memcpy(out, body, (size_t)len);
     link_send(cmd, out, (uint32_t)len);
 }

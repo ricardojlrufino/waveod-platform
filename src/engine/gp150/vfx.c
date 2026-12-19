@@ -1,5 +1,6 @@
 /* See vfx.h. */
 #include "engine/gp150/vfx.h"
+#include "engine/gp150/fx.h"
 #include <string.h>
 #include "engine/gp150/windows.h"
 #include "fw/bytes.h"
@@ -355,4 +356,33 @@ int vfx_about(const uint8_t *e, int block, uint8_t out[VFX_ABOUT])
         o += 22;
     }
     return (int)(o - out);
+}
+
+/* the body of the answer to 0x1004 (an effect of a block's list), as the box and the Suite give it: its length; `p` has room for 8 + VFX_ABOUT */
+int vfx_describe(uint8_t *p, uint32_t block, uint32_t index)
+{
+    int count = 0, installed = 0, menu = vfx_menu((int)block), n = 8;
+#ifdef WAVEOD_LINUX
+    if (block == VFX_BLOCKS)                    /* one more: CAB, for the user IRs (platform/linux/ir.c) */
+        menu = 6;
+#endif
+#ifdef WAVEOD_A64
+    if (block == VFX_BLOCKS)                    /* no list of this box is built into the panel: CAB, */
+        menu = 6;
+    if (block == VFX_BLOCKS + 1)                /* and VOL too */
+        menu = 11;
+#endif
+    memset(p, 0, 8 + VFX_ABOUT);
+    const uint8_t *entry = menu < 0 ? 0 : fx_entry(menu, (int)index, &count, &installed);
+    p[0] = (uint8_t)block;
+    p[2] = (uint8_t)index, p[3] = (uint8_t)(index >> 8);
+    p[4] = (uint8_t)count, p[5] = (uint8_t)((uint32_t)count >> 8);
+    if (entry) {
+        p[1] = (uint8_t)installed;
+        n += vfx_about(entry, (int)block, p + 8);
+    }
+#ifdef WAVEOD_A64
+    p[1] = (uint8_t)(installed | 2);            /* bit 1: these lists are the whole catalogue */
+#endif
+    return n;
 }
