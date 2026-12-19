@@ -19,6 +19,15 @@
 /* synced: the value is a note division of the tempo, 0..10 (1/1 .. 1/16) */
 struct gp_param { const char *name; float min, max, step, value; int synced; };
 
+/* a model described without being loaded (a stored preset's block): its name and parameters as gp_fx_param gives them */
+struct gp_peek {
+    const char *name;
+    int n, knob[GP_KNOBS];
+    struct gp_param param[GP_KNOBS];
+};
+/* the model of `menu` with this id (else the one at `index`), looked at but not loaded; 0 when there is none, or this build cannot */
+int gp_fx_peek(int menu, int index, uint32_t id, struct gp_peek *out);
+
 /* the block's menu, -1 = none */
 int gp_fx_menu(int block);
 /* the block becomes one of `menu` with its first model (-1: nothing, its memory freed); the same menu changes
@@ -40,6 +49,7 @@ const char *gp_fx_name(int block);
 int gp_fx_cost(int block);
 int gp_fx_params(int block);
 void gp_fx_param(int block, int k, struct gp_param *out);
+int gp_fx_param_knob(int block, int k);         /* its place in gp_fx_knobs (the preset's knob number) */
 int gp_fx_turn(int block, int k, int steps);    /* kept in range and on its steps; whether it changed */
 void gp_fx_set(int block, int k, float value);  /* a value as gp_fx_param gave it */
 /* the parameter at place `knob` of gp_fx_knobs, kept in range; whether it changed */

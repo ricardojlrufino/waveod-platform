@@ -569,6 +569,14 @@ void gp_fx_param(int b, int k, struct gp_param *out)
     }
 }
 
+int gp_fx_peek(int menu, int index, uint32_t id, struct gp_peek *out)
+{
+    (void)menu, (void)index, (void)id, (void)out;       /* the pedal's records are read by the block that runs them */
+    return 0;
+}
+
+int gp_fx_param_knob(int b, int k) { return k >= 0 && k < nshown[b] ? shown[b][k][20] : -1; }
+
 /* the sync switch at record was turned: its value starts at a quarter note, or goes back to the model's default */
 static void sync_switched(int b, const uint8_t *record)
 {

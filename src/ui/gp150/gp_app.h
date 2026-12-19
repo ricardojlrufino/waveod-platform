@@ -182,6 +182,7 @@ int gp_app_place(int block);                                    /* where it is, 
    of the controls hold: nothing goes on or is loaded past the DSP. */
 void gp_app_playing(struct gp_preset_view *v);                  /* without the name and the tempo */
 void gp_app_remote_preset(int n);                               /* what was not saved is gone; the one in use: nothing */
+void gp_app_remote_reload(void);                                /* the one in use read again from the store: its edits are gone */
 void gp_app_remote_on(int menu, int on);
 void gp_app_remote_model(int menu, uint32_t id);                /* a block is added if there is none; "None": off */
 void gp_app_remote_knob(int menu, uint32_t id, int knob, float value);  /* id: the effect it is meant for */

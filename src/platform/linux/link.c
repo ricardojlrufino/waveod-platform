@@ -100,7 +100,7 @@ static void reopen(void)
     printf("panel: %s at %d\n", path, speed);
 }
 
-void link_open(const char *tty, int baud)
+void panel_open(const char *tty, int baud)
 {
     path = tty;
     speed = baud;
@@ -162,7 +162,7 @@ static void text(uint8_t c)
     }
 }
 
-void link_poll(uint32_t now_ms)
+void panel_poll(uint32_t now_ms)
 {
     now = now_ms;
     if (fd < 0) {

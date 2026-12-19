@@ -869,6 +869,13 @@ void gp_app_remote_preset(int n)
     settled();
 }
 
+void gp_app_remote_reload(void)
+{
+    settle();
+    recall(gp_state.preset);
+    settled();
+}
+
 void gp_app_remote_on(int menu, int on)
 {
     int b = first_of(menu);

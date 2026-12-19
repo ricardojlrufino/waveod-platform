@@ -535,6 +535,32 @@ void gp_fx_param(int b, int k, struct gp_param *out)
                               .value = knobs[b][k] };
 }
 
+int gp_fx_param_knob(int b, int k) { return k >= 0 && k < gp_fx_params(b) ? k : -1; }
+
+int gp_fx_peek(int menu, int index, uint32_t id, struct gp_peek *out)
+{
+    const uint8_t *e = 0;
+    int n = menu >= 0 && menu < GP_MENUS ? models_of(menu) : 0;
+    if (menu == GP_MENU_CAB)
+        e = index >= 0 && index < n ? entry_at(menu, index) : 0;
+    for (int i = 0; !e && i < n; i++)
+        if (meta_of(entry_at(menu, i)).id == id)
+            e = entry_at(menu, i);
+    if (!e && index >= 0 && index < n)
+        e = entry_at(menu, index);
+    if (!e)
+        return 0;
+    out->name = text_at(e, meta_of(e).name);
+    out->n = 0;
+    for (int k = 0; k < meta_of(e).nparams && k < GP_PARAMS_MAX && k < GP_KNOBS; k++) {
+        const struct rparam p = param_of(e, k);
+        out->knob[out->n] = k;
+        out->param[out->n++] = (struct gp_param){ .name = text_at(e, p.name), .min = p.min, .max = p.max, .step = p.step,
+                                                  .value = p.def };
+    }
+    return 1;
+}
+
 /* the value of parameter k, kept in its range; whether it changed. A capture's knobs are read by nam_process */
 int gp_fx_set_knob(int b, int k, float value)
 {

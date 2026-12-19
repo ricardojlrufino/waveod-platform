@@ -16,6 +16,8 @@
 #include "board/gp150/bt_link.h"
 #include "board/gp150/suite.h"
 #include "linux.h"
+#include "board/gp150/box_msgs.h"
+#include "platform/linux/ws.h"
 #include "platform/safety.h"
 #include "platform/time.h"
 #include "ui/gp150/gp_app.h"
@@ -100,6 +102,7 @@ static void usage(void)
 {
     fprintf(stderr,
             "waveod-box --data DIR (library.bin, cabs.bin) --store FILE [--nam DIR] [--ir DIR] [--tty DEV] [--baud 921600]\n"
+            "           [--ws [ADDR:]PORT [--ws-origin ORIGIN]]  waveod's editor protocol over a WebSocket (ADDR 127.0.0.1 if none)\n"
             "           [--card GP150 | --card none] [--in 2] [--out 1,2] [--periods 3] [--in-gain 1] [--out-gain 0.3]\n"
             "           [--outcard CARD [--outfill 192]]  playback on another card\n"
             "           [--av CARD]  the same sound also on this card (the box's AV), at --outfill\n"
@@ -115,11 +118,13 @@ int main(int argc, char **argv)
         { "baud", 1, 0, 'b' }, { "card", 1, 0, 'c' }, { "in", 1, 0, 'i' }, { "out", 1, 0, 'o' },
         { "periods", 1, 0, 'p' }, { "in-gain", 1, 0, 'I' }, { "out-gain", 1, 0, 'O' }, { "cpu", 1, 0, 'C' },
         { "rt", 1, 0, 'R' }, { "import", 0, 0, 'm' }, { "ir", 1, 0, 'r' },
-        { "outcard", 1, 0, 'P' }, { "outfill", 1, 0, 'F' }, { "av", 1, 0, 'A' }, { 0, 0, 0, 0 } };
+        { "outcard", 1, 0, 'P' }, { "outfill", 1, 0, 'F' }, { "av", 1, 0, 'A' },
+        { "ws", 1, 0, 'w' }, { "ws-origin", 1, 0, 'W' }, { 0, 0, 0, 0 } };
     struct audio_options audio = { .card = "GP150", .in = 1, .out_l = 0, .out_r = 1, .periods = 3, .cpu = 3,
                                    .rt = 80, .in_gain = 1.0f, .out_gain = 0.3f,
                                    .outfill = 192 };
-    const char *data = 0, *store = 0, *nam = 0, *ir = 0, *tty = 0;
+    const char *data = 0, *store = 0, *nam = 0, *ir = 0, *tty = 0, *wsaddr = 0, *wsorigin = 0;
+    int wsport = 0;
     int baud = 921600, importing = 0, c;
     while ((c = getopt_long(argc, argv, "", options, 0)) != -1)
         switch (c) {
@@ -145,6 +150,18 @@ int main(int argc, char **argv)
         case 'C': audio.cpu = atoi(optarg); break;
         case 'R': audio.rt = atoi(optarg); break;
         case 'm': importing = 1; break;
+        case 'w': {
+            char *colon = strrchr(optarg, ':');
+            wsport = atoi(colon ? colon + 1 : optarg);
+            if (colon) {
+                *colon = 0;
+                wsaddr = optarg;
+            }
+            if (wsport < 1 || wsport > 65535)
+                usage();
+            break;
+        }
+        case 'W': wsorigin = optarg; break;
         default: usage();
         }
 #ifdef WAVEOD_A64
@@ -185,7 +202,9 @@ int main(int argc, char **argv)
     audio_begin();
     gp_app_init();
     if (tty)
-        link_open(tty, baud);
+        panel_open(tty, baud);
+    if (wsport && !ws_open(wsaddr, wsport, wsorigin))
+        box_msgs_init();
     gp_status.volume = 255;
     gp_status.audio_running = 1;
     printf("preset %d\n", (int)gp_state.preset + 1);
@@ -194,17 +213,26 @@ int main(int argc, char **argv)
     uint32_t meters_at = 0, report_at = time_ms(), leaving = 0;
     while (!quit) {
         uint32_t now = time_ms();
-        link_poll(now);
+        panel_poll(now);
         for (int i = 0; i < 4; i++)         /* a part each; more while the port takes them */
             bt_suite_poll(&link);
+        if (ws_is_open()) {                 /* waveod's editor protocol (board/gp150/box_msgs.c) over the page's socket */
+            uint8_t sysex[512];
+            ws_poll(now);
+            for (int n; (n = ws_read(sysex, sizeof sysex)) > 0;)
+                box_msgs_feed(sysex, n);
+            box_msgs_poll();
+            ws_poll(now);
+        }
         gp_app_keys(0, 0, 0, 0, now);       /* what goes by time: the preset in use kept for the next start */
 #ifdef WAVEOD_A64
-        if (suite_restart()) {              /* to list the effects the panel installed: in place, the audio keeps going */
+        if (suite_restart() || box_msgs_reload()) {     /* to list the effects installed: in place, the audio keeps going */
             fx_reload();
             suite_restarted();
+            box_msgs_reloaded();
         }
 #endif
-        if (suite_restart()) {              /* to list the effects the panel installed */
+        if (suite_restart() || box_msgs_reload()) {     /* to list the effects installed */
             if (!leaving)
                 leaving = now | 1u;
             else if (now - leaving >= RESTART_MS)

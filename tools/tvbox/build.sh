@@ -15,10 +15,10 @@ obj=.local/box/obj
 for f in board/gp150/fx board/gp150/reloc board/gp150/vfx board/gp150/suite board/gp150/bt_suite \
          ui/gp150/gp_app ui/gp150/gp_presets ui/i18n ui/i18n_msgs fw/preset_format fw/preset_default \
          fw/preset_controls fw/wv_store fw/wv_preset fw/crc32 \
-         platform/linux/memory platform/linux/flash platform/linux/link platform/linux/audio \
+         platform/linux/memory platform/linux/flash platform/linux/link platform/linux/ws platform/linux/midi_ws board/gp150/box_msgs editor/link editor/lzo platform/linux/audio \
          platform/linux/nam_block platform/linux/ir platform/linux/settings platform/linux/main \
          model/route model/route_prog engine/chain_prog; do
-    $cc -std=gnu11 -O2 $arch -mthumb $def $inc -Wall -Wno-unused-function -c src/$f.c -o $obj/$(basename $f).o
+    $cc -std=gnu11 -O2 $arch -mthumb $def $inc -Wall -Wno-unused-function -c src/$f.c -o $obj/$(echo $f | tr / _).o
 done
 # the effects in C: every fused product written out (tools/tvbox/native checks them against the modules)
 for f in src/blocks/gp150/*.c; do

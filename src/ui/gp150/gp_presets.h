@@ -25,6 +25,14 @@ void gp_presets_recall(int n);                                  /* preset n into
 enum gp_stored { GP_STORED, GP_STORE_BAD_RECORD, GP_STORE_NOT_WRITTEN };
 int gp_presets_store(int n, const uint8_t *data, int len);
 
+/* The editor of waveod (editor/box_msgs.c): where preset n comes from (0 stored by the user, 1 the factory's, 2 empty; place is
+   the same numbering, as the list sends it), its record in waveod's format as it would be stored (one never saved: the factory's
+   or the empty one), and the preset in play as a record, edits included. The length, -1 = no room or no such preset */
+int gp_presets_origin(int n, int *place);
+int gp_presets_read(int n, uint8_t *out, unsigned max);
+int gp_presets_edited(uint8_t *out, unsigned max);
+int gp_presets_erase(int n);                                    /* nothing stored there: the factory's again (the first ones), or empty; 0 = done */
+
 /* A preset as the original's editor sees it: one block of each menu, by menu number. Of a menu repeated in the chain,
    the first; of one that is not there, "None", off, after the others. Scenes: the active one. */
 #define GP_NO_EFFECT 0x06000003u        /* the original's id of "None" (and of the only effect of VOL) */

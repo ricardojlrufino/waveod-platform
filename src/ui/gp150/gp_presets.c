@@ -295,6 +295,47 @@ int gp_presets_store(int n, const uint8_t *bytes, int len)
     return write(n, bytes, len) ? GP_STORE_NOT_WRITTEN : GP_STORED;
 }
 
+int gp_presets_origin(int n, int *place)
+{
+    unsigned len;
+    int stored_ok = n >= 0 && n < PRESET_COUNT && stored(n, &len) && len > 4;
+    int origin = stored_ok ? 0 : n >= 0 && n < FACTORY ? 1 : 2;
+    if (place)
+        *place = stored_ok ? 0 : n >= 0 && n < FACTORY ? 1 : 2;
+    return origin;
+}
+
+int gp_presets_read(int n, uint8_t *out, unsigned max)
+{
+    unsigned len;
+    if (n < 0 || n >= PRESET_COUNT)
+        return -1;
+    const uint8_t *r = stored(n, &len);
+    if (r && len > 4 && !wvp_decode(r, len, &work)) {
+        if (len > max)
+            return -1;
+        memcpy(out, r, len);
+        return (int)len;
+    }
+    unsaved(n, &work);
+    return wvp_encode(&work, out, max);
+}
+
+int gp_presets_erase(int n)
+{
+    if (n < 0 || n >= PRESET_COUNT || !writable)
+        return -1;
+    return wvs_put(WVS_PRESET, n, "", 0) ? -1 : 0;
+}
+
+int gp_presets_edited(uint8_t *out, unsigned max)
+{
+    char name[PRESET_NAME_LEN + 1];
+    gp_presets_name(gp_state.preset, name);
+    snapshot(&work, name);
+    return wvp_encode(&work, out, max);
+}
+
 void gp_presets_name(int n, char out[PRESET_NAME_LEN + 1])
 {
     unsigned len;

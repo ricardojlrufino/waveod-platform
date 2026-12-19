@@ -36,8 +36,8 @@ uint32_t audio_xruns(void);                     /* since start */
 uint32_t audio_cpu(void);       /* the longest block since the last call, % of its time */
 
 /* link.c: the panel over a serial port, as board/gp150/bt_link.h's editor channel */
-void link_open(const char *tty, int baud);
-void link_poll(uint32_t now_ms);
+void panel_open(const char *tty, int baud);
+void panel_poll(uint32_t now_ms);
 
 /* settings.c: the panel's settings screen (gains, volumes, network, disk, about), asked in text lines "#cfg ..." */
 void settings_init(const char *conf, const char *nam_dir);

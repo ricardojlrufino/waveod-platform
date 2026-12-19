@@ -1,0 +1,17 @@
+{
+  "name": "waveod-studio-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "waveod Studio as a stand-alone web interface: the pedal's protocols in TypeScript over Web MIDI, Web Bluetooth or a WebSocket",
+  "scripts": {
+    "test": "node --test tests/",
+    "golden": "python3 tests/gen_golden.py > tests/golden.json && python3 tests/gen_golden_pedal.py > tests/pedal_golden.json && python3 tests/gen_golden_preset.py > tests/preset_golden.json && python3 tests/gen_golden_controls.py > tests/controls_golden.json && python3 tests/gen_golden_favorites.py > tests/favorites_golden.json && python3 tests/gen_golden_media.py > tests/media_golden.json",
+    "check": "tsc --noEmit -p ."
+  },
+  "devDependencies": {
+    "@types/web-bluetooth": "^0.0.20",
+    "@types/node": "^22.0.0",
+    "typescript": "~5.9.3"
+  }
+}

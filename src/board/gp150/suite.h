@@ -37,5 +37,6 @@ void suite_close(struct suite *s);      /* nobody there any more */
 int suite_take(struct suite *s, const uint8_t *body, int len);
 /* the next part of an object, `max` bytes at most: its length, 0 = nothing to send. `total` is the object's */
 int suite_next(struct suite *s, int max, const uint8_t **part, int *total, int *offset);
+int suite_about(uint8_t *out, uint32_t block, uint32_t index);   /* an effect of a block's list, as 0x1004 answers it: the length */
 void suite_restarted(void);             /* the restart was done without leaving (the box lists the new effects in place) */
 int suite_restart(void);                /* a restart was asked for, and the answer is on its way */
