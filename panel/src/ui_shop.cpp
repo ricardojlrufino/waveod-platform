@@ -137,7 +137,7 @@ static void onItem(lv_event_t *ev) {
 // ---- Instalar --------------------------------------------------------------
 // O arquivo vem do site (net.cpp, com a conta), vai para a pedaleira (pedal.c) e aparece quando ela reinicia.
 
-static uint32_t waitSince;                      // quando começou a esperar a box (no máximo 30 s)
+static uint32_t waitSince;                      // quando começou a esperar a box (no máximo 90 s: a conexão volta e a lista leva ~10 s)
 static unsigned listsAtStart;                   // as leituras da lista antes do pedido: a nova é a que vale
 
 static bool itemBusy() { return step == FETCHING || step == SENDING || step == RESTARTING; }
@@ -189,6 +189,12 @@ static void itemShow() {
 }
 
 static void installPoll() {
+  static int logged = -1;
+  static unsigned loggedLists;
+  if (logged != step || loggedLists != pedal_lists_read()) {      // o caminho de uma instalação, para o log da box
+    logged = step, loggedLists = pedal_lists_read();
+    printf("Etapa %d: job %d, pronta %d, ligada %d, listas %u (inicio %u), erro '%s', %u ms\n", (int)step, (int)pedal.job, (int)pedal.ready, (int)pedal.linked, loggedLists, listsAtStart, pedal.error, (unsigned)(lv_tick_get() - waitSince));
+  }
   static NetState was = NetState::Idle;
   static pedal_job job = JOB_NONE;
   static int percent;
@@ -215,7 +221,7 @@ static void installPoll() {
       pedal_restart();
     }
     itemShow();
-  } else if (step == RESTARTING && !pedal.job && (pedal.error[0] || (pedal.ready && (!vfxNative() || pedal_lists_read() != listsAtStart)) || lv_tick_get() - waitSince > 30000)) {   // numa box, até a lista ser relida
+  } else if (step == RESTARTING && !pedal.job && (pedal.error[0] || (pedal.ready && (!vfxNative() || pedal_lists_read() != listsAtStart)) || lv_tick_get() - waitSince > 90000)) {   // numa box, até a lista ser relida
     problem = pedal.error;
     step = NOTHING;
     itemShow();
