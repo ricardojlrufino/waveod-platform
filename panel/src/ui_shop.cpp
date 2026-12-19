@@ -162,13 +162,15 @@ static void installNow() {
 
 static void itemShow() {
   const bool have = pedal_installed(chosen.menu, chosen.fxid);
-  const bool bar = step == SENDING;
+  const bool converting = step == RESTARTING && vfxNative();     // a barra fica em 90% enquanto a box converte
+  const bool bar = step == SENDING || converting;
+  const int shown = converting ? 90 : vfxNative() ? pedal.percent * 90 / 100 : pedal.percent;   // numa box, o envio vai até 90%
   const NetState s = netState();
   char text[96] = "";
   uint32_t color = C_OFF;
   if (step == FETCHING) snprintf(text, sizeof text, "%s", s == NetState::Joining ? "Conectando ao Wi-Fi..." : s == NetState::Checking ? "Entrando na conta..." : "Baixando o efeito...");
   else if (step == WANTED && s != NetState::Idle) snprintf(text, sizeof text, "Aguarde a busca terminar...");
-  else if (step == SENDING) snprintf(text, sizeof text, "Enviando para a pedaleira: %d%%", pedal.percent);
+  else if (step == SENDING) snprintf(text, sizeof text, "Enviando para a pedaleira: %d%%", shown);
   else if (step == STORED) snprintf(text, sizeof text, "%s", pedal.changed ? "Gravado. Reiniciar perde o preset não salvo" : "Gravado. Reinicie para usar"), color = pedal.changed ? C_CLIP : C_GOOD;
   else if (step == RESTARTING) snprintf(text, sizeof text, "%s", vfxNative() ? "Convertendo o efeito..." : "Reiniciando a pedaleira...");
   else if (problem[0]) snprintf(text, sizeof text, "%s", problem), color = C_CLIP;
@@ -176,7 +178,7 @@ static void itemShow() {
   setText(ui.itemNote, text);
   setColor(ui.itemNote, color);
   show(ui.itemBar, bar);
-  if (bar) lv_obj_set_width(ui.itemFill, 424 * pedal.percent / 100);
+  if (bar) lv_obj_set_width(ui.itemFill, 424 * shown / 100);
   show(ui.install, !itemBusy() && step != STORED);
   setText(ui.installText, have ? "REINSTALAR" : "INSTALAR");
   show(ui.restart, step == STORED);

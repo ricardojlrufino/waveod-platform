@@ -148,6 +148,11 @@ void loop() {
     wasReady = pedal.ready;
     if (wasReady) Serial.printf("Preset %d lido; memoria livre %u, minima %u\n", pedal.preset + 1, ESP.getFreeHeap(), ESP.getMinFreeHeap());
   }
+  static uint32_t effectsSeen;
+  if (pedal.ready && effectsSeen != pedal.effects) {
+    effectsSeen = pedal.effects;
+    Serial.printf("Efeitos lidos da box: PRE %d, DST %d, AMP %d, DLY %d, RVB %d\n", pedal_effects(0), pedal_effects(2), pedal_effects(4), pedal_effects(9), pedal_effects(10));
+  }
   uiShow(s == BleState::Connected ? 0 : s == BleState::Connecting ? 2 : 1, millis());
   lv_timer_handler();
   delay(3);
