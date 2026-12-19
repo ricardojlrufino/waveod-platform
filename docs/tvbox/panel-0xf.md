@@ -1,0 +1,37 @@
+# Migrating the WT32 panel from the Suite to waveOD's group 0xF (plan)
+
+Decided with the user (2026-12-19): only the panel's link **to the box** migrates; the panel's code for the real GP-150 (BLE, Suite,
+menus) stays as it is. The box then drops the Suite on its side (`suite.c`, `bt_suite.c`, the panel's use of `bt_link_*`). Live edits use the
+waveOD messages `rig / block / catalog / edit` (`0x1F000015..18`, `src/editor/wv_rig_msgs.c`). One delivery, but built in the order below.
+
+## What the panel asks today (panel/src/pedal.c) and where it goes
+
+| Suite (now) | Group 0xF |
+|---|---|
+| `0x1010` names of presets | `0x1F000002` list (240) |
+| `0x3011` read / choose a preset | `0x1F000003` get / `0x1F000005` load; the live state by `rig` |
+| `0x3031` block on/off | `edit` EDIT_ON |
+| `0x3032` another effect | `edit` EDIT_REPLACE (EDIT_PLACE for a free block) |
+| `0x3033` a knob | `edit` EDIT_PARAM |
+| `0x3034` order | `edit` EDIT_MOVE / EDIT_INSERT |
+| `0x3090` routing (waveod's own) | `edit` EDIT_ROUTE, EDIT_JOINT, EDIT_PLACE, EDIT_REMOVE |
+| `0x1020` save | `edit` EDIT_NAME then EDIT_SAVE |
+| `0x3070` changed, pushes | `rig` dirty byte; the panel polls `rig` and acts when `gen` moves (0xF has no push) |
+| `0x1000..1003` VFX | `0x1F000030..33` (done) |
+| the catalog of effects (`catalog.c`) | `catalog` by menu and page; `block` for a block's parameters |
+
+## Pieces
+
+1. **Box, messages** (`src/board/gp150/box_msgs.c`): `rig` (the fields the GP engine has: index, dirty, volume, tempo, route mode/split/merge,
+   joints, order, per slot on/menu/index/id/cell/name/parameters; the QME-only parts (scenes, lanes) zero), `block`, `catalog`, `edit`.
+   Each maps to `gp_app_remote_*` (`on`, `model`, `knob`, `order`, `route`, `add`, `save`); `gen` counts what changes the chain. Unit-test with
+   the harness and `studio-web` (`Pedal.rig/block/catalog/edit`).
+2. **Transport**: the panel's serial link (COBS, `platform/linux/link.c`, `bt_link_*`) carries the SysEx+LZO packets of `editor/link.c` instead of
+   Suite parts. The panel firmware needs `editor/link.c` and `lzo.c` (portable C) in `platformio.ini`.
+3. **Panel** (`panel/src/pedal.c`, 1015 lines): a box transport beside the pedal's: the same `struct pedal` and `pedal_*` API, so the UI is untouched.
+4. **Remove** the Suite on the box side once `tools/tvbox/panelcli.c` (the panel's `pedal.c` against waveod-box over a pty) and the `*.test`
+   scripts in `tools/tvbox` pass on 0xF. Keep `suite_about` logic (moved to `box_msgs.c`) for `vfx about`.
+
+## Checks to pass
+`panelcli` scripts (`tools/tvbox/panel.test`, `preset-switch.test`, `route.test`, `save.test`, `switch.test`, `blocks.test`, `vfx-arm64.test`), the C host suite,
+`studio-web` `npm test`, and the box under qemu with a real VFX. The panel on hardware is not tested.
