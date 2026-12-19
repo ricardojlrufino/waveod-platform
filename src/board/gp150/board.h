@@ -67,4 +67,5 @@ void fx_setup(int installed);
 void fx_process(float *io, float *aux);
 /* the entry of a model of a menu, 0 past the last; how many there are, whether this one is the user's */
 const uint8_t *fx_entry(int menu, int index, int *count, int *installed);
+int fx_reload(void);                /* native build: list the effects installed since the start; how many */
 uint32_t fx_load_percent(void);     /* worst block since the last call */

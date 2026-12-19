@@ -276,6 +276,7 @@ static void send_saved(struct suite *s, int n)
 static int restart;
 
 int suite_restart(void) { return restart; }
+void suite_restarted(void) { restart = 0; }
 
 static void send_status(struct suite *s, uint32_t tag, uint32_t status, uint32_t slot)
 {

@@ -198,6 +198,12 @@ int main(int argc, char **argv)
         for (int i = 0; i < 4; i++)         /* a part each; more while the port takes them */
             bt_suite_poll(&link);
         gp_app_keys(0, 0, 0, 0, now);       /* what goes by time: the preset in use kept for the next start */
+#ifdef WAVEOD_A64
+        if (suite_restart()) {              /* to list the effects the panel installed: in place, the audio keeps going */
+            fx_reload();
+            suite_restarted();
+        }
+#endif
         if (suite_restart()) {              /* to list the effects the panel installed */
             if (!leaving)
                 leaving = now | 1u;

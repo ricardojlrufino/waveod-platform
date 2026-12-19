@@ -170,7 +170,7 @@ static void itemShow() {
   else if (step == WANTED && s != NetState::Idle) snprintf(text, sizeof text, "Aguarde a busca terminar...");
   else if (step == SENDING) snprintf(text, sizeof text, "Enviando para a pedaleira: %d%%", pedal.percent);
   else if (step == STORED) snprintf(text, sizeof text, "%s", pedal.changed ? "Gravado. Reiniciar perde o preset não salvo" : "Gravado. Reinicie para usar"), color = pedal.changed ? C_CLIP : C_GOOD;
-  else if (step == RESTARTING) snprintf(text, sizeof text, "Reiniciando a pedaleira...");
+  else if (step == RESTARTING) snprintf(text, sizeof text, "%s", vfxNative() ? "Convertendo o efeito..." : "Reiniciando a pedaleira...");
   else if (problem[0]) snprintf(text, sizeof text, "%s", problem), color = C_CLIP;
   else if (have) snprintf(text, sizeof text, "Instalado na pedaleira"), color = C_GOOD;
   setText(ui.itemNote, text);
@@ -204,6 +204,10 @@ static void installPoll() {
   if (step == SENDING && !pedal.job) {
     problem = pedal.error;
     step = problem[0] ? NOTHING : STORED;
+    if (step == STORED && vfxNative()) {        // a TV box converte e lista o efeito no lugar, sem reiniciar: segue sozinho
+      step = RESTARTING;
+      pedal_restart();
+    }
     itemShow();
   } else if (step == RESTARTING && !pedal.job && (pedal.ready || pedal.error[0])) {
     problem = pedal.error;

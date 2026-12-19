@@ -153,19 +153,19 @@ static enum kind look(int slot)
 /* a container already in `copies`, after those kept: kept too unless there is one like it */
 static void keep(uint32_t n)
 {
-#ifdef VFX_NATIVE
-    if (is_gp150(copies + used)) {
-        n = vfx_native_convert(copies + used, n, converted, sizeof converted);
-        if (!n || n > sizeof copies - used)
-            return;
-        memcpy(copies + used, converted, n);
-    }
-#endif
     const uint8_t *c = copies + used;
     uint8_t menu = menus[c[H_BLOCK]];
     for (int i = 0; i < neffects; i++)
         if (effects[i].menu == menu && rd32(copies + effects[i].at + META) == rd32(c + H_ID))
             return;
+#ifdef VFX_NATIVE
+    if (is_gp150(c)) {
+        n = vfx_native_convert(c, n, converted, sizeof converted);
+        if (!n || n > sizeof copies - used)
+            return;
+        memcpy(copies + used, converted, n);
+    }
+#endif
     effects[neffects].at = used + rd16(c + H_HEADER);
     effects[neffects++].menu = menu;
     used += (n + 7u) & ~7u;
@@ -203,10 +203,9 @@ static void join(int slot)
         keep(n);
 }
 
-void vfx_init(int load)
+/* the slots as they are now: those seen before stay where they are in `copies`, what is new goes after them */
+static void scan(int load)
 {
-    used = 0;
-    neffects = 0;
     for (int s = 1; s <= VFX_SLOTS; s++) {
         kinds[s - 1] = (uint8_t)look(s);
         safety_feed();
@@ -223,6 +222,15 @@ void vfx_init(int load)
         safety_feed();
     }
 }
+
+void vfx_init(int load)
+{
+    used = 0;
+    neffects = 0;
+    scan(load);
+}
+
+void vfx_refresh(void) { scan(1); }
 
 int vfx_count(void) { return neffects; }
 

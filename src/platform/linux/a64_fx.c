@@ -184,7 +184,10 @@ static int add_native(const uint8_t *file, uint32_t len, int menu)
     }
     n->file = file;
     n->len = len;
-    native_at[menu][native_n[menu]++] = (uint8_t)nnative++;
+    native_at[menu][native_n[menu]] = (uint8_t)nnative;      /* the lists are read by other threads: filled before they grow */
+    __atomic_thread_fence(__ATOMIC_RELEASE);
+    nnative++;
+    native_n[menu]++;
     return 1;
 }
 
@@ -309,6 +312,25 @@ static void make_natives(void)
     if (nnative && getenv("WAVEOD_VFX_BENCH"))
         native_bench();
 }
+/* the effects installed since the start, in the lists with no restart: what the slots hold now, the new ones converted
+   (vfx_native_convert, 1 to 3 s each) and listed after the others. The count of those added */
+int fx_reload(void)
+{
+    int before = vfx_count(), added = 0;
+    vfx_refresh();
+    for (int i = before; i < vfx_count(); i++) {
+        int menu;
+        const uint8_t *file = vfx_entry(i, &menu);
+        if (add_native(file, rd32(file + 8), menu))
+            added++;
+        else
+            fprintf(stderr, "vfx: a new effect is not loadable or already listed, left out\n");
+    }
+    if (added)
+        printf("vfx: %d new effects, listed with no restart\n", added);
+    return added;
+}
+
 static const uint8_t *entry_of(int b) { return entry_at(menu_of[b], model[b]); }
 
 static struct meta meta_of(const uint8_t *e)

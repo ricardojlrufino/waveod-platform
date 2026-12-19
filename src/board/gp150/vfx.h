@@ -35,6 +35,7 @@ int vfx_native_convert(const uint8_t *container, uint32_t len, uint8_t *out, uin
 
 /* before the effects are listed; the flash readable. `load` 0: the slots are read, no effect is taken from them */
 void vfx_init(int load);
+void vfx_refresh(void);                 /* read the slots again: effects installed since vfx_init are added (the others stay put) */
 int vfx_count(void);                    /* effects ready to be loaded, no two with the same menu and id */
 const uint8_t *vfx_entry(int i, int *menu);    /* as in the library (tools/gp150/core/library.py), 4-aligned, in RAM */
 int vfx_menu(int block);                /* the menu of one of the specification's blocks, or -1 */
