@@ -149,17 +149,12 @@ static void native_bench(void)
     }
 }
 
-/* one record of the target vfx-arm64 (kept by the caller for good) as an entry in the list of its menu; 0 = left out */
-static int add_native(const uint8_t *file, uint32_t len, int menu)
+/* the entry of one record in natives[at] */
+static void fill_native(int at, const uint8_t *file, uint32_t len, const struct a64_info *infop)
 {
     static const uint8_t units[] = { 0, 30, 39, 25, 34, 0, 0, 34, 183 };   /* enum vfx_unit -> vfx.c's display codes */
-    struct a64_info info;
-    if (nnative >= NATIVES || menu < 0 || menu >= GP_MENUS || a64_check(file, len, &info))
-        return 0;
-    for (int m = 0; m < models_of(menu); m++)
-        if (meta_of(entry_at(menu, m)).id == info.id)
-            return 0;
-    struct native *n = &natives[nnative];
+    const struct a64_info info = *infop;
+    struct native *n = &natives[at];
     struct record *r = &n->rec;
     const int nk = info.nknobs < GP_KNOBS ? info.nknobs : GP_KNOBS;
     r->meta.id = info.id;
@@ -184,6 +179,18 @@ static int add_native(const uint8_t *file, uint32_t len, int menu)
     }
     n->file = file;
     n->len = len;
+}
+
+/* one record of the target vfx-arm64 (kept by the caller for good) as an entry in the list of its menu; 0 = left out */
+static int add_native(const uint8_t *file, uint32_t len, int menu)
+{
+    struct a64_info info;
+    if (nnative >= NATIVES || menu < 0 || menu >= GP_MENUS || a64_check(file, len, &info))
+        return 0;
+    for (int m = 0; m < models_of(menu); m++)
+        if (meta_of(entry_at(menu, m)).id == info.id)
+            return 0;
+    fill_native(nnative, file, len, &info);
     native_at[menu][native_n[menu]] = (uint8_t)nnative;      /* the lists are read by other threads: filled before they grow */
     __atomic_thread_fence(__ATOMIC_RELEASE);
     nnative++;
@@ -312,8 +319,45 @@ static void make_natives(void)
     if (nnative && getenv("WAVEOD_VFX_BENCH"))
         native_bench();
 }
+static void load(int b);
+
+/* an effect installed again with another content: the entry of its place in the list is now a new one (the position, so what
+   the presets hold, stays), and the blocks that run it get the new version. The old entry and its record stay as they are
+   until the next start: a block or the panel may still read them. 0 = left out */
+static int replace_native(const uint8_t *file, uint32_t len, int menu)
+{
+    struct a64_info info;
+    if (nnative >= NATIVES || menu < 0 || menu >= GP_MENUS || a64_check(file, len, &info))
+        return 0;
+    int pos = -1;
+    for (int m = 0; m < native_n[menu] && pos < 0; m++)
+        if (natives[native_at[menu][m]].rec.meta.id == info.id)
+            pos = m;
+    if (pos < 0)
+        return 0;
+    const int old = native_at[menu][pos], now = nnative;
+    const int old_knobs = natives[old].rec.meta.nparams;
+    fill_native(now, file, len, &info);
+    native_at[menu][pos] = (uint8_t)now;
+    __atomic_thread_fence(__ATOMIC_RELEASE);
+    nnative++;
+    for (int b = 0; b < GP_BLOCKS; b++) {
+        if (menu_of[b] != menu || !nmod[b] || native_run[b] != old)
+            continue;
+        for (int k = old_knobs; k < natives[now].rec.meta.nparams; k++)     /* a knob the old version did not have */
+            knobs[b][k] = natives[now].rec.param[k].def;
+        for (int k = 0; k < natives[now].rec.meta.nparams; k++) {
+            const struct rparam *p = &natives[now].rec.param[k];
+            knobs[b][k] = knobs[b][k] < p->min ? p->min : knobs[b][k] > p->max ? p->max : knobs[b][k];
+        }
+        load(b);
+    }
+    return 1;
+}
+
 /* the effects installed since the start, in the lists with no restart: what the slots hold now, the new ones converted
-   (vfx_native_convert, 1 to 3 s each) and listed after the others. The count of those added */
+   (vfx_native_convert, 1 to 3 s each) and listed after the others; those installed again with another content take the
+   place of the version listed, in the blocks that run it too. The count of those added or replaced */
 int fx_reload(void)
 {
     int before = vfx_count(), added = 0;
@@ -321,13 +365,13 @@ int fx_reload(void)
     for (int i = before; i < vfx_count(); i++) {
         int menu;
         const uint8_t *file = vfx_entry(i, &menu);
-        if (add_native(file, rd32(file + 8), menu))
+        if (vfx_older(i) >= 0 ? replace_native(file, rd32(file + 8), menu) : add_native(file, rd32(file + 8), menu))
             added++;
         else
             fprintf(stderr, "vfx: a new effect is not loadable or already listed, left out\n");
     }
     if (added)
-        printf("vfx: %d new effects, listed with no restart\n", added);
+        printf("vfx: %d new or replaced effects, listed with no restart\n", added);
     return added;
 }
 

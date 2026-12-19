@@ -183,6 +183,28 @@ static void installed(void)
     CHECK(vfx_write(40, c, (int)rd32(c + 8)) == VFX_STORED, "something else over a part");
     vfx_init(1);
     CHECK(vfx_count() == 2, "the one in parts is gone, the new one there");
+
+    /* the same effect again, another content: listed with no start, as the newer version of the first */
+    int first = -1;
+    for (int i = 0; i < vfx_count(); i++)
+        if (rd32(vfx_entry(i, &menu) + 0x34) == 0x7f000001)
+            first = i;
+    CHECK(first >= 0, "the first is listed");
+    const uint8_t *before = vfx_entry(first, &menu);
+    uint8_t keep0[6000];
+    memcpy(keep0, before, sizeof keep0);
+    n = build(c, 0x7f000001, 6000);
+    CHECK(vfx_write(7, c, (int)n) == VFX_STORED, "installed again, in its slot");
+    vfx_refresh();
+    CHECK(vfx_count() == 3 && vfx_older(2) == first && vfx_older(first) < 0, "listed as a newer version");
+    CHECK(!memcmp(vfx_entry(2, &menu), c + 64, n - 64) && menu == 2, "with the new content");
+    CHECK(vfx_entry(first, &menu) == before && !memcmp(before, keep0, 6000), "the older one is as it was");
+    vfx_refresh();
+    CHECK(vfx_count() == 3, "nothing new: nothing added (the slot 9 holds the old content too)");
+    n = build(c, 0x7f000001, 5000);
+    CHECK(vfx_write(7, c, (int)n) == VFX_STORED, "and once more");
+    vfx_refresh();
+    CHECK(vfx_count() == 4 && vfx_older(3) == 2, "a version of the version");
 }
 
 static void power_cuts(void)

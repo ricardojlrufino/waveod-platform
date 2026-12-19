@@ -35,8 +35,9 @@ enum kind { EMPTY, OTHER, WHOLE, PART };
 static COPIES uint8_t copies[VFX_SLOTS * VFX_ROOM];
 static uint32_t used;
 static uint8_t kinds[VFX_SLOTS];
-static struct { uint32_t at; uint8_t menu; } effects[VFX_SLOTS];
+static struct { uint32_t at, crc; uint8_t menu; int16_t older; } effects[VFX_SLOTS];   /* crc: of the container as installed */
 static int neffects;
+static int replacing;                   /* vfx_refresh: an installed effect may be given a newer version */
 
 /* gate, pre, wah, drive, amp, eq, mod, delay, reverb */
 static const uint8_t menus[VFX_BLOCKS] = { 5, 0, 1, 2, 4, 7, 8, 9, 10 };
@@ -150,14 +151,22 @@ static enum kind look(int slot)
     return p[3] == 'P' ? PART : WHOLE;
 }
 
-/* a container already in `copies`, after those kept: kept too unless there is one like it */
+/* a container already in `copies`, after those kept: kept too unless there is one like it. While `replacing`, one with the
+   identifier of a kept effect but another content is kept as its newer version (the older stays put: a block may run it) */
 static void keep(uint32_t n)
 {
     const uint8_t *c = copies + used;
     uint8_t menu = menus[c[H_BLOCK]];
+    uint32_t crc = rd32(c + H_CRC);
+    int older = -1;
     for (int i = 0; i < neffects; i++)
-        if (effects[i].menu == menu && rd32(copies + effects[i].at + META) == rd32(c + H_ID))
-            return;
+        if (effects[i].menu == menu && rd32(copies + effects[i].at + META) == rd32(c + H_ID)) {
+            if (!replacing || effects[i].crc == crc)
+                return;
+            older = i;
+        }
+    if (neffects >= VFX_SLOTS)
+        return;
 #ifdef VFX_NATIVE
     if (is_gp150(c)) {
         n = vfx_native_convert(c, n, converted, sizeof converted);
@@ -166,6 +175,8 @@ static void keep(uint32_t n)
         memcpy(copies + used, converted, n);
     }
 #endif
+    effects[neffects].crc = crc;
+    effects[neffects].older = (int16_t)older;
     effects[neffects].at = used + rd16(c + H_HEADER);
     effects[neffects++].menu = menu;
     used += (n + 7u) & ~7u;
@@ -227,10 +238,18 @@ void vfx_init(int load)
 {
     used = 0;
     neffects = 0;
+    replacing = 0;
     scan(load);
 }
 
-void vfx_refresh(void) { scan(1); }
+void vfx_refresh(void)
+{
+    replacing = 1;
+    scan(1);
+    replacing = 0;
+}
+
+int vfx_older(int i) { return effects[i].older; }
 
 int vfx_count(void) { return neffects; }
 

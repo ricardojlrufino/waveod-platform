@@ -4,7 +4,7 @@
  * original's VFX firmware installs them here. suite.c carries the commands, fx.c lists the effects with the factory's.
  * What is particular to waveod: docs/gp150/vfx.md.
  *
- * What is written shows up at the next start: the effects are copied from the flash once, by vfx_init.
+ * What is written shows up at the next start (vfx_init), or at vfx_refresh: new effects, and newer versions of those listed.
  */
 #pragma once
 
@@ -35,8 +35,10 @@ int vfx_native_convert(const uint8_t *container, uint32_t len, uint8_t *out, uin
 
 /* before the effects are listed; the flash readable. `load` 0: the slots are read, no effect is taken from them */
 void vfx_init(int load);
-void vfx_refresh(void);                 /* read the slots again: effects installed since vfx_init are added (the others stay put) */
-int vfx_count(void);                    /* effects ready to be loaded, no two with the same menu and id */
+void vfx_refresh(void);                 /* read the slots again: effects installed since vfx_init are added (the others stay put); one
+                                           installed again with another content is added as the newer version of the one listed */
+int vfx_count(void);                    /* effects ready to be loaded; two with the same menu and id only as a version and its newer */
+int vfx_older(int i);                   /* the effect that i is the newer version of, or -1 (only after vfx_refresh) */
 const uint8_t *vfx_entry(int i, int *menu);    /* as in the library (tools/gp150/core/library.py), 4-aligned, in RAM */
 int vfx_menu(int block);                /* the menu of one of the specification's blocks, or -1 */
 int vfx_write(int slot, const uint8_t *container, int len);      /* enum vfx_status; slots from 1 */

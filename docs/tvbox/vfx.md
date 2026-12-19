@@ -32,7 +32,13 @@ Um efeito que só tem a versão `gp150` também aparece na vitrine da box. O pai
 `a64/a64convert.py` (tradutor Thumb-2 + VFP -> AArch64, o mesmo dos 160 módulos de fábrica) e usa o container `vfx-arm64` gerado.
 O resultado fica em `a64cache/` (CRC e tamanho do container): só um efeito novo é convertido, 1 a 3 s cada, e um efeito que o
 tradutor recusa fica de fora (mensagem no log). Precisa de `python3-capstone` e `binutils` na box (o `install-box.sh` instala).
-O áudio não para. Limite: reinstalar um efeito que já está na lista (mesmo bloco e identificador) só vale no próximo start; remover um idem.
+O áudio não para. Reinstalar um efeito que já está na lista (mesmo bloco e identificador, outro conteúdo) também vale sem reiniciar:
+`vfx_refresh` guarda a nova cópia como versão mais nova (`vfx_older`), `fx_reload` troca a entrada na mesma posição da lista (os presets
+continuam apontando para ela) e recarrega os blocos que a rodam (`replace_native`); botões novos de uma versão com mais botões
+começam no padrão. A versão antiga e o seu registro ficam na memória até o próximo start, e cada reinstalação gasta uma entrada
+das 192 e o espaço da cópia: se acabarem, o efeito fica de fora (mensagem no log) até reiniciar. Limite: remover um efeito só vale no
+próximo start. Se a versão nova for instalada num slot livre e a antiga continuar em outro, no próximo start vale a que estiver no
+primeiro slot.
 
 Medido em 2026-12-18 na box: os 160 módulos de fábrica convertidos por `a64convert.py` saíram idênticos byte a byte aos `.va64`
 da release (211 s no total); 4 efeitos instalados num store de teste foram convertidos no start e usaram o cache no seguinte
