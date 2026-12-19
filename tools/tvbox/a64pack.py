@@ -24,7 +24,10 @@ SDK = os.environ.get('VFX_SDK') or os.path.join(HERE, '..', '..', '..', '..', 't
 sys.path.insert(0, os.path.join(SDK, 'src', 'spec', 'tools'))
 
 import a64xlate
-import vfxfile
+try:
+    import vfxfile                     # the SDK's container writer: only a64pack's own .vfx files need it (a64convert.py does without)
+except ImportError:
+    vfxfile = None
 
 MAGIC, VERSION = b'VA64', 1
 HEAD = struct.Struct('<4s12I')
@@ -114,7 +117,7 @@ def main():
             image = build(P, e, mi, out, tag)
             rec = record(e, block, image)
             box, manifest = vfx_file(e, block, rec)
-        except (a64xlate.Unsupported, RuntimeError, ValueError, vfxfile.BadFile) as ex:
+        except (a64xlate.Unsupported, RuntimeError, ValueError, getattr(vfxfile, "BadFile", ValueError)) as ex:
             print('%-16s skipped: %s' % (e.name, ex))
             continue
         path = os.path.join(out, '%s.vfx' % tag)

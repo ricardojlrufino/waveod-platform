@@ -49,6 +49,8 @@ fi
 
 # usbsr, python3 and alsa-utils (apt), and the AV routing / udev rules / asound.conf of linux-gp150
 "$gp/usb-send-return/box-kit/instalar.sh" "${box#*@}"
+# the converter of GP-150 effects to aarch64 (a64xlate.py): capstone to read the Thumb-2, binutils for the assembler
+ssh $q "$box" "DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends python3-capstone binutils >/dev/null"
 b=$gp/box-files
 scp -q $q "$b"/stv3000-*.sh "$box:/usr/local/sbin/"
 scp -q $q "$b"/9*.rules "$box:/etc/udev/rules.d/"
