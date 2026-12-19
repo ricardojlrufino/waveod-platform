@@ -84,6 +84,7 @@ int pedal_effects(int menu);
 const struct cat_effect *pedal_effect_at(int menu, int i);
 int pedal_installed(int menu, uint32_t id);
 int pedal_own(void);                                     /* a box traz o catálogo todo: sem o de fábrica e sem VFX */
+int pedal_effects_ready(void);          /* a lista dos efeitos instalados foi lida inteira */
 const struct cat_effect *pedal_effect(int menu);         /* 0 = nenhum, ou desconhecido */
 int pedal_synced(void);                  /* nada por ler nem por confirmar: o que está aqui é o que está lá */
 int pedal_cost(void);                                    /* custo de DSP do que está ligado */

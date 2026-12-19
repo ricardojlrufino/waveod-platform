@@ -561,6 +561,9 @@ static int factory_effects(int menu) { return mine.own ? 0 : cat_menus[menu].cou
 
 int pedal_own(void) { return mine.own; }
 
+/* a lista dos efeitos da box foi lida inteira (depois de uma conexão nova ela é lida de novo) */
+int pedal_effects_ready(void) { return mine.block >= BLOCKS; }
+
 int pedal_effects(int menu) { return factory_effects(menu) + mine.count[menu]; }
 
 const struct cat_effect *pedal_effect_at(int menu, int i)
