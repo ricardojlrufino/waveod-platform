@@ -7,6 +7,7 @@
 
 #include <initializer_list>
 
+#include "boot_logo.h"
 #include "net.h"
 #include "pedal.h"
 #include "ui_box.h"
@@ -1204,10 +1205,11 @@ void uiCreate() {
   confirmCreate();
 
   ui.link = layer();
-  in(ui.link, &gp_title_27, C_TEXT, "waveOD");
-  lv_obj_align(lv_obj_get_child(ui.link, 0), LV_ALIGN_CENTER, 0, -30);
+  lv_obj_t *logo = lv_image_create(ui.link);      // a imagem de abertura (tools/mkboot.py): a marca e "wavebox"
+  lv_image_set_src(logo, &boot_logo);
+  lv_obj_align(logo, LV_ALIGN_CENTER, 0, -30);
   ui.linkText = label(ui.link, &gp_bold_16, C_LABEL);
-  lv_obj_align(ui.linkText, LV_ALIGN_CENTER, 0, 14);
+  lv_obj_align(ui.linkText, LV_ALIGN_CENTER, 0, 90);
   show(ui.link, true);
   shopCreate();
   boxCreate();
@@ -1228,12 +1230,20 @@ void uiShow(int link, uint32_t nowMs) {
   settingsShow(nowMs);
   vncScreenShow(nowMs);
   const bool ready = !link && pedal.ready;
+  // a abertura fica pelo menos 2 s na tela, ao ligar e cada vez que a conexão cai (a wavebox reiniciando)
+  static uint32_t bootAt;
+  if (!ready && !visible(ui.link)) bootAt = now;
+  const bool booting = !ready || (int32_t)(now - bootAt) < 2000;
   if (!ready && !visible(ui.link)) {
     for (lv_obj_t *o : {ui.full, ui.models, ui.fine, ui.presets, ui.confirm, ui.ghost}) show(o, false);
     dragging = -1;
   }
-  show(ui.link, !ready);
+  show(ui.link, booting);
+#ifdef PEDAL_UART
+  setText(ui.linkText, link == 1 ? "Procurando a wavebox..." : link == 2 ? "Conectando..." : "Lendo o preset...");
+#else
   setText(ui.linkText, link == 1 ? "Procurando a GP-150..." : link == 2 ? "Conectando..." : "Lendo o preset...");
+#endif
   setInk(ui.bt, ready ? C_GOOD : C_OFF);
   const NetState net = netState();              // o rádio só liga para buscar: cinza = há uma rede guardada
   setInk(ui.wifi, net == NetState::Idle ? (netSaved()[0] ? C_LABEL : C_DIM)
