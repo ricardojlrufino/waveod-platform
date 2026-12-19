@@ -441,6 +441,8 @@ void pedal_memory(void *room, int size)
     mine.used = 0;
 }
 
+static unsigned lists_read;
+
 static void mine_start(void)
 {
     mine.block = mine.waiting = mine.tries = 0;
@@ -554,6 +556,7 @@ static void take_about(const uint8_t *p, int n)
     for (int m = 0; m < CAT_MENUS; m++)
         for (int i = mine.nfound[m]; i--; )
             mine.list[m][mine.count[m]++] = mine.found[m][i];
+    lists_read++;
     pedal.effects++;
 }
 
@@ -561,8 +564,8 @@ static int factory_effects(int menu) { return mine.own ? 0 : cat_menus[menu].cou
 
 int pedal_own(void) { return mine.own; }
 
-/* a lista dos efeitos da box foi lida inteira (depois de uma conexão nova ela é lida de novo) */
-int pedal_effects_ready(void) { return mine.block >= BLOCKS; }
+/* quantas vezes a lista dos efeitos da box foi lida até o fim (a desistência de um waveod sem efeitos não conta) */
+unsigned pedal_lists_read(void) { return lists_read; }
 
 int pedal_effects(int menu) { return factory_effects(menu) + mine.count[menu]; }
 

@@ -138,6 +138,7 @@ static void onItem(lv_event_t *ev) {
 // O arquivo vem do site (net.cpp, com a conta), vai para a pedaleira (pedal.c) e aparece quando ela reinicia.
 
 static uint32_t waitSince;                      // quando começou a esperar a box (no máximo 30 s)
+static unsigned listsAtStart;                   // as leituras da lista antes do pedido: a nova é a que vale
 
 static bool itemBusy() { return step == FETCHING || step == SENDING || step == RESTARTING; }
 
@@ -210,11 +211,11 @@ static void installPoll() {
     step = problem[0] ? NOTHING : STORED;
     if (step == STORED && vfxNative()) {        // a TV box converte e lista o efeito no lugar, sem reiniciar: segue sozinho
       step = RESTARTING;
-      waitSince = lv_tick_get();
+      waitSince = lv_tick_get(), listsAtStart = pedal_lists_read();
       pedal_restart();
     }
     itemShow();
-  } else if (step == RESTARTING && !pedal.job && (pedal.error[0] || (pedal.ready && (!vfxNative() || pedal_effects_ready())) || lv_tick_get() - waitSince > 30000)) {   // numa box, até a lista ser relida
+  } else if (step == RESTARTING && !pedal.job && (pedal.error[0] || (pedal.ready && (!vfxNative() || pedal_lists_read() != listsAtStart)) || lv_tick_get() - waitSince > 30000)) {   // numa box, até a lista ser relida
     problem = pedal.error;
     step = NOTHING;
     itemShow();
@@ -487,7 +488,7 @@ void shopCreate() {
   ui.installText = in(ui.install, &gp_bold_16, C_TEXT, "INSTALAR");
   ui.restart = button(c, 304, 243, 140, 46, [](lv_event_t *) {
     step = RESTARTING;
-      waitSince = lv_tick_get();
+      waitSince = lv_tick_get(), listsAtStart = pedal_lists_read();
     pedal_restart();
     itemShow();
   });
