@@ -138,6 +138,7 @@ static void onItem(lv_event_t *ev) {
 // O arquivo vem do site (net.cpp, com a conta), vai para a pedaleira (pedal.c) e aparece quando ela reinicia.
 
 static uint32_t waitSince;                      // quando começou a esperar a box (no máximo 90 s: a conexão volta e a lista leva ~10 s)
+static bool onBox;                              // era uma box ao começar: ao reconectar o painel esquece isso até a primeira resposta
 static unsigned listsAtStart;                   // as leituras da lista antes do pedido: a nova é a que vale
 
 static bool itemBusy() { return step == FETCHING || step == SENDING || step == RESTARTING; }
@@ -165,7 +166,7 @@ static void installNow() {
 
 static void itemShow() {
   const bool have = pedal_installed(chosen.menu, chosen.fxid);
-  const bool converting = step == RESTARTING && vfxNative();     // a barra fica em 90% enquanto a box converte e em 95% enquanto o painel relê a lista
+  const bool converting = step == RESTARTING && onBox;     // a barra fica em 90% enquanto a box converte e em 95% enquanto o painel relê a lista
   const bool bar = step == SENDING || converting;
   const int shown = converting ? (pedal.job ? 90 : 95) : vfxNative() ? pedal.percent * 90 / 100 : pedal.percent;   // numa box, o envio vai até 90%
   const NetState s = netState();
@@ -175,7 +176,7 @@ static void itemShow() {
   else if (step == WANTED && s != NetState::Idle) snprintf(text, sizeof text, "Aguarde a busca terminar...");
   else if (step == SENDING) snprintf(text, sizeof text, "Enviando para a pedaleira: %d%%", shown);
   else if (step == STORED) snprintf(text, sizeof text, "%s", pedal.changed ? "Gravado. Reiniciar perde o preset não salvo" : "Gravado. Reinicie para usar"), color = pedal.changed ? C_CLIP : C_GOOD;
-  else if (step == RESTARTING) snprintf(text, sizeof text, "%s", !vfxNative() ? "Reiniciando a pedaleira..." : pedal.job ? "Convertendo o efeito..." : "Recarregando o efeito...");
+  else if (step == RESTARTING) snprintf(text, sizeof text, "%s", !onBox ? "Reiniciando a pedaleira..." : pedal.job ? "Convertendo o efeito..." : "Recarregando o efeito...");
   else if (problem[0]) snprintf(text, sizeof text, "%s", problem), color = C_CLIP;
   else if (have) snprintf(text, sizeof text, "Instalado na pedaleira"), color = C_GOOD;
   setText(ui.itemNote, text);
@@ -217,11 +218,11 @@ static void installPoll() {
     step = problem[0] ? NOTHING : STORED;
     if (step == STORED && vfxNative()) {        // a TV box converte e lista o efeito no lugar, sem reiniciar: segue sozinho
       step = RESTARTING;
-      waitSince = lv_tick_get(), listsAtStart = pedal_lists_read();
+      waitSince = lv_tick_get(), listsAtStart = pedal_lists_read(), onBox = vfxNative();
       pedal_restart();
     }
     itemShow();
-  } else if (step == RESTARTING && !pedal.job && (pedal.error[0] || (pedal.ready && (!vfxNative() || pedal_lists_read() != listsAtStart)) || lv_tick_get() - waitSince > 90000)) {   // numa box, até a lista ser relida
+  } else if (step == RESTARTING && !pedal.job && (pedal.error[0] || (pedal.ready && (!onBox || pedal_lists_read() != listsAtStart)) || lv_tick_get() - waitSince > 90000)) {   // numa box, até a lista ser relida
     problem = pedal.error;
     step = NOTHING;
     itemShow();
@@ -494,7 +495,7 @@ void shopCreate() {
   ui.installText = in(ui.install, &gp_bold_16, C_TEXT, "INSTALAR");
   ui.restart = button(c, 304, 243, 140, 46, [](lv_event_t *) {
     step = RESTARTING;
-      waitSince = lv_tick_get(), listsAtStart = pedal_lists_read();
+      waitSince = lv_tick_get(), listsAtStart = pedal_lists_read(), onBox = vfxNative();
     pedal_restart();
     itemShow();
   });
