@@ -1,5 +1,5 @@
 /*
- * waveod-box: see linux.h. The main loop of board/gp150/main.c without the pedal's controls and screen.
+ * wavebox-x32: see linux.h. The main loop of board/gp150/main.c without the pedal's controls and screen.
  */
 #define _GNU_SOURCE
 #include <getopt.h>
@@ -102,13 +102,13 @@ static int import(char **files, int n)
 static void usage(void)
 {
     fprintf(stderr,
-            "waveod-box --data DIR (library.bin, cabs.bin) --store FILE [--nam DIR] [--ir DIR] [--tty DEV] [--baud 921600]\n"
+            "wavebox-x32 --data DIR (library.bin, cabs.bin) --store FILE [--nam DIR] [--ir DIR] [--tty DEV] [--baud 921600]\n"
             "           [--ws [ADDR:]PORT [--ws-origin ORIGIN]]  waveod's editor protocol over a WebSocket (ADDR 127.0.0.1 if none)\n"
             "           [--card GP150 | --card none] [--in 2] [--out 1,2] [--periods 3] [--in-gain 1] [--out-gain 0.3]\n"
             "           [--outcard CARD [--outfill 192]]  playback on another card\n"
             "           [--av CARD]  the same sound also on this card (the box's AV), at --outfill\n"
             "           [--cpu 3] [--rt 80]\n"
-            "waveod-box --data DIR --store FILE --import NNN.wp...   presets into the store, with no other one running\n");
+            "wavebox-x32 --data DIR --store FILE --import NNN.wp...   presets into the store, with no other one running\n");
     exit(2);
 }
 
@@ -196,7 +196,7 @@ int main(int argc, char **argv)
     fx_setup(1);
     if (importing)
         return import(argv + optind, argc - optind);
-    settings_init("waveod.conf", nam);
+    settings_init("wavebox.conf", nam);
     audio_open(&audio);
     if (mlockall(MCL_CURRENT | MCL_FUTURE | MCL_ONFAULT))
         perror("mlockall");

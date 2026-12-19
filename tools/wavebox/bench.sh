@@ -4,12 +4,12 @@
 set -e
 box=${1:?usage: bench.sh root@IP}
 repo=$(cd "$(dirname "$0")/../.." && pwd)
-ssh "$box" mkdir -p /root/waveod-tvbox
+ssh "$box" mkdir -p /root/wavebox
 scp -q "$repo"/.local/probe/fxprobe "$repo"/.local/probe/library.bin "$repo"/.local/probe/cabs.bin \
     "$repo"/.local/probe/ref.bin "$repo"/.local/nam/namtest-armhf "$repo"/.local/nam/namtest-aarch64 \
-    "$repo"/.local/nam/MasterOF.nam "$repo"/.local/nam/in.f32 "$box:/root/waveod-tvbox/"
+    "$repo"/.local/nam/MasterOF.nam "$repo"/.local/nam/in.f32 "$box:/root/wavebox/"
 ssh "$box" sh -s <<'BOX' | tee "$repo/.local/bench.log"
-cd /root/waveod-tvbox
+cd /root/wavebox
 on=""
 for s in usbsr-web usbsr gpchain-web gpchain; do systemctl is-active -q $s && on="$on $s"; done
 [ -z "$on" ] || { systemctl stop $on; trap "systemctl start $on" EXIT; }

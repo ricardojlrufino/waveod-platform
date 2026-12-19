@@ -1,5 +1,5 @@
 # the arm64 engine (vfx-arm64) over group 0xF: the catalog and the live edits from the panel, save, restart, read back
-# (07000035 = UK 800, 0b000000 = Pure, 0c000001 = Hall); waveod-arm64 with WAVEOD_VFX_DIR set, see tools/wavebox/test-0xf.sh
+# (07000035 = UK 800, 0b000000 = Pure, 0c000001 = Hall); wavebox with WAVEOD_VFX_DIR set, see tools/wavebox/test-0xf.sh
 ready
 wait 1500
 state

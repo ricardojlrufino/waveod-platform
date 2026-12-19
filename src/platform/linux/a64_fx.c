@@ -1,5 +1,5 @@
 /*
- * The effects of the native build of the box (waveod-arm64) behind the interface of ui/gp150/gp_model.h, in place of
+ * The effects of the native build of the box (wavebox) behind the interface of ui/gp150/gp_model.h, in place of
  * engine/gp150/fx.c and the factory's modules: the records of the target vfx-arm64 (a64load.h; the GP-150's own modules
  * translated to 64 bits by tools/wavebox/a64pack.py, or any other), the NAM captures (nam_block.c) among the amps and the
  * IRs (ir_conv.c) among the cabs. Each block is an instance of its own; the panel is told of the effects by records in

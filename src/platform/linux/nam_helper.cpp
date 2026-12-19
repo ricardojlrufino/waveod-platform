@@ -1,4 +1,4 @@
-/* waveod-nam: NAM Full for waveod-box (nam_shared.h), started by it.   waveod-nam SHARED-FILE CPU */
+/* waveod-nam: NAM Full for wavebox-x32 (nam_shared.h), started by it.   waveod-nam SHARED-FILE CPU */
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>

@@ -1,5 +1,5 @@
 #!/bin/sh
-# waveod-arm64: the box's app as a 64-bit process (the engine vfx-arm64), in .local/arm64. NAM: after fxprobe/nambench.sh
+# wavebox: the box's app as a 64-bit process (the engine vfx-arm64), in .local/arm64. NAM: after fxprobe/nambench.sh
 # (.local/nam), and Full by the waveod-nam that build.sh makes. The effects are not in it: the records of the target
 # vfx-arm64 (tools/wavebox/a64pack.py) are loaded at run time, from the store and from the vfx-a64 folder.
 set -e
@@ -7,8 +7,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
 mkdir -p "$repo/.local/arm64/obj" "$repo/.local/ver"
 printf '#define WAVEOD_VERSION "%s"\n' "$(cat "$repo/VERSION")" > "$repo/.local/ver/waveod_version.h"
-docker build -q -t waveod-arm64 "$here"
-docker run --rm -u "$(id -u):$(id -g)" -v "$repo:/w" -w /w waveod-arm64 sh -ec '
+docker build -q -t wavebox "$here"
+docker run --rm -u "$(id -u):$(id -g)" -v "$repo:/w" -w /w wavebox sh -ec '
 cc=aarch64-linux-gnu-gcc
 def="-DWAVEOD_LINUX -DWAVEOD_A64 -DVFX_NATIVE -DFLASH_WV_STORE=0xd00000u -DFLASH_WV_STORE_SIZE=0x80000u"
 inc="-Isrc -Iconfig/gp150 -I/opt/alsa/include -I.local/ver"
@@ -29,6 +29,6 @@ $cxx -Ofast -std=c++20 -DNAM_SAMPLE_FLOAT -DNAM_ENABLE_A2_FAST -DNDEBUG -mcpu=co
 # every NAM object: the model kinds register themselves in constructors nothing else refers to
 $cxx -static -mcpu=cortex-a35 $objs .local/arm64/obj/nam.o $(ls $n/obj-aarch64/*.o | grep -vE "/(main|main_nam|namhost)\.o") \
     -L/opt/alsa/lib -lasound -lpthread -ldl -lm \
-    -o .local/arm64/waveod-arm64
+    -o .local/arm64/wavebox
 '
-ls -l "$repo/.local/arm64/waveod-arm64"
+ls -l "$repo/.local/arm64/wavebox"

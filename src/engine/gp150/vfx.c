@@ -14,7 +14,7 @@
 #define COPIES __attribute__((section(".vfx_bss"), aligned(32)))
 #endif
 
-/* waveod's native build (VFX_NATIVE, the tvbox's waveod-arm64): the containers are those of the target vfx-arm64, whose record
+/* waveod's native build (VFX_NATIVE, the tvbox's wavebox): the containers are those of the target vfx-arm64, whose record
    platform/linux/a64load.c reads; the slots, the parts and the commands are the same */
 #ifdef VFX_NATIVE
 #define TARGET_ID   "vfx-arm64"

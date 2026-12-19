@@ -4,7 +4,7 @@ A wavebox (Amlogic S905W2, 4 x Cortex-A35, Debian) roda o processamento de efeit
 saída, pela USB; um WT32-SC01 (ESP32) é a tela.
 
 ```
-guitarra -> GP-150 ==USB audio==> wavebox: waveod-box ==USB audio==> GP-150 -> saída
+guitarra -> GP-150 ==USB audio==> wavebox: wavebox-x32 ==USB audio==> GP-150 -> saída
             (bloco USB Loop)        ^
                                     | serial USB, 921600
                                     v
@@ -16,7 +16,7 @@ Detalhes de uso, testes e pendências: [linux.md](linux.md). Medições da fase 
 ## Como os efeitos rodam
 
 - **São os módulos de fábrica da GP-150.** Código Cortex-M7 (Thumb) já compilado, que o A35 executa em modo 32 bits.
-  Nada é emulado nem reescrito: o `waveod-box` é um processo **armhf** num kernel arm64 com `CONFIG_COMPAT`.
+  Nada é emulado nem reescrito: o `wavebox-x32` é um processo **armhf** num kernel arm64 com `CONFIG_COMPAT`.
 - **Nos mesmos endereços da pedaleira.** O processo mapeia as regiões de código, OCRAM e SDRAM dela
   (`memory.c`); o `fx.c` do firmware carrega cada módulo ali. Um segundo uso do mesmo efeito é relocado (`reloc.c`).
 - **Cadeia de 12 blocos em série**, em blocos de 64 quadros a 48 kHz. A cada bloco, `fx_process` chama o `Process`
@@ -69,5 +69,5 @@ Firmware do painel: `panel/`, ambiente `cabo` (`pio run -e cabo`); o ambiente an
 
 ## Operação
 
-Na box, o comando `waveod` inicia, para e configura (canais, ganho, períodos): `waveod help`. Ainda não sobe no
+Na box, o comando `waveboxctl` inicia, para e configura (canais, ganho, períodos): `waveboxctl help`. Ainda não sobe no
 boot, e o kernel com `CONFIG_COMPAT` vale por um boot só.

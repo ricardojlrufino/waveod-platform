@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks translated modules (a64xlate.py) against the GP-150 module in the emulator, bit by bit.
     python3 a64check.py [-j 5] FIRMWARE.bin [NAME ...]  (all the modules when no name; -j N: N groups in parallel)
-needs: unicorn, capstone (a venv), docker with the waveod-arm64 image (the assembler and qemu-aarch64-static)."""
+needs: unicorn, capstone (a venv), docker with the wavebox image (the assembler and qemu-aarch64-static)."""
 import math, os, random, shutil, struct, subprocess, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', 'gp150'))
@@ -10,7 +10,7 @@ import a64xlate
 from core.project import GP150
 from core.emu import ModuleEmu, BLOCK
 
-IMG = 'waveod-arm64'
+IMG = 'wavebox'
 BLOCKS, FRAMES = 24, 64
 # not translated: the box uses its own NAM / IR engines instead of these (and None is empty)
 SKIP = ('None', 'CAB IR', 'NS ClONE')

@@ -14,13 +14,13 @@ Sobre a forma 3: o programa aceita outra placa (`--card NOME`), mas ela precisa 
 amostras. A placa interna da box (`aq222`) não serve como está: entrada e saída ficam em dispositivos separados, e o
 programa abre um só.
 
-## Na forma 2: dois motores na box
+## Na forma 2: dois programas na box
 
-Só um roda por vez. Cada um tem os seus presets, e trocar não apaga nada.
+O `waveboxctl` sobe o `wavebox`. O `wavebox-x32` é à parte (`run-box.sh`, sem escolha no `wavebox.conf`). Cada um tem os seus presets.
 
-| | `waveod vfx-gp150` | `waveod vfx-arm64` (ativo agora) |
+| | `wavebox-x32` | `wavebox` (ativo agora) |
 |---|---|---|
-| Programa | `waveod-box` (32 bits) | `waveod-arm64` (64 bits) |
+| Programa | `wavebox-x32` (32 bits) | `wavebox` (64 bits) |
 | Efeitos | os da GP-150, tirados do firmware da Valeton | os mesmos módulos da GP-150, traduzidos para AArch64 (`.va64`) |
 | Amps NAM (`.nam`) | A2 Lite e A2 Full | A2 Lite e A2 Full |
 | IRs de usuário no CAB | sim | sim (`irs/NN-nome.wav`, 48 kHz, até 2048 amostras; convolução própria, uns 8% de DSP cada) |
@@ -35,45 +35,44 @@ O primeiro modo feito para o USB Loop, num programa à parte (projeto `linux-gp1
 dois amps, lite ou full, cada um com pan, nível e IR. Os dois amps rodam em paralelo, um em cada núcleo. Não tem os
 outros efeitos. Não roda junto com o `waveod`.
 
-    waveod stop
+    waveboxctl stop
     systemctl start usbsr-web usbsr     # página em http://IP-da-box:8081/
-    systemctl stop usbsr usbsr-web      # antes de voltar ao waveod start
+    systemctl stop usbsr usbsr-web      # antes de voltar ao waveboxctl start
 
 Na pedaleira, o bloco AMP tem de estar em "USB Loop". A tela BOX do painel com o firmware atual não foi testada com o
 `usbsr`; use a página web.
 
 ## Comandos (na box, por SSH)
 
-    waveod status            # o que está rodando, xruns, níveis
-    waveod start | stop      # stop religa o usbsr / gpchain que estavam ativos
-    waveod vfx-arm64 | vfx-gp150    # troca de motor (os efeitos)
-    waveod auto              # qualquer placa de som USB que for ligada vira a placa do waveod (padrão, AUTO=1)
-    waveod card NOME [IN [L,R]]   # uma placa fixa; NOME vem de cat /proc/asound/cards (o padrão é entrada 1, saídas 1,2)
-    waveod loop              # a GP-150 no bloco AMP "USB Loop" da pedaleira (entrada 7, saídas 5/6)
-    waveod direct            # a GP-150 com a guitarra seca, somada depois da cadeia da pedaleira (entrada 2, saídas 1/2)
-    waveod av also|only|off  # saída AV da box: também (padrão) | só nela | desligada
-    waveod gain 0.3          # volume de saída, de 0 a 3
-    waveod periods 3         # 2 a 8: menos = menos latência, mais risco de corte
-    waveod log
+    waveboxctl status            # o que está rodando, xruns, níveis
+    waveboxctl start | stop      # stop religa o usbsr / gpchain que estavam ativos
+    waveboxctl auto              # qualquer placa de som USB que for ligada vira a placa do waveod (padrão, AUTO=1)
+    waveboxctl card NOME [IN [L,R]]   # uma placa fixa; NOME vem de cat /proc/asound/cards (o padrão é entrada 1, saídas 1,2)
+    waveboxctl loop              # a GP-150 no bloco AMP "USB Loop" da pedaleira (entrada 7, saídas 5/6)
+    waveboxctl direct            # a GP-150 com a guitarra seca, somada depois da cadeia da pedaleira (entrada 2, saídas 1/2)
+    waveboxctl av also|only|off  # saída AV da box: também (padrão) | só nela | desligada
+    waveboxctl gain 0.3          # volume de saída, de 0 a 3
+    waveboxctl periods 3         # 2 a 8: menos = menos latência, mais risco de corte
+    waveboxctl log
 
 No modo `loop`, ligar o bloco USB Loop na pedaleira põe a box no lugar da guitarra; desligado, toca só a pedaleira.
 O modo exige o firmware da pedaleira com o modelo "USB Loop".
 
-**O `waveod` sobe sozinho no boot** (`waveod.service`, instalado por `tools/wavebox/install-box.sh root@IP`, que também faz a instalação de uma box nova). Sem a GP-150 ou o painel ele espera e abre quando aparecem. Para o motor `vfx-gp150`, antes é preciso
+**O `wavebox` sobe sozinho no boot** (`wavebox.service`, instalado por `tools/wavebox/install-box.sh root@IP`, que também faz a instalação de uma box nova). Sem a GP-150 ou o painel ele espera e abre quando aparecem. Para o `wavebox-x32`, antes é preciso
 voltar ao kernel compat (no PC: `tools/wavebox/kernel/try.sh root@IP compat`).
 
 ## Escolher a placa: qualquer uma, automático
 
-São duas escolhas separadas: o **motor** (`vfx-gp150` ou `vfx-arm64`, os efeitos) e a **placa** (por onde entra a guitarra e
+São duas escolhas: o programa (`wavebox` ou `wavebox-x32`) e a **placa** (por onde entra a guitarra e
 sai o som).
 
-Com `AUTO=1` (padrão do `waveod.conf`), ao ligar **qualquer placa de som USB** a regra `92-waveod-plug.rules` chama
-`waveod plug NOME`, 12 s depois, e o `waveod` reinicia com ela. A GP-150 usa os canais dela (`loop`: entrada 7, saídas 5/6);
+Com `AUTO=1` (padrão do `wavebox.conf`), ao ligar **qualquer placa de som USB** a regra `92-wavebox-plug.rules` chama
+`waveboxctl plug NOME`, 12 s depois, e o `waveod` reinicia com ela. A GP-150 usa os canais dela (`loop`: entrada 7, saídas 5/6);
 qualquer outra usa a entrada 1 e as saídas 1,2. Se a placa já é a da configuração, nada reinicia, e a saída AV interna
 (`aq222`) nunca é escolhida. A placa tem de dar 48 kHz e blocos de 64 amostras (veja a forma 3 acima); senão o log diz o que
-faltou. Para fixar uma placa: `waveod card NOME`, ou `waveod loop` / `waveod direct` para a GP-150.
+faltou. Para fixar uma placa: `waveboxctl card NOME`, ou `waveboxctl loop` / `waveboxctl direct` para a GP-150.
 
-**Saída AV da box (`AV=` no `waveod.conf`, `waveod av ...`):** `also` (padrão) toca o mesmo som na placa e na AV, que tem
+**Saída AV da box (`AV=` no `wavebox.conf`, `waveboxctl av ...`):** `also` (padrão) toca o mesmo som na placa e na AV, que tem
 relógio próprio: a fila é reamostrada e, se a AV falhar, o som da placa continua. `only` toca só na AV; `off` só na placa.
 
 Na tela de **Ajustes > Áudio** do painel, a linha **PLACA** tem AUTO, GP-150, MOMIX AV e MOMIX USB (o firmware do painel
@@ -83,14 +82,14 @@ ainda não lista outras placas). AUTO liga o `AUTO`; os outros o desligam e fixa
 
 ## Momix-Cab (JOYO) no lugar da GP-150
 
-`waveod momix` põe a guitarra na Momix-Cab (USB, mono, S16) e o som só na saída AV da box (`aq222`: `AV=only`), com a fila de
-saída reamostrada (os dois relógios são independentes). Não use a saída da própria Momix (`waveod momix usb`, `AV=off`, ou
-`AV=also`): ela devolve a guitarra limpa e dá eco. `waveod loop` e `waveod direct` voltam para a GP-150. Em `AUTO` a
-Momix-Cab é uma placa como outra qualquer (saída na placa e na AV, `AV=also`): para o som só na AV, `waveod momix`.
+`waveboxctl momix` põe a guitarra na Momix-Cab (USB, mono, S16) e o som só na saída AV da box (`aq222`: `AV=only`), com a fila de
+saída reamostrada (os dois relógios são independentes). Não use a saída da própria Momix (`waveboxctl momix usb`, `AV=off`, ou
+`AV=also`): ela devolve a guitarra limpa e dá eco. `waveboxctl loop` e `waveboxctl direct` voltam para a GP-150. Em `AUTO` a
+Momix-Cab é uma placa como outra qualquer (saída na placa e na AV, `AV=also`): para o som só na AV, `waveboxctl momix`.
 
 - O `waveod` não sai se a placa some: roda em silêncio e abre de novo quando ela volta (a Momix, a cada segundo). O
   painel continua ligado, e a porta serial dele também é reaberta se trocar de número (`ttyUSB0` para `ttyUSB1`).
-- Os volumes (`AVVOL`, `MICVOL`, `PCMVOL`) e o ganho de entrada (`INGAIN`) ficam no `waveod.conf`.
+- Os volumes (`AVVOL`, `MICVOL`, `PCMVOL`) e o ganho de entrada (`INGAIN`) ficam no `wavebox.conf`.
 - **Ruído de "metralhadora" no fone da AV:** o plugue AV leva também vídeo composto. Sem o HDMI, a saída composta liga
   e o vídeo vaza no áudio. O `stv3000-audio.sh` a desliga (`/sys/class/drm/card*-Composite-1/status`).
 - O sistema de arquivos da box grava a cada 180 s: depois de uma queda de energia, o que foi alterado há pouco pode voltar
@@ -98,19 +97,19 @@ Momix-Cab é uma placa como outra qualquer (saída na placa e na AV, `AV=also`):
 
 ## NAM
 
-1. Copie o arquivo `.nam` para `/root/waveod-tvbox/nam/` (até 32 arquivos; o nome aparece com até 16 letras).
-2. `waveod restart`.
+1. Copie o arquivo `.nam` para `/root/wavebox/nam/` (até 32 arquivos; o nome aparece com até 16 letras).
+2. `waveboxctl restart`.
 3. No painel: bloco AMP, tipo **NAM**, escolha o modelo.
 
 Parâmetros: Gain, Volume e **Full**. Desligado usa o A2 Lite; ligado usa o A2 Full.
 
-- **`waveod vfx-arm64`:** o NAM roda dentro do próprio programa. Um **Full** roda num núcleo só dele e responde um bloco
+- **`wavebox`:** o NAM roda dentro do próprio programa. Um **Full** roda num núcleo só dele e responde um bloco
   depois: **+1,33 ms** (dois Full em série, +2,67 ms). São até dois ao mesmo tempo e, no paralelo e no dual, **um por
   fileira**: um Full a mais toca como Lite. No paralelo e no dual, a fileira com menos Full é atrasada o mesmo tanto (menos quando uma das
   fileiras está vazia). O limite de DSP passa a contar por fileira: o que é comum mais a fileira mais pesada.
-- **`waveod vfx-gp150`:** só um bloco por vez toca em Full, num processo separado, com 1,33 ms a mais de atraso.
+- **`wavebox-x32`:** só um bloco por vez toca em Full, num processo separado, com 1,33 ms a mais de atraso.
 
-Medido com a placa de som (`waveod vfx-arm64`, bloco de 1333 us, `periods 3`, sem tocar): dual com os 12 blocos ligados
+Medido com a placa de som (`wavebox`, bloco de 1333 us, `periods 3`, sem tocar): dual com os 12 blocos ligados
 (um Full e um Lite em cada fileira, dois cabs, gate, drive, EQ, chorus, delay e reverb), pior bloco de 1007 us e
 nenhum xrun em cerca de 90 s. O número de DSP na tela não muda com o Full: conta 22% por NAM, ligado ou não.
 
@@ -118,7 +117,7 @@ nenhum xrun em cerca de 90 s. O número de DSP na tela não muda com o Full: con
 
 **Ajustes** (firmware do cabo): a engrenagem, entre o salvar e o Wi-Fi na barra de cima, abre a tela com quatro abas: **Áudio**
 (ganho de entrada e de saída, volume da saída AV, mic e saída da Momix), **Rede** (Wi-Fi e cabo), **Disco** (`/`, RAM,
-modelos NAM) e **Sobre** (versões, kernel, temperatura). Os valores valem na hora e são gravados no `waveod.conf` ao
+modelos NAM) e **Sobre** (versões, kernel, temperatura). Os valores valem na hora e são gravados no `wavebox.conf` ao
 soltar o controle. O painel pede ao `waveod` por linhas `#cfg get | set CHAVE VALOR | save` e ele responde com `!cfg|...`
 (`src/platform/linux/settings.c`, `panel/src/ui_settings.cpp`). A tela está girada 180 graus.
 
@@ -133,8 +132,8 @@ lista da GP-150 como antes.
 
 | Sintoma | O que fazer |
 |---|---|
-| Sem som | `waveod status`; no modo `loop`, o bloco USB Loop está ligado? |
+| Sem som | `waveboxctl status`; no modo `loop`, o bloco USB Loop está ligado? |
 | Muito chiado com alto ganho | ligue o noise gate |
-| Painel não lista os efeitos | `waveod restart` |
-| Motor novo com problema | `waveod vfx-gp150` |
-| `Exec format error` | a box voltou ao kernel original: veja o kernel compat acima, ou use `waveod vfx-arm64` |
+| Painel não lista os efeitos | `waveboxctl restart` |
+| `wavebox` com problema | rodar o `wavebox-x32` por `run-box.sh` |
+| `Exec format error` | a box voltou ao kernel original: veja o kernel compat acima, ou use o `wavebox` (64 bits) |

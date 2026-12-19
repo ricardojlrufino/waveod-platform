@@ -1,9 +1,9 @@
 /*
- * The panel without the panel: its pedal.c and catalog.c (panel/src) against waveod-box over a serial line.
- *   panelcli TTY|- [-- waveod-box args...] < script
- * "-": a pseudo-terminal of its own, and waveod-box started on it (the command after --, --tty added).
+ * The panel without the panel: its pedal.c and catalog.c (panel/src) against wavebox-x32 over a serial line.
+ *   panelcli TTY|- [-- wavebox-x32 args...] < script
+ * "-": a pseudo-terminal of its own, and wavebox-x32 started on it (the command after --, --tty added).
  * Script, a line each: ready | state | names N | on MENU 0|1 | model MENU ID | knob MENU K V | preset N | save |
- * wait MS | restart (waveod-box again) | expect MENU ID ON | route MODE SPLIT MERGE | cell MENU CELL |
+ * wait MS | restart (wavebox-x32 again) | expect MENU ID ON | route MODE SPLIT MERGE | cell MENU CELL |
  * joint N V | expectroute MODE SPLIT MERGE | expectcell MENU CELL | expectjoint N V |
  * add MENU CELL ID | name TEXT | remove BLOCK | expectblock BLOCK MENU CELL | vfx FILE.VFX | vfx - (install it, or nothing; then the box lists the
  * effects again) | expectlist MENU ID (that effect is in the box's list). MENU of the commands above is a block once the box
@@ -53,7 +53,7 @@ static void poll_link(void)
     uint8_t in[1024];
     int status;
     if (child > 0 && waitpid(child, &status, WNOHANG) == child) {
-        printf("FAIL: waveod-box ended (%s %d)\n", WIFSIGNALED(status) ? "signal" : "status",
+        printf("FAIL: wavebox-x32 ended (%s %d)\n", WIFSIGNALED(status) ? "signal" : "status",
                WIFSIGNALED(status) ? WTERMSIG(status) : WEXITSTATUS(status));
         exit(1);
     }

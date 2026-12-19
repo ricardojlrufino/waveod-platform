@@ -1,4 +1,4 @@
-// A WebSocket to the box (waveod-arm64) or to a bridge: each binary message is one packet, as the USB or BLE wire would carry it.
+// A WebSocket to the box (wavebox) or to a bridge: each binary message is one packet, as the USB or BLE wire would carry it.
 // The server is the one to say which framing it speaks (see `protocol` in the URL query or the hello below); this file only moves bytes.
 import { TransportError, type Transport } from './types.ts';
 

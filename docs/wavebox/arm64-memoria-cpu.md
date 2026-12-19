@@ -1,7 +1,7 @@
 # vfx-arm64 na box: memória, CPU e troca de presets (medido em 2026-12-18)
 
 Box: Aquário STV-3000 (S905W, 4× A35, 1,9 GB), kernel `6.18.55-meson64-compat` (**com** CONFIG_COMPAT), overcommit 0,
-CommitLimit 984 MB, max_map_count 65530. Os números abaixo são do `waveod-arm64` / do loader `a64load.c`, em processo de 64 bits.
+CommitLimit 984 MB, max_map_count 65530. Os números abaixo são do `wavebox` / do loader `a64load.c`, em processo de 64 bits.
 
 ## O que NÃO foi medido
 
@@ -25,7 +25,7 @@ Fonte: o harness ficou no scratchpad da sessão, não está no repositório.
 - Arena de cada módulo: `memsz` = 2080 MB mapeados com `MAP_NORESERVE` (não conta no CommitLimit com overcommit 0).
 - Com `MCL_ONFAULT`, residente por efeito: **6 a 12 MB** (1 de 160 com 6 MB, 12 com 8 MB, 34 com 10 MB, 4 com 12 MB).
 - Cadeia de 9 blocos (os mais caros de cada categoria): **81,9 MB** de arena, **85,8 MB** de VmRSS, constante durante 60 s.
-- Troca de 200 presets com o `panelcli` (motor `waveod-arm64`): VmRSS estável em ~15 MB, 20 a 22 mapeamentos, nenhum OOM no `dmesg`.
+- Troca de 200 presets com o `panelcli` (motor `wavebox`): VmRSS estável em ~15 MB, 20 a 22 mapeamentos, nenhum OOM no `dmesg`.
 - O OOM anterior (1,83 GB residentes) vinha do `MCL_FUTURE` sem `ONFAULT`, que travava a arena inteira. Não reintroduzir.
 - `VmLck` no `/proc/PID/status` mostra ~17–19 GB com `ONFAULT`: é o tamanho virtual marcado, não memória residente. Não se assusta com ele.
 - Suspeita 1 (carregamento sob demanda): confirmada no código. `load()` em `a64_fx.c` carrega um módulo por bloco e `unload()` libera com
@@ -60,7 +60,7 @@ Esta cadeia é o pior caso por construção, não um preset real:
 média **1458 a 1465 µs**, pior 2387 µs, **70% dos blocos acima de 1333 µs**. Passar de 100% de custo dá estouro por definição; o
 loader não limita isso, a UI do GP-150 é que mostra o custo. Presets reais testados (`cost` 6 a 54 no `panelcli`) ficam bem abaixo.
 
-## Troca de presets (`panelcli`, `waveod-arm64 --card none`, 8 presets × 25 ciclos)
+## Troca de presets (`panelcli`, `wavebox --card none`, 8 presets × 25 ciclos)
 
 Com o motor 32 bits da box **parado**: 202 trocas, saída 0, 0 xruns, pior bloco 1620 µs, 26 blocos tardios, todos de CPU
 (1,5 a 1,6 ms de CPU, 0 page-faults). Não identifiquei qual preset/troca os provoca; o `cost` dos presets vai até 54.
@@ -71,7 +71,7 @@ um defeito do motor de 64 bits; teste de preset só vale com o outro motor parad
 
 ## Sessão de áudio real
 
-`waveod vfx-arm64` por 4 min (preset que estava na store): 0 xruns, pior bloco 838 a 873 µs de 1333. Depois voltei para `vfx-gp150`.
+`wavebox` (64 bits) por 4 min (preset que estava na store): 0 xruns, pior bloco 838 a 873 µs de 1333. Depois voltei ao `wavebox-x32`.
 
 ## Pendências
 

@@ -2,12 +2,12 @@
 # Flashes the panel (ESP32) that is plugged into the wavebox by USB, from the PC, over SSH.
 #   tools/flash-box.sh root@IP              build env cabo and flash it
 #   tools/flash-box.sh root@IP --previous   flash the firmware that was there before
-# Writes only the application (0x10000). usbsr-web also opens /dev/ttyUSB0 and "waveod stop" starts it again,
+# Writes only the application (0x10000). usbsr-web also opens /dev/ttyUSB0 and "waveboxctl stop" starts it again,
 # so it is stopped here: with it running, the writes fail. BAUD=115200 to go slower.
 set -eu
 box=${1:?usage: flash-box.sh root@IP [--previous]}
 previous=${2:-}
-dir=/root/waveod-tvbox
+dir=/root/wavebox
 quiet="-o LogLevel=ERROR"                       # no login banner
 cd "$(dirname "$0")/.."
 
@@ -24,14 +24,14 @@ ssh $quiet "$box" sh -s -- "$dir" "$image" "${BAUD:-921600}" <<'BOX'
 cd "$1" || exit 1
 trap '' PIPE HUP                                # a dropped SSH session must not leave the services stopped
 was_running=
-pgrep -x 'waveod-(box|arm64)' >/dev/null && was_running=1
+pgrep -x 'wavebox' >/dev/null && was_running=1
 services=
 restore() {
     [ -z "$services" ] || systemctl start $services
-    [ -z "$was_running" ] || ./waveod start
+    [ -z "$was_running" ] || ./waveboxctl start
 }
 trap restore EXIT
-[ -z "$was_running" ] || ./waveod stop || exit 1
+[ -z "$was_running" ] || ./waveboxctl stop || exit 1
 for s in usbsr-web usbsr; do
     systemctl is-active -q $s && services="$services $s"
 done

@@ -24,7 +24,7 @@ static constexpr int VFX_MAX = 200;
 
 const char *vfxSlot(int menu);
 
-// Qual pedal está ligado: a wavebox (waveod-arm64) traz as versões vfx-arm64; qualquer outra, as da GP-150.
+// Qual pedal está ligado: a wavebox (wavebox) traz as versões vfx-arm64; qualquer outra, as da GP-150.
 void vfxNative(bool on);
 bool vfxNative();
 bool vfxFits(const VfxItem &item);              // tem versão para o pedal ligado

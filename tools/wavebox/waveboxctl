@@ -1,31 +1,24 @@
 #!/bin/sh
-# On the box: start, stop and configure waveod-box or waveod-arm64 (waveod.conf beside them).
+# On the box: start, stop and configure wavebox (wavebox.conf beside it).
 dir=$(dirname "$(readlink -f "$0")")
 cd "$dir" || exit 1
-running() { pgrep -x 'waveod-(box|arm64)' >/dev/null || pgrep -f "[r]un-box.sh panel" >/dev/null; }
+running() { pgrep -x 'wavebox' >/dev/null || pgrep -f "[r]un-box.sh panel" >/dev/null; }
 stop() {
-    pkill -TERM -x 'waveod-(box|arm64)'
+    pkill -TERM -x 'wavebox'
     for i in $(seq 30); do running || return 0; sleep 1; done
-    echo "waveod did not stop"; exit 1
+    echo "wavebox did not stop"; exit 1
 }
 start() {
     running && return
     setsid nohup ./run-box.sh panel > box.log 2>&1 < /dev/null &
     sleep 3
-    pgrep -x 'waveod-(box|arm64)' >/dev/null || { echo "failed to start:"; tail -5 box.log; exit 1; }
+    pgrep -x 'wavebox' >/dev/null || { echo "failed to start:"; tail -5 box.log; exit 1; }
 }
 set_value() {
-    grep -q "^$1=" waveod.conf || echo "$1=" >> waveod.conf
-    sed -i "s|^$1=[^ ]*|$1=$2|" waveod.conf
+    grep -q "^$1=" wavebox.conf || echo "$1=" >> wavebox.conf
+    sed -i "s|^$1=[^ ]*|$1=$2|" wavebox.conf
 }
-# waveod.conf of older versions: OUTCARD= became AV=, and the engine "gp150" is now "vfx-gp150"
-migrate() {
-    grep -q '^AV=' waveod.conf || {
-        if grep -q '^OUTCARD=aq222' waveod.conf; then echo 'AV=only' >> waveod.conf; else echo 'AV=also' >> waveod.conf; fi
-    }
-    sed -i '/^OUTCARD=/d; s/^MOTOR=gp150\b/MOTOR=vfx-gp150/' waveod.conf
-}
-conf_value() { grep "^$1=" waveod.conf | sed "s/^$1=//; s/ .*//"; }
+conf_value() { grep "^$1=" wavebox.conf | sed "s/^$1=//; s/ .*//"; }
 # the first USB sound card that is plugged in (its id, the name ALSA uses: hw:ID)
 usb_cards() { sed -n 's/^ *[0-9][0-9]* \[\([^] ]*\) *\]: USB-Audio.*/\1/p' /proc/asound/cards; }
 usb_card() { usb_cards | head -1; }
@@ -49,10 +42,9 @@ plug() {
 }
 apply() {
     show
-    if running; then stop && start && echo "restarted"; else echo "stopped; applies on next: waveod start"; fi
+    if running; then stop && start && echo "restarted"; else echo "stopped; applies on next: waveboxctl start"; fi
 }
-show() { grep -E '^(AUTO|MOTOR|CARD|IN|OUT|AV|GANHO|PERIODOS)=' waveod.conf | sed 's/ *#.*//'; }
-migrate
+show() { grep -E '^(AUTO|CARD|IN|OUT|AV|GANHO|PERIODOS)=' wavebox.conf | sed 's/ *#.*//'; }
 case "$1" in
     start) start && echo "running (usbsr and gpchain stopped)" ;;
     stop) stop && echo "stopped; previous services restarted" ;;
@@ -62,40 +54,34 @@ case "$1" in
     loop) set_value AUTO 0; profile GP150; apply ;;
     direct) set_value AUTO 0; profile GP150; set_value IN 2; set_value OUT 1,2; apply ;;
     card)
-        [ -n "$2" ] || { echo "usage: waveod card NAME [IN [OUT_L,OUT_R]]   (names: cat /proc/asound/cards)"; exit 2; }
+        [ -n "$2" ] || { echo "usage: waveboxctl card NAME [IN [OUT_L,OUT_R]]   (names: cat /proc/asound/cards)"; exit 2; }
         set_value AUTO 0; profile "$2"
         [ -z "$3" ] || set_value IN "$3"
         [ -z "$4" ] || set_value OUT "$4"
         apply ;;
     av)
-        case "$2" in also|only|off) set_value AV "$2"; apply ;; *) echo "usage: waveod av also|only|off"; exit 2 ;; esac ;;
+        case "$2" in also|only|off) set_value AV "$2"; apply ;; *) echo "usage: waveboxctl av also|only|off"; exit 2 ;; esac ;;
     momix)      # kept for the panel: the Momix-Cab, its sound out of the AV (av) or out of the card (usb)
         set_value AUTO 0; profile MomixCab
         case "${2:-av}" in
             av) set_value AV only ;;
             usb) set_value AV off ;;
-            *) echo "usage: waveod momix [av|usb]"; exit 2 ;;
+            *) echo "usage: waveboxctl momix [av|usb]"; exit 2 ;;
         esac
         apply ;;
-    vfx-arm64|vfx-gp150)
-        [ "$1" = vfx-arm64 ] && [ ! -x waveod-arm64 ] && { echo "waveod-arm64 is not installed"; exit 1; }
-        set_value MOTOR "$1"; apply ;;
     gain)
-        echo "$2" | grep -qE '^([0-3](\.[0-9]+)?)$' || { echo "usage: waveod gain 0.3 (0 to 3)"; exit 2; }
+        echo "$2" | grep -qE '^([0-3](\.[0-9]+)?)$' || { echo "usage: waveboxctl gain 0.3 (0 to 3)"; exit 2; }
         set_value GANHO "$2"; apply ;;
     periods)
-        echo "$2" | grep -qE '^[2-8]$' || { echo "usage: waveod periods 3 (2 to 8)"; exit 2; }
+        echo "$2" | grep -qE '^[2-8]$' || { echo "usage: waveboxctl periods 3 (2 to 8)"; exit 2; }
         set_value PERIODOS "$2"; apply ;;
     status|"")
-        if pgrep -x 'waveod-(box|arm64)' >/dev/null; then echo "running"; else echo "stopped"; fi
+        if pgrep -x 'wavebox' >/dev/null; then echo "running"; else echo "stopped"; fi
         show
         grep '^audio: [0-9]' box.log 2>/dev/null | tail -1
         grep '^levels' box.log 2>/dev/null | tail -1 ;;
     log) tail -f box.log ;;
-    *) echo "waveod [status | start | stop | restart | auto | loop | direct | card NAME | av MODE | vfx-gp150 | vfx-arm64 | gain X | periods N | log]"
-       echo "  Engine (the effects):"
-       echo "    vfx-gp150:  the GP-150 modules (the Valeton firmware), presets in data/store"
-       echo "    vfx-arm64:  the native 64-bit engine with the GP-150 modules translated to AArch64, presets in data/vfx-arm64-store"
+    *) echo "waveboxctl [status | start | stop | restart | auto | loop | direct | card NAME | av MODE | gain X | periods N | log]"
        echo "  Sound card (which one the guitar comes in and the sound goes out):"
        echo "    auto:       any USB sound card that is plugged in (the GP-150 has its own channels; any other: input 1, outputs 1/2)"
        echo "    card NAME:  one card for good (NAME from /proc/asound/cards) [IN [OUT_L,OUT_R]]"

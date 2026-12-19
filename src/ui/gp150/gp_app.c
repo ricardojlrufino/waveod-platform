@@ -102,7 +102,7 @@ int gp_app_ordinal(int block)
     return n > 1 ? at : 0;
 }
 
-/* The chain's DSP with `block` on at `cost` (block -1: as it is). waveod-arm64 runs the two lanes of a parallel or dual
+/* The chain's DSP with `block` on at `cost` (block -1: as it is). wavebox runs the two lanes of a parallel or dual
    routing on two cores: what counts is what both share plus the heavier lane. */
 static int cost_with(int block, int cost)
 {

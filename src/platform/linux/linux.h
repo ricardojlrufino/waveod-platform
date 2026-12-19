@@ -51,8 +51,8 @@ int nam_is(const uint8_t *entry);
 int nam_load(int block, const uint8_t *entry);  /* 0 = it did not load */
 void nam_unload(int block);
 void nam_report(void);
-int nam_delay(int block);                       /* waveod-arm64: blocks its result comes late by (A2 Full) */
-void nam_keep_lite(int block, int on);          /* waveod-arm64: this one does not play Full now */
+int nam_delay(int block);                       /* wavebox: blocks its result comes late by (A2 Full) */
+void nam_keep_lite(int block, int on);          /* wavebox: this one does not play Full now */
 void nam_process(int block, float *io, const float *knobs, int enabled);
 
 /* ir.c: each DIR/NN-name.wav (48 kHz, mono or the first channel) as a model of the CAB menu, after the factory's
@@ -67,7 +67,7 @@ const char *ir_name(int i);
 int ir_slot(int i);                             /* NN */
 uint32_t ir_word(int i);                        /* what CAB IR's Init takes: the response starts 4 bytes after */
 
-/* ir_conv.c (waveod-arm64, WAVEOD_A64): the IRs ir.c read, convolved here, as models of the CAB menu after the others */
+/* ir_conv.c (wavebox, WAVEOD_A64): the IRs ir.c read, convolved here, as models of the CAB menu after the others */
 const int32_t *ir_samples(int i);               /* ir.c: the response of IR i */
 void irc_setup(void);                           /* after ir_scan: the entries */
 const uint8_t *irc_entry(int i);                /* 0 past the last */

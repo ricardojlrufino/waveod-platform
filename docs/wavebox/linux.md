@@ -1,11 +1,11 @@
-# waveod-box: a GP-150 como processo na wavebox
+# wavebox-x32: a GP-150 como processo na wavebox
 
 Código: `src/platform/linux/` (armhf), painel em `panel/` (cópia do wt32-sc01-waveod, env `cabo`).
 
 ## Montar e testar no PC
 
     tools/wavebox/fxprobe/nambench.sh <linux-gp150/scripts/namhost>   # fontes e objetos do NAM em .local/nam
-    tools/wavebox/build.sh                                            # .local/box/waveod-box
+    tools/wavebox/build.sh                                            # .local/box/wavebox-x32
     tools/wavebox/test.sh                                             # qemu + pedal.c do painel por um pty
     tools/wavebox/test.sh tools/wavebox/switch.test                     # trocas seguidas com e sem NAM
     (cd panel && pio run -e cabo)
@@ -14,7 +14,7 @@ Código: `src/platform/linux/` (armhf), painel em `panel/` (cópia do wt32-sc01-
 
 ## Rodar na box
 
-    waveod-box --data DIR --store ARQUIVO --nam DIR --tty /dev/ttyUSB0
+    wavebox-x32 --data DIR --store ARQUIVO --nam DIR --tty /dev/ttyUSB0
 
 Padrões: `--card GP150 --in 2 --out 1,2 --periods 3 --out-gain 0.3 --cpu 3 --rt 80`. Cada `DIR/x.nam` vira um
 modelo do bloco AMP (só o A2 Lite), com Gain e Volume.
@@ -29,7 +29,7 @@ modelo do bloco AMP (só o A2 Lite), com Gain e Volume.
 
 ## Medido na box (kernel 6.18.55-meson64-compat, placa GP150, 2026-12-16)
 
-`tools/wavebox/run-box.sh` para os serviços de áudio, roda o `panelcli` (o `pedal.c` do painel) contra o `waveod-box`
+`tools/wavebox/run-box.sh` para os serviços de áudio, roda o `panelcli` (o `pedal.c` do painel) contra o `wavebox-x32`
 e religa os serviços. Scripts: `box.test` (~2 min com 20 trocas) e `save.test` (30 gravações).
 
 - Preset "Clean amp" com NAM lite (MasterOF): bloco normal ~0,5 ms, pior 574 us de 1333; 0 xruns.
@@ -44,20 +44,20 @@ traz o stub). Conectou pelo cabo e leu o preset 1. Firmware anterior (4 MB, com 
 
     esptool --chip esp32 --no-stub --port /dev/ttyUSB0 --baud 921600 write_flash 0 panel-before.bin
 
-Na box: `waveod start` / `waveod stop` (religa os serviços).
+Na box: `waveboxctl start` / `waveboxctl stop` (religa os serviços).
 
 ## Presets do original (.prst)
 
     python tools/wavebox/preset-converter.py "GP-150 Firmware V1.1.1.bin" .local/presets Backup/*.prst   # venv do fx-studio
-    ./waveod-box --data data --store data/store --import presets/*.wp                      # na box, com ele parado
+    ./wavebox-x32 --data data --store data/store --import presets/*.wp                      # na box, com ele parado
 
 O número no nome do arquivo é o preset. IR de usuário (CAB) e captura no NS entram desligados. Em 2026-12-16 os 12
 de `Backup/` foram gravados na box; o arquivo anterior está em `data/store.before-import`.
 
 ## Ligação com a pedaleira e configuração
 
-Padrão (`tools/wavebox/waveod.conf`): entrada 7 e saídas 5/6, o laço do bloco AMP "USB Loop" (firmware com USB Loop). O
-bloco ligado põe a box no lugar da guitarra; desligado, só a pedaleira toca. Na box, o comando `waveod`
+Padrão (`tools/wavebox/wavebox.conf`): entrada 7 e saídas 5/6, o laço do bloco AMP "USB Loop" (firmware com USB Loop). O
+bloco ligado põe a box no lugar da guitarra; desligado, só a pedaleira toca. Na box, o comando `waveboxctl`
 (`status`, `stop`, `start`, `loop`, `direct`, `gain X`, `periods N`).
 
 `direct` (entrada 2, saídas 1/2) soma a box depois da cadeia da pedaleira: medido em 2026-12-16, a cadeia fica muda
@@ -72,7 +72,7 @@ env `cabo`). Na box: `05-WALK2N.wav` (003) e `06-Justice_IR.wav` (007, escolha d
 
 ## XRUN na tela
 
-O `waveod-box` manda `!xruns N` (texto entre os quadros) a cada 500 ms; o painel mostra sob o DSP.
+O `wavebox-x32` manda `!xruns N` (texto entre os quadros) a cada 500 ms; o painel mostra sob o DSP.
 
 ## Não testado
 
@@ -93,7 +93,7 @@ A opção "saída R = cópia de L" anula a segunda linha no dual.
 ## Gravar o painel pela box no kernel 6.18.55
 
 `panel/tools/flash-box.sh root@IP` (do PC). As escritas longas falhavam porque o `usbsr-web` também abre a
-`/dev/ttyUSB0`, e o `waveod stop` o religa. Com ele parado, 3 escritas seguidas a 921600 passaram, 18 s cada
+`/dev/ttyUSB0`, e o `waveboxctl stop` o religa. Com ele parado, 3 escritas seguidas a 921600 passaram, 18 s cada
 (2026-12-16). A reinicialização da box durante uma gravação anterior não foi explicada. Precisa do esptool do
 PlatformIO (tem o stub; o do Debian não).
 
@@ -101,7 +101,7 @@ PlatformIO (tem o stub; o do Debian não).
 
 No bloco NAM, o parâmetro **Full** (ON/OFF, desligado por padrão, salvo no preset) troca o A2 Lite pelo modelo grande.
 O Full não cabe em 32 bits, então roda no `waveod-nam` (64 bits, núcleo 2, `src/platform/linux/nam_helper.cpp`), que o
-`waveod-box` inicia quando o encontra ao lado dele; sem ele o parâmetro não aparece. Os dois trocam o áudio por
+`wavebox-x32` inicia quando o encontra ao lado dele; sem ele o parâmetro não aparece. Os dois trocam o áudio por
 `/dev/shm/waveod-nam`. Com Full o bloco atrasa 64 amostras (1,33 ms); o áudio espera até 600 us pelo resultado; se não vier, sai o Lite (a emenda estala
 e não conta como xrun)
 (`nam full: N blocks, M late` no `box.log`). Só um bloco por vez toca em Full. `tools/wavebox/build.sh` gera os dois;
@@ -110,7 +110,7 @@ copiar os dois para a box.
 Os 9 dão a saída do módulo bit a bit no PC (qemu); só o UK 50JP foi medido na box.
 
 Medido em 2026-12-16: `waveod-nam` sozinho no ritmo do áudio, 180 s por núcleo, média 917 us, pior 1047 us de 1333.
-Dentro do `waveod-box`, cerca de 7 min em Full: 4 blocos atrasados, 0 xruns. Não testado: o som (comparação ou escuta),
+Dentro do `wavebox-x32`, cerca de 7 min em Full: 4 blocos atrasados, 0 xruns. Não testado: o som (comparação ou escuta),
 a chave no painel real, dual com dois NAM, sessão longa.
 
 **Uma reinicialização sem explicação:** a primeira execução do teste com Full derrubou a box, sem log (perdeu-se o que
@@ -119,7 +119,7 @@ não tinha ido para o disco). As duas seguintes, iguais ou mais longas, passaram
 ## Depois que a box reinicia
 
 Ela volta no kernel original, sem 32 bits, e o `waveod` falha com `Exec format error`. Do PC:
-`tools/wavebox/kernel/try.sh root@IP compat` e, na box, `waveod start`.
+`tools/wavebox/kernel/try.sh root@IP compat` e, na box, `waveboxctl start`.
 
 
 ## Efeitos em C (nativos)
@@ -140,18 +140,18 @@ Medido em 2026-12-16 (média por bloco de 64, limite 1333 us; o áudio de saída
 
 ## Versão nativa em 64 bits (AArch64)
 
-`tools/wavebox/arm64/build-box.sh` gera `.local/arm64/waveod-arm64` (aarch64): o mesmo app, painel, presets e rotas, com
+`tools/wavebox/arm64/build-box.sh` gera `.local/arm64/wavebox` (aarch64): o mesmo app, painel, presets e rotas, com
 os módulos da GP-150 traduzidos para AArch64 (`tools/wavebox/a64pack.py`, carregados por `src/platform/linux/a64_fx.c`) no lugar dos módulos da fábrica. Não usa `library.bin` nem
 `cabs.bin`; dê a ele um `--store` próprio (os ids dos efeitos são outros). O binário é GPL-3.0-only.
 
-    panelcli - -- ./waveod-arm64 --store data/vfx-arm64-store --card none < tools/wavebox/vfx-arm64.test     # na box
+    panelcli - -- ./wavebox --store data/vfx-arm64-store --card none < tools/wavebox/vfx-arm64.test     # na box
 
 Ainda faltam: NAM e IRs do usuário; no painel, esconder o catálogo de fábrica que ele traz embutido e dar nome à caixa e ao volume em uso. O Cab (16 parâmetros) e o EQ
 paramétrico (18) ficam com os últimos no valor padrão: os presets guardam 15.
 
-Na box, o mesmo comando `waveod` alterna os dois motores (guardado em `MOTOR=` no `waveod.conf`): `waveod vfx-arm64` usa o
-`waveod-arm64` com os presets em `data/vfx-arm64-store`; `waveod vfx-gp150` volta ao `waveod-box` com os presets em `data/store`.
+Na box, o `waveboxctl` sobe o `wavebox` (64 bits) com os presets em `data/vfx-arm64-store`. O `wavebox-x32` (32 bits, presets em `data/store`)
+não tem mais escolha no `wavebox.conf`: roda-se à mão, por `run-box.sh`.
 
 O painel precisa do firmware desta branch (`panel/tools/flash-box.sh root@IP`): a box avisa que o catálogo é todo dela
-(bit 1 da resposta de cada lista) e o painel esconde a lista embutida da GP-150 e a loja VFX. Com o `waveod-box` o
+(bit 1 da resposta de cada lista) e o painel esconde a lista embutida da GP-150 e a loja VFX. Com o `wavebox-x32` o
 painel continua como antes.

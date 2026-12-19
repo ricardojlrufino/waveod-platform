@@ -4,8 +4,8 @@
  * other way):
  *     #cfg get              answer: one line, "!cfg|key=value|key=value..."
  *     #cfg set KEY VALUE    sets it now, answers as get
- *     #cfg save             keeps the values in waveod.conf, which run-box.sh reads when it starts
- * Keys: restart (set only: box = reboot the wavebox), card (set only: auto, gp150, momix, momixusb: runs "./waveod auto|loop|momix", which restarts this program),
+ *     #cfg save             keeps the values in wavebox.conf, which run-box.sh reads when it starts
+ * Keys: restart (set only: box = reboot the wavebox), card (set only: auto, gp150, momix, momixusb: runs "./waveboxctl auto|loop|momix", which restarts this program),
  * ingain outgain (this program's gains) av (the box's analog output) mic pcm (the Momix-Cab's capture and
  * playback volume), 0..100. Main thread only: the mixers go through the ALSA library, no process is started but "iw".
  */
@@ -43,7 +43,7 @@
 #define AV_MIXER "ACODEC"
 #define MOMIX    "MomixCab"
 
-static const char *conf_path = "waveod.conf", *nam_dir;
+static const char *conf_path = "wavebox.conf", *nam_dir;
 
 void settings_init(const char *conf, const char *nam)
 {
@@ -103,7 +103,7 @@ out:
     return result;
 }
 
-/* ---- waveod.conf: KEY=value, the rest of the line (a comment) kept ---- */
+/* ---- wavebox.conf: KEY=value, the rest of the line (a comment) kept ---- */
 
 static void conf_set(const char *key, const char *value)
 {
@@ -145,7 +145,7 @@ static void conf_set(const char *key, const char *value)
         unlink(tmp);
 }
 
-/* the value of KEY in waveod.conf, up to the first blank; "" if there is none */
+/* the value of KEY in wavebox.conf, up to the first blank; "" if there is none */
 static void conf_get(const char *key, char *value, size_t size)
 {
     char line[256];
@@ -164,7 +164,7 @@ static void conf_get(const char *key, char *value, size_t size)
 }
 
 /* what the panel offers for the card: auto | gp150 | momix (sound only out of the box's AV) | momixusb; any other card
-   waveod uses (waveod card NAME) shows as gp150 */
+   waveod uses (waveboxctl card NAME) shows as gp150 */
 static const char *card_mode(void)
 {
     char v[32], out[32];
@@ -176,13 +176,13 @@ static const char *card_mode(void)
     return !strcmp(v, "MomixCab") ? (!strcmp(out, "only") ? "momix" : "momixusb") : "gp150";
 }
 
-/* the "waveod" command does it, and restarts this program: it is started on its own, so it outlives it */
+/* the "waveboxctl" command does it, and restarts this program: it is started on its own, so it outlives it */
 static void choose_card(const char *mode)
 {
-    const char *cmd = !strcmp(mode, "auto")      ? "./waveod auto"
-                      : !strcmp(mode, "gp150")   ? "./waveod loop"
-                      : !strcmp(mode, "momix")   ? "./waveod momix av"
-                      : !strcmp(mode, "momixusb") ? "./waveod momix usb" : 0;
+    const char *cmd = !strcmp(mode, "auto")      ? "./waveboxctl auto"
+                      : !strcmp(mode, "gp150")   ? "./waveboxctl loop"
+                      : !strcmp(mode, "momix")   ? "./waveboxctl momix av"
+                      : !strcmp(mode, "momixusb") ? "./waveboxctl momix usb" : 0;
     char line[96];
     if (!cmd || !strcmp(mode, card_mode()))
         return;
@@ -192,7 +192,7 @@ static void choose_card(const char *mode)
 }
 
 /* the box restarts: the disk is written first (the root file system commits every 180 s), the answer goes out, then
-   systemctl, from a shell of its own. The waveod.service brings this program back */
+   systemctl, from a shell of its own. The wavebox.service brings this program back */
 static void restart_box(void)
 {
     sync();
@@ -535,9 +535,9 @@ static int vnc_line(const char *line, char *reply, int size)
     char cmd[8] = "", ips[96] = "";
     sscanf(line + 4, " %7s", cmd);
     if (!strcmp(cmd, "on"))
-        (void)system("systemctl start --no-block waveod-vnc");
+        (void)system("systemctl start --no-block wavebox-vnc");
     else if (!strcmp(cmd, "off"))
-        (void)system("systemctl stop --no-block waveod-vnc");
+        (void)system("systemctl stop --no-block wavebox-vnc");
     else if (strcmp(cmd, "get"))
         return 0;
     int run = 0, s = socket(AF_INET, SOCK_STREAM, 0);

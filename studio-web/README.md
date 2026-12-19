@@ -6,7 +6,7 @@ waveod Studio as a stand-alone web page: no Python, no pywebview. The page talks
 |---|---|---|
 | Web MIDI | USB MIDI SysEx | QME-200 and GP-150 on USB (Chrome, Edge, Opera) |
 | Web Bluetooth | the editor's GATT channel, service `0809`, characteristic `af40` | GP-150 and the box, through the panel's Bluetooth |
-| WebSocket | the same packets, one per binary message | `waveod-arm64` on the wavebox |
+| WebSocket | the same packets, one per binary message | `wavebox` on the wavebox |
 
 Two protocols run over them, one driver each, behind the `Backend` interface of `studio/ui/src/lib/api.ts`:
 
@@ -60,7 +60,7 @@ texts) are not ported yet: they belong to the `Backend` adapter (step 5).
 
 2. Drums. A WebSocket bridge to the emulator (`tools/emu.py`) to test against the firmware itself.
 3. The Suite driver: BLE / USB framing (7F crc total offset seq part, ACKs, repeats), the messages of `suite_protocol.md`.
-4. The box's WebSocket server in `waveod-arm64` (it carries the Suite's packets; it needs the choice of port, who may connect,
+4. The box's WebSocket server in `wavebox` (it carries the Suite's packets; it needs the choice of port, who may connect,
    and no listening on the network without a switch).
 5. Move the Svelte interface (`studio/ui`) here, its `Backend` implemented by the drivers; screens a protocol does not cover
    are hidden. File dialogs become `<input type=file>` and downloads; NAM and IR conversion (`nam.py`, `irs.py`, `pack.py`)
@@ -78,5 +78,5 @@ texts) are not ported yet: they belong to the `Backend` adapter (step 5).
 ## The box (GP-150 engine)
 
 The box's firmware answers the same group 0xF (the subset in `docs/wavebox/editor.md`: info, presets with move / copy / erase, describe, and the VFX effects, `vfx_slots`,
-`vfx_about`, `vfx_write`, `vfx_reload`), over a WebSocket (`waveod-arm64 --ws 8765`). `info().engine` says `gp150` there. `npm test` compiles that
+`vfx_about`, `vfx_write`, `vfx_reload`), over a WebSocket (`wavebox --ws 8765`). `info().engine` says `gp150` there. `npm test` compiles that
 server with the engine stubbed (`tests/box/harness.c`) and runs the Pedal against it (`tests/box.e2e.test.ts`; skipped without `cc`).

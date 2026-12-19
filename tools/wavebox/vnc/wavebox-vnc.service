@@ -1,10 +1,10 @@
 [Unit]
-Description=waveod-vnc: a web browser on a virtual screen, shown over VNC to the panel
+Description=wavebox-vnc: a web browser on a virtual screen, shown over VNC to the panel
 After=network.target
 
 [Service]
 Type=simple
-ExecStart=/usr/local/sbin/waveod-vnc.sh
+ExecStart=/usr/local/sbin/wavebox-vnc.sh
 KillMode=control-group
 # the sound has the box first: the browser gets what is left
 Nice=10

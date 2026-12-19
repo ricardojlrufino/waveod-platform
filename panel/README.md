@@ -47,8 +47,8 @@ tools/flash-box.sh root@<box IP> --previous   # go back to the firmware that was
 It copies the firmware to the box, stops `waveod` and `usbsr-web`, writes only the application (at `0x10000`) at 921600 baud,
 checks the hash and starts again what was running. The write takes about 20 s; the panel screen stays black meanwhile.
 
-`usbsr-web` also opens the serial port, and `waveod stop` starts it again: with it running, long writes fail. It needs the
-PlatformIO `esptool` (with the flasher stub) in `/root/waveod-tvbox/esptool-pio`; the Debian package has no stub.
+`usbsr-web` also opens the serial port, and `waveboxctl stop` starts it again: with it running, long writes fail. It needs the
+PlatformIO `esptool` (with the flasher stub) in `/root/wavebox/esptool-pio`; the Debian package has no stub.
 
 ## wavebox (USB Loop)
 
@@ -57,7 +57,7 @@ wavebox (`usbsr`, project `linux-gp150/usb-send-return`). Controls include start
 volume, and per-amp model, lite/full mode, IR, pan, level, and mute. Model, IR, and lite/full changes only take effect after
 APLICAR (Apply), which restarts audio on the box.
 
-On the cable, `waveod-box` also sends `!cpu N` every 500 ms: its longest audio block of that interval, as a percentage of the
+On the cable, `wavebox-x32` also sends `!cpu N` every 500 ms: its longest audio block of that interval, as a percentage of the
 block time. The edit screen draws it as a bar behind the DSP figure (red above 90); with the pedal there is no bar. The NAM
 Full process, on another core, is not counted.
 

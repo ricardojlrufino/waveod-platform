@@ -4,12 +4,12 @@
     python3 a64convert.py FILE.vfx OUTDIR            writes OUTDIR/<id>.va64 (and prints the block, the id and the name)
     python3 a64convert.py FILE.vfx OUTDIR --vfx      also OUTDIR/<id>.vfx: the container for the target vfx-arm64
     python3 a64convert.py FILE.bin OUTDIR --container   FILE.bin is the gp150 container itself (what the panel sends, put
-        together); writes OUTDIR/<id>.vfx64: the container of the target vfx-arm64, which waveod-arm64 keeps in its slots' place
+        together); writes OUTDIR/<id>.vfx64: the container of the target vfx-arm64, which wavebox keeps in its slots' place
 
 It is what a64pack.py does for the modules of the firmware, with the module taken from the container instead (the record of the
 target gp150 is a library entry, tools/gp150/core/library.py) and the window of its block from the table below (the firmware's
 own, read by core/app.py find_windows). Runs on the box: python3, capstone (python3-capstone) and the aarch64 `as` / `objcopy`
-(binutils); on the PC without them the docker image waveod-arm64 is used. The translation is a64xlate.py's, bit-exact with the
+(binutils); on the PC without them the docker image wavebox is used. The translation is a64xlate.py's, bit-exact with the
 emulator (a64check.py); a module it cannot translate is refused (a64xlate.Unsupported) and nothing is written.
 """
 import base64

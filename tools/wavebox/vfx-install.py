@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Put .vfx effects (the build for the target vfx-arm64) in the slots of waveod-arm64's store, as the panel would.
+"""Put .vfx effects (the build for the target vfx-arm64) in the slots of wavebox's store, as the panel would.
 
     vfx-install.py STORE FILE.vfx ...       install (replaces an installed effect with the same identifier and block)
     vfx-install.py STORE --list             what the slots hold
     vfx-install.py STORE --remove 0xID      empty the slots of an effect
 
-STORE is the file waveod-arm64 is given with --store (data/vfx-arm64-store on the box). The effects show up at the next start of
-waveod (`waveod restart`); the panel does the same over the link and asks for that restart. Python 3 only.
+STORE is the file wavebox is given with --store (data/vfx-arm64-store on the box). The effects show up at the next start of
+waveod (`waveboxctl restart`); the panel does the same over the link and asks for that restart. Python 3 only.
 """
 import base64
 import json
@@ -20,7 +20,7 @@ HEADER = struct.Struct('<4sHHII16sHBBI24s')           # 64 bytes: the container'
 PART = struct.Struct('<BBHIII')
 BLOCKS = ('gate', 'pre', 'wah', 'drive', 'amp', 'eq', 'mod', 'delay', 'reverb')
 TARGET = 'vfx-arm64'
-TARGETS = (TARGET, 'gp150')        # waveod-arm64 converts a container of the GP-150 when it starts (a64convert.py)
+TARGETS = (TARGET, 'gp150')        # wavebox converts a container of the GP-150 when it starts (a64convert.py)
 
 
 def container_of(path):

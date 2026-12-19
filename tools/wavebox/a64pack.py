@@ -4,10 +4,10 @@
     python3 a64pack.py FIRMWARE.bin OUTDIR [NAME ...]         one OUTDIR/<menu>-<name>.vfx per module
 
 Each module is translated by a64xlate.py (Thumb-2 + VFP -> AArch64, its own arena, no change to what it computes), assembled
-in the waveod-arm64 container, and wrapped in the record of the target (the format of the SDK's targets/vfx-arm64/pack.py:
+in the wavebox container, and wrapped in the record of the target (the format of the SDK's targets/vfx-arm64/pack.py:
 "VA64", the metadata, no relocations, the image) and in a container. Only the nine blocks the box lists are made (the menus
 PRE WAH DST AMP NR EQ MOD DLY RVB); NS, CAB and VOL are engines of the pedal's own that the box replaces.
-Needs: capstone (a venv), docker with the waveod-arm64 image (the assembler), the SDK of the effects beside the repository
+Needs: capstone (a venv), docker with the wavebox image (the assembler), the SDK of the effects beside the repository
 (tonefx-vfx-effects-sdk) for its container writer.
 """
 import base64
@@ -35,7 +35,7 @@ KNOB = struct.Struct('<4f H 4B 2H H')
 BLOCK_OF_MENU = {0: 'pre', 1: 'wah', 2: 'drive', 4: 'amp', 5: 'gate', 7: 'eq', 8: 'mod', 9: 'delay', 10: 'reverb'}
 BLOCKS = ('gate', 'pre', 'wah', 'drive', 'amp', 'eq', 'mod', 'delay', 'reverb')
 NAME_LEN, CATEGORY_LEN, PARAM_LEN = 23, 11, 11
-IMAGE = 'waveod-arm64'
+IMAGE = 'wavebox'
 LOW = 0x3e000                          # the lowest address any module uses is 0x3e200 (the PRE window): the image stays below it
 
 

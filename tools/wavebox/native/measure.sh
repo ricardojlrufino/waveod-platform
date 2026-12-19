@@ -1,6 +1,6 @@
 #!/bin/sh
 # From the PC: chains timed on the box at the audio's pace (20 s each), with the factory modules (WAVEOD_NATIVE=0) and
-# with the C ports, and the hash of each one's audio. After ../fxprobe/build.sh. Runs beside a running waveod-box, on
+# with the C ports, and the hash of each one's audio. After ../fxprobe/build.sh. Runs beside a running wavebox-x32, on
 # CPU 1.      measure.sh root@BOX
 set -e
 box=${1:?usage: measure.sh root@BOX}

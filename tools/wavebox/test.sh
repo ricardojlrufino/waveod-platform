@@ -1,7 +1,7 @@
 #!/bin/sh
-# waveod-arm64 (the box's engine, vfx-arm64) under qemu, no sound card, driven by the panel's own code: panel/src/pedal_box.c speaks
+# wavebox (the box's engine, vfx-arm64) under qemu, no sound card, driven by the panel's own code: panel/src/pedal_box.c speaks
 # waveOD's group 0xF over a pty, as the panel does over the cable. tools/wavebox/test.sh [script]
-# Needs .local/arm64/waveod-arm64 (arm64/build-box.sh), qemu-aarch64-static, gcc; models in .local/nam/*.nam. WAVEOD_VFX_DIR: the folder
+# Needs .local/arm64/wavebox (arm64/build-box.sh), qemu-aarch64-static, gcc; models in .local/nam/*.nam. WAVEOD_VFX_DIR: the folder
 # of *.va64 (default: UnpackedEffects/CONVERTE_VFX beside the repo's firmware tree).
 set -e
 repo=$(cd "$(dirname "$0")/../.." && pwd)
@@ -12,5 +12,5 @@ export WAVEOD_VFX_DIR=${WAVEOD_VFX_DIR:-$(cd "$repo/../.." && pwd)/UnpackedEffec
 cd "$repo"
 gcc -std=gnu11 -O2 -Wall -DPEDAL_UART -Ipanel/src -Ipanel/include -Isrc tools/wavebox/panelcli.c panel/src/pedal_box.c \
     panel/src/catalog.c src/editor/lzo.c -lm -o .local/test/panelcli
-timeout 600 .local/test/panelcli - -- qemu-aarch64-static .local/arm64/waveod-arm64 --store .local/test/store.bin \
+timeout 600 .local/test/panelcli - -- qemu-aarch64-static .local/arm64/wavebox --store .local/test/store.bin \
     --nam .local/test/nam --ir .local/irs --card none < "$script"

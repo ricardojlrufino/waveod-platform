@@ -1,13 +1,13 @@
 #!/bin/sh
 # A web browser on a virtual screen as big as the panel's (480x320), shown over VNC (port 5900) for the panel (ESP32) to
-# navigate: the panel turns waveod-vnc.service on and off ("#vnc on|off" on the serial line, src/platform/linux/settings.c).
-# /etc/default/waveod-vnc may set WIDTH, HEIGHT, URL (the first page), ALLOW (the networks x11vnc lets in).
-[ -f /etc/default/waveod-vnc ] && . /etc/default/waveod-vnc
+# navigate: the panel turns wavebox-vnc.service on and off ("#vnc on|off" on the serial line, src/platform/linux/settings.c).
+# /etc/default/wavebox-vnc may set WIDTH, HEIGHT, URL (the first page), ALLOW (the networks x11vnc lets in).
+[ -f /etc/default/wavebox-vnc ] && . /etc/default/wavebox-vnc
 W=${WIDTH:-480}
 H=${HEIGHT:-320}
 URL=${URL:-about:blank}
 ALLOW=${ALLOW:-127.,10.,192.168.,172.16.,172.17.,172.18.,172.19.,172.2,172.30.,172.31.}
-export DISPLAY=:1 HOME=/var/lib/waveod-vnc
+export DISPLAY=:1 HOME=/var/lib/wavebox-vnc
 mkdir -p "$HOME"
 Xvfb "$DISPLAY" -screen 0 "${W}x${H}x16" -nolisten tcp &
 for i in $(seq 50); do [ -S /tmp/.X11-unix/X1 ] && break; sleep 0.1; done

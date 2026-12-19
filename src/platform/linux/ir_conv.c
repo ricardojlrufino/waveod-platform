@@ -1,5 +1,5 @@
 /*
- * User IRs as models of the CAB menu in waveod-arm64 (the engine "vfx-arm64"): the WAVs ir.c read (NN-name.wav, 48 kHz)
+ * User IRs as models of the CAB menu in wavebox (the engine "vfx-arm64"): the WAVs ir.c read (NN-name.wav, 48 kHz)
  * are convolved here, 2048 taps at most, direct form (a block is 64 frames: 64 x 2048 products a channel, a few
  * tens of microseconds in NEON). Each gets a library entry made here, as nam_block.c does for the captures, so the
  * panel lists it under CAB with no change there. One knob, Level: -12..+12 dB at 0..100. The IR is scaled to unit

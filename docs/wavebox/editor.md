@@ -1,4 +1,4 @@
-# waveod's editor protocol on the box (waveod-arm64, waveod-box)
+# waveod's editor protocol on the box (wavebox, wavebox-x32)
 
 The box runs the GP-150's engine and effects (`gp_app`, `chain_prog`, `vfx.c`), and the editor talks to it with waveod's own protocol,
 the group 0xF of `src/editor/wv_msgs.c`, the one waveod Studio uses with the QME-200: SysEx packets with LZO payloads
@@ -44,7 +44,7 @@ Not there yet: removing an effect.
 - `studio-web/tests/box.e2e.test.ts`: compiles the firmware's server (`box_msgs.c`, `editor/link.c`, `lzo.c`, `ws.c`) with the engine stubbed
   (`tests/box/harness.c`), and plays it with the Pedal over a real WebSocket. It found two defects of `ws.c` on its way (a full queue dropping the
   link, a frame unmasked twice).
-- By hand, 2026-12-19: `waveod-arm64` (`tools/wavebox/arm64/build-box.sh`) under `qemu-aarch64-static`, `--card none`: info, the 240 presets, get / put /
+- By hand, 2026-12-19: `wavebox` (`tools/wavebox/arm64/build-box.sh`) under `qemu-aarch64-static`, `--card none`: info, the 240 presets, get / put /
   load, copy, move (114 ms for 4 places, the active preset follows), erase, describe's table, the slots of the target `vfx-arm64`. Then, with a real effect
   of `UnpackedEffects/CONVERTE_VFX` (`05_01.vfx`, the container of its gp150 build, installed by `vfx_write` + `vfx_reload`: listed as slot 1,
   id 27, block 0, "Gate 1"): describe of a stored preset named it with its parameter (Threshold 0..100, step 1) by menu and index, by id with a

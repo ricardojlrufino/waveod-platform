@@ -1,9 +1,9 @@
 # Efeitos VFX na wavebox (vfx-arm64)
 
-A wavebox roda o `waveod-arm64` em 64 bits, e os efeitos VFX da GP-150 são código ARM de 32 bits ligado aos endereços da pedaleira:
+A wavebox roda o `wavebox` em 64 bits, e os efeitos VFX da GP-150 são código ARM de 32 bits ligado aos endereços da pedaleira:
 não rodam aqui. Por isso existe um alvo próprio no SDK, **`vfx-arm64`**: o mesmo efeito em C, compilado para aarch64, no
 mesmo container VFX (alvo `vfx-arm64`, ABI 1). A loja do painel baixa essa versão, o painel a envia à box pelo cabo,
-e o `waveod-arm64` a carrega.
+e o `wavebox` a carrega.
 
 ## O caminho
 
@@ -20,14 +20,14 @@ e o `waveod-arm64` a carrega.
 2. **Publicar.** `vfx-sdk download` e `vfx-sdk publish --target vfx-arm64` (ver `docs/porting.md` do SDK): o site guarda
    a versão em `ports.vfx-arm64.file`. Quem aprova é um administrador do site.
 3. **Instalar.** No painel (firmware `cabo`), em qualquer bloco, o primeiro item da lista é **+ Efeito VFX**: a vitrine mostra os
-   efeitos que têm versão `vfx-arm64` quando a box é o `waveod-arm64`, e os da GP-150 quando é uma pedaleira. INSTALAR baixa o
+   efeitos que têm versão `vfx-arm64` quando a box é o `wavebox`, e os da GP-150 quando é uma pedaleira. INSTALAR baixa o
    arquivo, envia (em partes de até 7980 bytes, como para a GP-150) e reinicia o `waveod`, que lê os slots de novo.
 4. O efeito entra na lista do seu bloco depois dos modelos de fábrica (em AMP, depois das capturas NAM), com o tipo "VFX".
 
 ## Efeitos da GP-150 (conversão na box)
 
 Um efeito que só tem a versão `gp150` também aparece na vitrine da box. O painel baixa essa versão e a envia como sempre; o
-`waveod-arm64` guarda o container nos slots como veio e, **ao receber o pedido de reiniciar que o painel manda sozinho** (ou ao iniciar:
+`wavebox` guarda o container nos slots como veio e, **ao receber o pedido de reiniciar que o painel manda sozinho** (ou ao iniciar:
 `vfx_init`), converte e lista o efeito **sem reiniciar** (`fx_reload` em `a64_fx.c` -> `vfx_refresh` -> `vfx_native_convert`), roda
 `a64/a64convert.py` (tradutor Thumb-2 + VFP -> AArch64, o mesmo dos 160 módulos de fábrica) e usa o container `vfx-arm64` gerado.
 O resultado fica em `a64cache/` (CRC e tamanho do container): só um efeito novo é convertido, 1 a 3 s cada, e um efeito que o
@@ -49,19 +49,19 @@ da release (211 s no total); 4 efeitos instalados num store de teste foram conve
 ```sh
 # na box, com o waveod parado ou não: o arquivo é o da loja de dados (data/vfx-arm64-store)
 python3 tools/wavebox/vfx-install.py data/vfx-arm64-store EFEITO.vfx ...      # --list, --remove 0xID
-waveod restart
-WAVEOD_VFX_BENCH=1 ./waveod-arm64 --store data/vfx-arm64-store --import        # tempo de cada efeito instalado, sem abrir o áudio
+waveboxctl restart
+WAVEOD_VFX_BENCH=1 ./wavebox --store data/vfx-arm64-store --import        # tempo de cada efeito instalado, sem abrir o áudio
 ```
 
 ## O que é
 
-Um efeito é código nativo, carregado na memória do `waveod-arm64` e chamado pela thread de áudio: **tem todos os direitos do processo**.
+Um efeito é código nativo, carregado na memória do `wavebox` e chamado pela thread de áudio: **tem todos os direitos do processo**.
 Instale só o que você confia. A imagem é um objeto compartilhado sem importações, achatado pelo empacotador; o carregador
 (`src/platform/linux/a64load.[ch]`, cópia do que está no SDK) mapeia a memória, copia, soma a base nas relocações e chama
 `Init` e `Process` (a mesma forma do adaptador vfx1). O formato do registro está no topo de
 `tonefx-vfx-effects-sdk/src/targets/vfx-arm64/pack.py`.
 
-No `waveod-arm64` (`-DVFX_NATIVE`) o `engine/gp150/vfx.c` troca só duas coisas: o alvo do container (`vfx-arm64`) e a conferência do
+No `wavebox` (`-DVFX_NATIVE`) o `engine/gp150/vfx.c` troca só duas coisas: o alvo do container (`vfx-arm64`) e a conferência do
 registro (`vfx_native_check`, em `a64_fx.c`, que usa `a64_check`). Os slots, as partes e os comandos são os de sempre.
 
 ## Medido em 2026-12-18, na box

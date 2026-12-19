@@ -1,12 +1,12 @@
 #!/bin/sh
-# waveod-box for armhf and waveod-nam (NAM Full) for aarch64, static, in containers: .local/box/. After fxprobe/nambench.sh (NAM sources and
+# wavebox-x32 for armhf and waveod-nam (NAM Full) for aarch64, static, in containers: .local/box/. After fxprobe/nambench.sh (NAM sources and
 # objects in .local/nam).
 set -e
 repo=$(cd "$(dirname "$0")/../.." && pwd)
-docker build -q -t waveod-box "$repo/tools/wavebox"
+docker build -q -t wavebox-x32 "$repo/tools/wavebox"
 mkdir -p "$repo/.local/box/obj" "$repo/.local/ver"
 printf '#define WAVEOD_VERSION "%s"\n' "$(cat "$repo/VERSION")" > "$repo/.local/ver/waveod_version.h"
-docker run --rm -u "$(id -u):$(id -g)" -v "$repo:/w" -w /w waveod-box sh -ec '
+docker run --rm -u "$(id -u):$(id -g)" -v "$repo:/w" -w /w wavebox-x32 sh -ec '
 cc=arm-linux-gnueabihf-gcc cxx=arm-linux-gnueabihf-g++
 arch="-march=armv8-a -mtune=cortex-a35 -mfpu=neon-fp-armv8 -mfloat-abi=hard"
 def="-DWAVEOD_LINUX -DFLASH_WV_STORE=0xd00000u -DFLASH_WV_STORE_SIZE=0x80000u"
@@ -32,7 +32,7 @@ $cxx -Ofast -std=c++20 -DNAM_SAMPLE_FLOAT -DNAM_ENABLE_A2_FAST -DNDEBUG $arch -I
 cp $n/obj-armhf/*.o $obj/ && rm -f $obj/namhost.o $obj/main_nam.o
 # above the addresses the effect modules are linked for
 $cxx -static -Wl,-Ttext-segment=0x50000000 $obj/*.o -L/opt/alsa/lib -lasound -lpthread -ldl -lm \
-    -o .local/box/waveod-box
+    -o .local/box/wavebox-x32
 '
 # NAM Full, 64-bit (the waveod-nam image of fxprobe/nambench.sh)
 docker run --rm -u "$(id -u):$(id -g)" -v "$repo:/w" -w /w waveod-nam sh -ec '
@@ -41,4 +41,4 @@ aarch64-linux-gnu-g++ -static -Ofast -std=c++20 -DNAM_SAMPLE_FLOAT -DNAM_ENABLE_
     -I$n/core -I$n/core/Dependencies/eigen -I$n/core/Dependencies/nlohmann src/platform/linux/nam_helper.cpp \
     $(ls $n/obj-aarch64/*.o | grep -vE "/(main|main_nam|namhost)\.o") -lpthread -o .local/box/waveod-nam
 '
-ls -l "$repo/.local/box/waveod-box" "$repo/.local/box/waveod-nam"
+ls -l "$repo/.local/box/wavebox-x32" "$repo/.local/box/waveod-nam"

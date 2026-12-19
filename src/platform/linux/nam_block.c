@@ -39,7 +39,7 @@
 
 static struct { uint8_t entry[ENTRY]; char path[512]; } models[MODELS];
 static int count;
-static struct { void *net, *big; float out; int of; } running[GP_BLOCKS];   /* big: A2 Full (waveod-arm64) */
+static struct { void *net, *big; float out; int of; } running[GP_BLOCKS];   /* big: A2 Full (wavebox) */
 static struct nam_shared *shared;       /* 0 = no waveod-nam */
 static int full_block = -1;             /* one core for it: one block at a time plays Full, the others Lite */
 static uint32_t full_blocks, full_missed, full_waited, full_wait_max;
