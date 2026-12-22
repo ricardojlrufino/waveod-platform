@@ -1,0 +1,51 @@
+# a tela de ajustes, aba por aba (sim/build/sim PASTA < sim/ajustes.txt)
+wait 3000
+mixer 90 80
+ajustes
+wait 600
+shot a1-audio
+tap 95 112
+wait 1700
+shot a1b-so-placa
+tap 130 112
+wait 1700
+tap 419 72
+wait 300
+shot a2-canais
+tap 346 257
+wait 300
+drag 291 153 330 153
+wait 200
+tap 219 23
+wait 300
+shot a3-rede
+tap 86 278
+wait 300
+shot a3b-conectar-box
+tap 36 22
+wait 300
+tap 240 278
+wait 300
+shot a3c-conectar-painel
+tap 36 22
+wait 300
+shot a3d-voltou-rede
+tap 322 23
+wait 300
+shot a4-disco
+tap 425 23
+wait 300
+shot a5-sobre
+tap 240 278
+wait 300
+shot a6-confirma
+tap 116 23
+mixer -1 -1
+box 0
+wait 6000
+shot a7-sem-resposta
+box 1
+wait 2000
+tap 32 23
+wait 300
+shot a8-voltou

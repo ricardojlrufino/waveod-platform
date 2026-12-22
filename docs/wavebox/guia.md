@@ -115,11 +115,15 @@ nenhum xrun em cerca de 90 s. O número de DSP na tela não muda com o Full: con
 
 ## Painel (ESP32)
 
-**Ajustes** (firmware do cabo): a engrenagem, entre o salvar e o Wi-Fi na barra de cima, abre a tela com quatro abas: **Áudio**
-(ganho de entrada e de saída, volume da saída AV, mic e saída da Momix), **Rede** (Wi-Fi e cabo), **Disco** (`/`, RAM,
+**Ajustes** (firmware do cabo): a engrenagem, entre o salvar e o Wi-Fi na barra de cima, abre a tela com o voltar e quatro abas na mesma linha: **Áudio**
+(placa, canais, saída AV e pela placa, ganho de entrada e de saída, volume da saída AV, mic e saída da Momix), **Rede** (Wi-Fi e cabo), **Disco** (`/`, RAM,
 modelos NAM) e **Sobre** (versões, kernel, temperatura). Os valores valem na hora e são gravados no `wavebox.conf` ao
 soltar o controle. O painel pede ao `waveod` por linhas `#cfg get | set CHAVE VALOR | save` e ele responde com `!cfg|...`
-(`src/platform/linux/settings.c`, `panel/src/ui_settings.cpp`). A tela está girada 180 graus.
+(`src/platform/linux/settings.c`, `panel/src/ui_settings.cpp`). Sem resposta da box, o aviso aparece
+no pé da tela. No simulador: `sim/build/sim PASTA < sim/ajustes.txt` (ou `sim/wifi.txt`, os estados do Wi-Fi). A tela está girada 180 graus.
+
+**Wi-Fi do painel:** na versão do cabo fica sempre conectado à rede guardada (na do Bluetooth o rádio só liga para usar). A tela do
+Wi-Fi só conecta; o site é acessado apenas pela tela de efeitos. O log da box mostra cada conexão e queda (`panel: Wi-Fi: ...`).
 
 O firmware gravado agora fala com a box pelo cabo USB. No motor `vfx-arm64` ele mostra só o que a box tem; no `gp150` mostra a
 lista da GP-150 como antes.

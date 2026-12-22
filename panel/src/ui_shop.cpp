@@ -7,6 +7,7 @@
 #include "net.h"
 #include "pedal.h"
 #include "ui_parts.h"
+#include "ui_settings.h"
 
 static constexpr int FILTER[] = {-1, 0, 1, 2, 4, 5, 7, 8, 9, 10};
 static constexpr int FILTERS = sizeof FILTER / sizeof *FILTER;
@@ -26,7 +27,11 @@ static int filter = -1;
 static bool refreshed;          // já buscou desde que ligou
 static char chosenSsid[33];
 static bool forBox;             // a tela do Wi-Fi escolhe a rede da box, não a do painel
+static bool forShop;            // a tela do Wi-Fi foi aberta pela de efeitos: só então a rede busca a vitrine, e há conta do site
 static bool boxSent;
+static uint32_t boxAt;           // quando a box aceitou a rede: espera ela entrar (BOX_JOIN_MS); 0 = não espera
+static constexpr uint32_t BOX_JOIN_MS = 25000;
+static char boxOn[33];          // a rede em que a box está, a que a lista mostra
 static char boxMsg[48];
 static uint32_t shown = ~0u, shownEffects;
 static VfxItem chosen;          // o efeito na tela de detalhe: cópia, que a lista pode ser trocada enquanto isso
@@ -76,7 +81,7 @@ static void bigShow() {
 
 static void listShow();
 static void itemShow();
-static void wifiOpen();
+static void wifiOpen(bool box = false);
 static void loginOpen();
 static void itemClose();
 
@@ -337,22 +342,50 @@ void shopOpen(int menu) {
 
 // ---- Wi-Fi -----------------------------------------------------------------
 
-static void wifiOpen() {
-  forBox = false;
-  show(ui.account, true);
+static void networksShow();
+
+// O teste da rede fica conectado uns segundos (Online): procurar ou fechar a tela não espera por ele.
+static bool scanWanted;
+static void scan() {
+  scanWanted = netState() == NetState::Online;
+  if (scanWanted) netCancel();
+  else netScan();
+}
+
+static void wifiOpen(bool box) {
+  forBox = box;
+  forShop = !box && visible(ui.shop);
+  boxSent = false;
+  boxAt = 0;
+  boxMsg[0] = 0;
+  if (!settingsBoxWifi(boxOn, sizeof boxOn)) boxOn[0] = 0;
+  setText(lv_obj_get_child(ui.wifi, 1), box ? "Wi-Fi da box" : "Wi-Fi do painel");
+  show(ui.account, forShop);
   show(ui.wifi, true);
-  netScan();
+  networksShow();                               // a lista de antes, enquanto procura
+  scan();
   shown = ~0u;
 }
 
-void shopWifi() { wifiOpen(); }
+void shopWifi() { wifiOpen(false); }
+void shopWifiBox() { wifiOpen(true); }
 
-void shopWifiBox() {
-  wifiOpen();
-  forBox = true;
-  boxSent = false;
-  boxMsg[0] = 0;
-  show(ui.account, false);
+// A box disse sim ao pedido, mas entrar na rede leva uns segundos: só está conectada quando os ajustes dela o dizem.
+static void boxPoll() {
+  char on[33];
+  if (!settingsBoxWifi(on, sizeof on)) on[0] = 0;
+  if (boxAt && !strcmp(on, chosenSsid)) {
+    boxAt = 0;
+    snprintf(boxMsg, sizeof boxMsg, "A box conectou");
+  } else if (boxAt && lv_tick_elaps(boxAt) > BOX_JOIN_MS) {
+    boxAt = 0;
+    snprintf(boxMsg, sizeof boxMsg, "Não conectou: veja a senha");
+  } else if (!strcmp(on, boxOn)) {
+    return;
+  }
+  strcpy(boxOn, on);
+  networksShow();
+  shown = ~0u;
 }
 
 static void hex(char *to, const char *from) {
@@ -369,18 +402,19 @@ static void sendToBox(const char *pass) {
   lv_strlcpy(word, pass, sizeof word);        // o WPA tem até 63 letras
   hex(cmd + strlen(cmd), word);
   if (!pass[0]) strcat(cmd, "-");              // senha vazia = rede aberta
-  wifiSend(cmd);
   boxSent = true;
+  boxAt = 0;
   snprintf(boxMsg, sizeof boxMsg, "Enviado à box...");
   shown = ~0u;
+  wifiSend(cmd);
 }
 
 void shopWifiLine(const char *line) {
   if (!boxSent) return;
   boxSent = false;
   if (strstr(line, "|ok=1")) {
-    snprintf(boxMsg, sizeof boxMsg, "A box entrou no Wi-Fi");
-    show(ui.wifi, false);
+    snprintf(boxMsg, sizeof boxMsg, "A box está conectando...");
+    boxAt = lv_tick_get() | 1;
   } else if (const char *e = strstr(line, "|err=")) {
     snprintf(boxMsg, sizeof boxMsg, "%.*s", (int)strcspn(e + 5, "|\r\n"), e + 5);
   } else {
@@ -392,20 +426,35 @@ void shopWifiLine(const char *line) {
 static void networksShow() {
   const NetNetwork *w;
   const int n = netNetworks(&w);
+  char linked[33], ip[16];
+  int rssi;
+  if (forBox) strcpy(linked, boxOn);
+  else netLink(linked, &rssi, ip);
   lv_obj_clean(ui.networks);
   for (int i = 0; i < n; i++) {
-    const bool saved = !strcmp(w[i].ssid, netSaved());
+    const bool on = linked[0] && !strcmp(w[i].ssid, linked);
+    const bool saved = !forBox && !strcmp(w[i].ssid, netSaved());      // a guardada é a do painel
+    const int checked = saved ? netChecked() : 0;
     lv_obj_t *o = button(ui.networks, 0, i * 50, 462, 46, [](lv_event_t *e) {
       const NetNetwork *w;
       const int n = netNetworks(&w), i = (int)(intptr_t)lv_event_get_user_data(e);
       if (i >= n || netState() != NetState::Idle) return;
       lv_strlcpy(chosenSsid, w[i].ssid, sizeof chosenSsid);
+      if (forBox && !strcmp(chosenSsid, boxOn)) return;                       // já está nela
+      char on[33], ip[16];
+      int rssi;
+      if (!forBox && !forShop && netLink(on, &rssi, ip) && !strcmp(on, chosenSsid)) return;      // o painel já está nela
+      if (!forBox && !strcmp(chosenSsid, netSaved()) && netChecked() >= 0) {  // a senha já está guardada
+        if (forShop) netRefresh();
+        else netTest();
+        return;
+      }
       if (w[i].open && forBox) {
         sendToBox("");
         return;
       }
       if (w[i].open) {
-        netJoin(chosenSsid, "");
+        netJoin(chosenSsid, "", forShop);
         return;
       }
       setText(ui.passTitle, chosenSsid);
@@ -413,10 +462,12 @@ static void networksShow() {
       lv_keyboard_set_mode(ui.keys, LV_KEYBOARD_MODE_TEXT_LOWER);
       show(ui.pass, true);
     }, i);
-    setBorder(o, saved ? C_ACC : C_LINE);
+    setBorder(o, on ? C_GOOD : saved ? C_ACC : C_LINE);
     lv_obj_t *l = label(o, &gp_bold_16, C_TEXT, w[i].ssid);
     lv_obj_align(l, LV_ALIGN_LEFT_MID, 14, 0);
-    l = label(o, &gp_text_15, C_OFF, w[i].open ? "aberta" : saved ? "guardada" : w[i].rssi > -60 ? "forte" : w[i].rssi > -75 ? "média" : "fraca");
+    l = label(o, &gp_text_15, on ? C_GOOD : checked < 0 ? C_CLIP : checked > 0 ? C_TEXT : C_OFF,
+              on ? "conectada" : checked < 0 ? "falhou: toque para a senha" : checked > 0 && !netKeeps() ? "funcionando, em espera"
+              : saved ? "senha guardada: toque para conectar" : w[i].open ? "aberta" : w[i].rssi > -60 ? "forte" : w[i].rssi > -75 ? "média" : "fraca");
     lv_obj_align(l, LV_ALIGN_RIGHT_MID, -14, 0);
   }
 }
@@ -430,7 +481,7 @@ static void onKeys(lv_event_t *e) {
       return;
     }
     if (forBox) sendToBox(typed);
-    else netJoin(chosenSsid, typed);
+    else netJoin(chosenSsid, typed, forShop);
     lv_textarea_set_text(ui.passText, "");
     show(ui.pass, false);
   } else if (code == LV_EVENT_CANCEL) {
@@ -507,10 +558,11 @@ void shopCreate() {
 
   ui.wifi = layer();
   header(ui.wifi, "Wi-Fi");
+  lv_obj_add_event_cb(lv_obj_get_child(ui.wifi, 0), [](lv_event_t *) { if (netState() == NetState::Online) netCancel(); }, LV_EVENT_CLICKED, nullptr);
   ui.wifiStatus = at(ui.wifi, 84, 26, &gp_text_15, C_OFF);
   lv_label_set_long_mode(ui.wifiStatus, LV_LABEL_LONG_DOT);
   lv_obj_set_size(ui.wifiStatus, 182, 18);
-  b = button(ui.wifi, 364, 2, 112, 40, [](lv_event_t *) { netScan(); });
+  b = button(ui.wifi, 364, 2, 112, 40, [](lv_event_t *) { scan(); });
   in(b, &gp_bold_16, C_TEXT, "PROCURAR");
   ui.account = button(ui.wifi, 270, 2, 88, 40, [](lv_event_t *) {
     if (netState() != NetState::Idle) return;
@@ -561,6 +613,8 @@ void shopShow() {
   static NetState was = NetState::Idle;
   if (!visible(ui.shop) && !visible(ui.wifi)) return;
   installPoll();
+  if (forBox && visible(ui.wifi)) boxPoll();
+  if (scanWanted && netState() == NetState::Idle) scan();
   if (shownCovers != netCovers()) {             // chegou mais uma: as linhas sem imagem tentam de novo
     shownCovers = netCovers();
     for (int i = 0; i < VFX_MAX; i++) thumb[i].tried = thumb[i].cover.pixels;
@@ -576,7 +630,7 @@ void shopShow() {
   char text[96];
   if (was == NetState::Loading && (s == NetState::Pictures || (s == NetState::Idle && !netError()[0]))) {
     refreshed = true;
-    show(ui.wifi, false);                       // conectou e buscou: de volta à vitrine
+    if (forShop) show(ui.wifi, false);          // conectou e buscou: de volta à vitrine
   }
   if (visible(ui.login)) {
     if (was == NetState::Checking && s == NetState::Idle && !netError()[0] && netAccount()[0]) {
@@ -587,7 +641,7 @@ void shopShow() {
   }
   setText(ui.accountText, netAccount()[0] ? "SAIR" : "ENTRAR");
   const char *doing = s == NetState::Joining ? "Conectando ao Wi-Fi..." : s == NetState::Loading ? "Buscando no site..." : s == NetState::Pictures ? "Buscando as imagens..."
-                      : s == NetState::Scanning ? "Procurando redes..." : s != NetState::Idle ? "Ocupado..." : nullptr;
+                      : s == NetState::Scanning ? "Procurando redes..." : s == NetState::Online ? "Conectado" : s != NetState::Idle ? "Ocupado..." : nullptr;
   if (doing) snprintf(text, sizeof text, "%s", doing);
   else if (netError()[0]) snprintf(text, sizeof text, "%s", netError());
   else if (n) snprintf(text, sizeof text, "%d efeitos, em %s", n, vfxWhen());
@@ -595,15 +649,27 @@ void shopShow() {
   setText(ui.status, text);
   setColor(ui.status, !doing && netError()[0] ? C_CLIP : C_OFF);
   if (!doing && !netError()[0]) {
-    if (netAccount()[0]) snprintf(text, sizeof text, "Conta: %s", netAccount());
+    char on[33], ip[16];
+    int rssi;
+    if (!forShop && netLink(on, &rssi, ip)) snprintf(text, sizeof text, "Conectado: %s", ip);
+    else if (netChecked() > 0 && !forShop && !netKeeps()) snprintf(text, sizeof text, "Conectou: a rede funciona");
+    else if (forShop && netAccount()[0]) snprintf(text, sizeof text, "Conta: %s", netAccount());
     else snprintf(text, sizeof text, "Toque na sua rede");
   }
-  if (forBox && !doing) snprintf(text, sizeof text, "%s", boxMsg[0] ? boxMsg : "Toque na rede da box");
+  if (s == NetState::Online) {
+    char on[33], ip[16];
+    int rssi;
+    if (netLink(on, &rssi, ip)) snprintf(text, sizeof text, "Conectado: %s", ip);
+  }
+  if (forBox && !doing) snprintf(text, sizeof text, "%s", boxMsg[0] ? boxMsg : boxOn[0] ? "A box está conectada" : "Escolha a rede da box");
   setText(ui.wifiStatus, text);
-  setColor(ui.wifiStatus, !doing && !forBox && netError()[0] ? C_CLIP : C_OFF);
+  setColor(ui.wifiStatus, s == NetState::Online || !strncmp(text, "Conectado: ", 11) ? C_GOOD : !doing && !forBox && netError()[0] ? C_CLIP : C_OFF);
   setColor(ui.refreshText, doing ? C_DIM : C_TEXT);
+  static bool linkWas;                          // a conexão que fica: caiu ou voltou sem ninguém pedir
+  if (s == NetState::Idle && was == s && linkWas != netUp()) networksShow();
+  linkWas = netUp();
   if (s != was && (was != NetState::Pictures || (s == NetState::Idle && !n)) &&
-      (s == NetState::Idle || was == NetState::Idle || s == NetState::Pictures)) {
+      (s == NetState::Idle || was == NetState::Idle || s == NetState::Pictures || s == NetState::Online)) {
     listShow();
     networksShow();
   }

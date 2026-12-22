@@ -5,7 +5,8 @@
 
 #include "vfx.h"
 
-enum class NetState { Idle, Scanning, Joining, Loading, Pictures, Waiting, Checking, Downloading };
+enum class NetState { Idle, Scanning, Joining, Loading, Pictures, Waiting, Checking, Downloading,
+                      Online };    // Online: o teste da rede (netJoin sem list, netTest), conectada por uns segundos
 struct NetNetwork {
   char ssid[33];
   bool open;
@@ -19,12 +20,18 @@ NetState netState();
 uint32_t netRevision();                 // muda quando algo abaixo muda
 const char *netError();                 // "" = deu certo
 const char *netSaved();                 // a rede guardada, "" = nenhuma
+int netChecked();                       // a última conexão com a rede guardada: 1 = conectou, -1 = falhou, 0 = ainda não tentou
 bool netLink(char *ssid, int *rssi, char *ip);   // o Wi-Fi do próprio painel agora (ssid 33, ip 16); false = desligado ou sem rede
+
+bool netKeeps();                        // o painel do cabo fica no Wi-Fi o tempo todo; o do Bluetooth só liga o rádio para usar
+bool netUp();                           // conectado agora (barato, para um ícone)
 
 void netScan();
 int netNetworks(const NetNetwork **list);
-void netJoin(const char *ssid, const char *password);   // guarda a rede se conectar, e busca a vitrine
-void netRefresh();                      // com a rede guardada
+// Só a tela de efeitos fala com o site: list = busca também a vitrine. Sem ele a rede é testada e guardada, e mais nada.
+void netJoin(const char *ssid, const char *password, bool list);   // guarda a rede se conectar
+void netTest();                         // a rede guardada: conecta, sem falar com o site
+void netRefresh();                      // com a rede guardada, busca a vitrine
 
 // A conta: o celular abre netLoginUrl() (num código QR), entra no site e o site manda o acesso para cá, cifrado com uma
 // chave que só está no código. Serve para baixar os efeitos.

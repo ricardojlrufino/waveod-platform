@@ -1228,9 +1228,9 @@ void uiCreate() {
   ui.linkText = label(ui.link, &gp_bold_16, C_LABEL);
   lv_obj_align(ui.linkText, LV_ALIGN_CENTER, 0, 90);
   show(ui.link, true);
+  settingsCreate();                                 // antes da vitrine: as janelas de Wi-Fi dela abrem por cima dos ajustes
   shopCreate();
   boxCreate();
-  settingsCreate();
   vncScreenCreate();
   logScreenCreate();
   lv_obj_move_foreground(ui.audio);                 // a faixa da placa por cima da tela de edição e dos demais componentes
@@ -1265,7 +1265,7 @@ void uiShow(int link, uint32_t nowMs) {
 #endif
   setInk(ui.bt, ready ? C_GOOD : C_OFF);
   const NetState net = netState();              // o rádio só liga para buscar: cinza = há uma rede guardada
-  setInk(ui.wifi, net == NetState::Idle ? (netSaved()[0] ? C_LABEL : C_DIM)
+  setInk(ui.wifi, net == NetState::Idle ? (netUp() ? C_GOOD : netSaved()[0] ? C_LABEL : C_DIM)
                   : net == NetState::Scanning || net == NetState::Joining ? C_ACC : C_GOOD);
   if (pedal.refused) {
     pedal.refused = 0;

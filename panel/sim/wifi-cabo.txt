@@ -1,0 +1,17 @@
+# o painel do cabo: fica conectado, e a aba Rede mostra o IP (sim/build/sim PASTA < sim/wifi-cabo.txt)
+wait 3000
+keep 1
+saved 1
+ajustes
+tap 219 23
+wait 1700
+shot k1-rede
+tap 240 278
+wait 1000
+shot k2-janela
+tap 200 75
+wait 500
+shot k3-ja-conectada
+tap 36 22
+wait 500
+shot k4-volta-com-ip

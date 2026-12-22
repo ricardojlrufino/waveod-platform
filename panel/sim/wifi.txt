@@ -1,0 +1,60 @@
+# o estado do Wi-Fi do painel e da box (sim/build/sim PASTA < sim/wifi.txt)
+wait 3000
+saved 1
+ajustes
+tap 219 23
+wait 1700
+shot w01-rede
+# o painel: a rede guardada conecta sem pedir a senha
+tap 240 278
+wait 1000
+shot w02-painel-guardada
+tap 200 75
+wait 1000
+shot w03-painel-conectada
+wait 4000
+shot w04-painel-funcionou
+tap 36 22
+wait 500
+shot w05-rede-em-espera
+# procurar durante o teste não espera por ele
+tap 240 278
+wait 1000
+tap 200 75
+wait 1000
+tap 420 22
+wait 1000
+shot w05b-procurou-no-meio
+tap 36 22
+wait 300
+# a senha guardada não serve mais: falha, e o toque seguinte pede a senha
+saved 0
+tap 240 278
+wait 1000
+tap 200 75
+wait 1000
+shot w06-painel-falhou
+tap 200 75
+wait 300
+shot w07-painel-senha
+tap 36 22
+wait 200
+tap 36 22
+wait 300
+# a box
+tap 86 278
+wait 1000
+shot w08-box
+tap 200 125
+wait 200
+shot w09-box-conectando
+wait 3000
+shot w10-box-conectada
+tap 36 22
+wait 500
+shot w11-rede-box-conectada
+boxwifi 0
+wait 2000
+tap 86 278
+wait 300
+shot w12-box-sem-driver
