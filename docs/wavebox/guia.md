@@ -113,6 +113,17 @@ Medido com a placa de som (`wavebox`, bloco de 1333 us, `periods 3`, sem tocar):
 (um Full e um Lite em cada fileira, dois cabs, gate, drive, EQ, chorus, delay e reverb), pior bloco de 1007 us e
 nenhum xrun em cerca de 90 s. O número de DSP na tela não muda com o Full: conta 22% por NAM, ligado ou não.
 
+## Teste de estabilidade, desempenho e xruns
+
+No PC, com o `wavebox` tocando: `tools/wavebox/soak.sh root@IP [SEGUNDOS] [load]` (`soak.py` roda na box, só com o `python3`
+dela, e não mexe no programa). Sem `load` só observa (60 s se não disser outro tempo). Com `load` ocupa também a CPU, a memória e o disco, em
+partes de 25 s ou mais. A cada 10 s mostra o pior bloco (o limite é 1333 us), os xruns da placa e da AV, os blocos atrasados, a
+temperatura, o uso da thread de áudio e o dos outros núcleos. Reprova se houver xrun, queda da placa ou reinício do `wavebox`.
+As saídas ficam em `.local/soak`.
+
+O uso do núcleo do áudio visto no `top` não serve: o kernel o amostra a cada 4 ms, que são exatos 3 blocos, sempre no mesmo
+ponto do bloco. O teste usa o tempo exato da thread (`schedstat`).
+
 ## Painel (ESP32)
 
 **Ajustes** (firmware do cabo): a engrenagem, entre o salvar e o Wi-Fi na barra de cima, abre a tela com o voltar e quatro abas na mesma linha: **Áudio**
