@@ -53,12 +53,9 @@ static volatile bool finished, cancelled, listReady;   // listReady: a lista nov
 static volatile uint32_t covers;
 static bool typed;                              // a senha veio da tela, não da guardada: tem de ser provada
 static bool joined, gotList, gotLogin, lostLogin;
-// Pelo cabo não há Bluetooth dividindo o rádio: o Wi-Fi fica ligado e conectado à rede guardada.
-#ifdef PEDAL_UART
-static constexpr bool KEEP = true;
-#else
-static constexpr bool KEEP = false;
-#endif
+// O rádio começa desligado. Pelo cabo não há Bluetooth dividindo o rádio: ele fica ligado depois que a tela de efeitos é aberta.
+static volatile bool hold;                      // netHold()
+static volatile bool radio;                     // ligado
 static constexpr uint32_t KEEP_MS = 30000;      // sem conexão, tenta de novo a cada tanto
 static volatile bool keeping;                   // a tarefa keep() está mexendo no rádio
 enum Job { SCAN, JOIN, LIST, LOGIN, DOWNLOAD };
@@ -98,6 +95,7 @@ static void doScan() {
 }
 
 static void radioOn() {
+  radio = true;
   WiFi.persistent(false);
   WiFi.mode(WIFI_STA);
   esp_wifi_start();                             // da segunda vez em diante está só parado
@@ -117,6 +115,13 @@ static void beginSaved() {
   memset(w, 0, sizeof w);
 }
 
+static void radioOff() {
+  WiFi.disconnect();
+  vTaskDelay(pdMS_TO_TICKS(100));
+  esp_wifi_stop();                              // desmontar tudo (WIFI_OFF) trava por segundos com o BLE
+  radio = false;
+}
+
 static void keep(void *) {
   radioOn();
   WiFi.setAutoReconnect(true);
@@ -130,8 +135,12 @@ static bool doJoin() {
   reason = 0;
   const auto id = WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t info) { reason = info.wifi_sta_disconnected.reason; },
                                ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
-  if (KEEP && WiFi.status() == WL_CONNECTED) {
-    if (!strcmp(ssid, savedSsid) && !typed && WiFi.SSID() == ssid) return true;       // já está nela
+  if (hold) {
+    if (WiFi.status() == WL_CONNECTED && !strcmp(ssid, savedSsid) && !typed && WiFi.SSID() == ssid) {      // já está nela
+      WiFi.removeEvent(id);
+      return true;
+    }
+    // Também no meio de uma tentativa com a guardada: senão a conexão dela passaria pela da rede nova.
     WiFi.disconnect();
     vTaskDelay(pdMS_TO_TICKS(200));
     reason = 0;
@@ -399,13 +408,13 @@ static void doPictures(const VfxItem *list, int n) {
 
 static void task(void *) {
   while (keeping) vTaskDelay(pdMS_TO_TICKS(20));
-  if (KEEP && job == SCAN && WiFi.status() != WL_CONNECTED) WiFi.disconnect();    // procurar falha no meio de uma tentativa
+  if (hold && job == SCAN && WiFi.status() != WL_CONNECTED) WiFi.disconnect();    // procurar falha no meio de uma tentativa
   radioOn();
   if (job == SCAN) {
     doScan();
   } else if (doJoin()) {
     joined = true;
-    if (job == JOIN && !KEEP) {
+    if (job == JOIN && !hold) {
       taskState = NetState::Online;
       for (const uint32_t t0 = millis(); !cancelled && millis() - t0 < ONLINE_MS;) vTaskDelay(pdMS_TO_TICKS(100));
     } else if (job == LIST) {
@@ -435,16 +444,14 @@ static void task(void *) {
       }
     }
   }
-  if (KEEP) {
+  if (hold) {
     if (job != SCAN && !joined) WiFi.disconnect(), vTaskDelay(pdMS_TO_TICKS(100));
     if (WiFi.status() != WL_CONNECTED && (job == SCAN || !joined)) beginSaved();   // de volta à guardada
     finished = true;
     vTaskDelete(nullptr);
     return;
   }
-  WiFi.disconnect();
-  vTaskDelay(pdMS_TO_TICKS(100));
-  esp_wifi_stop();                              // desliga o rádio; desmontar tudo (WIFI_OFF) trava por segundos com o BLE
+  radioOff();
   finished = true;
   vTaskDelete(nullptr);
 }
@@ -499,7 +506,7 @@ void netBegin() {
 
 static void keepPoll() {
   static uint32_t at;
-  static bool was, first = true;
+  static bool was, tried;
   const bool up = netUp();
   if (up != was) {
     was = up;
@@ -507,8 +514,8 @@ static void keepPoll() {
     Serial.printf("Wi-Fi: %s %s, %d dBm; interna livre %u, minima %u, maior bloco %u\n", up ? "ligado" : "caiu", WiFi.localIP().toString().c_str(),
                   up ? WiFi.RSSI() : 0, ESP.getFreeHeap(), ESP.getMinFreeHeap(), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
   }
-  if (up || keeping || !savedSsid[0] || (!first && millis() - at < KEEP_MS)) return;
-  first = false;
+  if (up || keeping || !savedSsid[0] || (tried && millis() - at < KEEP_MS)) return;
+  tried = true;
   at = millis();
   keeping = true;
   if (xTaskCreatePinnedToCore(keep, "wifi", 4096, nullptr, 1, nullptr, 0) != pdPASS) keeping = false;
@@ -516,7 +523,7 @@ static void keepPoll() {
 
 void netPoll() {
   if (state == NetState::Idle) {
-    if (KEEP) keepPoll();
+    if (hold) keepPoll();
     return;
   }
   if (listReady) {                              // a tarefa espera por isto
@@ -568,8 +575,13 @@ uint32_t netRevision() { return revision; }
 const char *netError() { return error; }
 const char *netSaved() { return savedSsid; }
 int netChecked() { return checked; }
-bool netKeeps() { return KEEP; }
-bool netUp() { return !keeping && WiFi.status() == WL_CONNECTED; }
+void netHold() {
+#ifdef PEDAL_UART
+  hold = true;
+#endif
+}
+bool netKeeps() { return hold; }
+bool netUp() { return radio && !keeping && WiFi.status() == WL_CONNECTED; }
 void netScan() { start(SCAN); }
 int netNetworks(const NetNetwork **list) { return *list = networks, networkCount; }
 

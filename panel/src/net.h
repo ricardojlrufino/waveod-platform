@@ -23,7 +23,8 @@ const char *netSaved();                 // a rede guardada, "" = nenhuma
 int netChecked();                       // a última conexão com a rede guardada: 1 = conectou, -1 = falhou, 0 = ainda não tentou
 bool netLink(char *ssid, int *rssi, char *ip);   // o Wi-Fi do próprio painel agora (ssid 33, ip 16); false = desligado ou sem rede
 
-bool netKeeps();                        // o painel do cabo fica no Wi-Fi o tempo todo; o do Bluetooth só liga o rádio para usar
+void netHold();                         // abriram a tela de efeitos: daqui em diante o painel do cabo fica na rede guardada, se houver uma
+bool netKeeps();                        // já foi pedido (no do Bluetooth nunca é: o rádio só liga a cada busca)
 bool netUp();                           // conectado agora (barato, para um ícone)
 
 void netScan();

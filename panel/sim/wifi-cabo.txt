@@ -1,17 +1,29 @@
-# o painel do cabo: fica conectado, e a aba Rede mostra o IP (sim/build/sim PASTA < sim/wifi-cabo.txt)
+# o painel do cabo: o rádio liga ao abrir a tela de efeitos, e fica
+# VFX_JSON=resposta.json sim/build/sim PASTA < sim/wifi-cabo.txt
 wait 3000
 keep 1
 saved 1
 ajustes
 tap 219 23
 wait 1700
-shot k1-rede
-tap 350 278
-wait 1000
-shot k2-janela
-tap 200 75
-wait 500
-shot k3-ja-conectada
+shot k1-rede-desligado
+tap 32 23
+wait 300
+tap 205 181
+wait 300
+tap 300 70
+wait 300
+shot k2-efeitos-conectando
+wait 3500
+shot k3-efeitos
+tap 320 22
+wait 1500
+shot k4-wifi-pela-tela-de-efeitos
 tap 36 22
-wait 500
-shot k4-volta-com-ip
+wait 300
+tap 36 22
+wait 1000
+ajustes
+tap 219 23
+wait 1700
+shot k5-rede-continua-ligado

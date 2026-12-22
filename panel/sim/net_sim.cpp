@@ -71,8 +71,11 @@ bool netLink(char *ssid, int *rssi, char *ip) {
   *rssi = -61;
   return true;
 }
-static bool keepsOn;                                       // "keep 1": como o painel do cabo, sempre conectado
-void netSimKeep(bool on) { keepsOn = on; revision++; }
+static bool cable, keepsOn;                                // "keep 1": como o painel do cabo, conectado depois que a tela de efeitos é aberta
+void netSimKeep(bool on) { cable = on; }
+void netHold() {
+  if (cable && !keepsOn) printf("radio: ligado\n"), keepsOn = true, revision++;
+}
 bool netKeeps() { return keepsOn; }
 bool netUp() { return keepsOn && *saved && checked >= 0 && state == NetState::Idle; }
 void netScan() { go(NetState::Scanning); }
