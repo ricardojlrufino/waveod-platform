@@ -15,7 +15,7 @@
 #define PANEL_VERSION "dev"
 #endif
 
-static constexpr int TABS = 4, SLIDERS = 5, MODES = 2, ASK_MS = 1500, LOST_MS = 4500, HOLD_MS = 1800, SEND_MS = 80,
+static constexpr int TABS = 4, SLIDERS = 5, MODES = 2, ASK_MS = 1500, LOST_MS = 4500, CLIP_MS = 4000, HOLD_MS = 1800, SEND_MS = 80,
                      TOP = 47, METER_W = W - 24;           // onde começa a aba; a largura das barras de disco e RAM
 static const char *const TAB_NAME[TABS] = {"ÁUDIO", "REDE", "DISCO", "SOBRE"};
 
@@ -38,7 +38,7 @@ static const struct {
 };
 
 static struct {
-  lv_obj_t *page, *lost, *tab[TABS], *tabText[TABS], *body[TABS], *card;
+  lv_obj_t *page, *lost, *level[2], *rate, *tab[TABS], *tabText[TABS], *body[TABS], *card;
   lv_obj_t *mode[MODES], *act[2];
   lv_obj_t *chanSel[3];                                // entrada, saída L, saída R: dropdowns de 1 a 16 (na janela)
   lv_obj_t *chanPop;                                   // a janela CANAIS, aberta por CONFIGURAR
@@ -217,17 +217,32 @@ static void refresh() {
   }
   field("card", a, sizeof a);
   field("outcard", b, sizeof b);
-  // a placa a 44,1 kHz (a Pocket Master) é convertida pela box: o alerta fica em vermelho, no lugar do status
+  // a placa a 44,1 kHz (a Pocket Master) é convertida pela box: o alerta fica em vermelho, na linha da placa
   const int rate = number("cardrate", 0);
   const bool connecting = number("plugging", 0) != 0;   // waveboxctl plug: a placa está sendo conectada
   if (connecting)
     snprintf(text, sizeof text, "AUDIO CONNECTING... (~10S)");
-  else if (number("cardup", 0) && rate && rate != 48000)
-    snprintf(text, sizeof text, "ATENÇÃO 44,1 kHz");
   else
     snprintf(text, sizeof text, "%s", number("cardup", 0) ? "placa ligada" : "placa ausente");
   setText(ui.card, alive ? text : "");
-  setColor(ui.card, connecting ? C_ACC : number("cardup", 0) && rate == 48000 ? C_LABEL : C_CLIP);
+  setColor(ui.card, connecting ? C_ACC : number("cardup", 0) ? C_LABEL : C_CLIP);
+  show(ui.rate, alive && number("cardup", 0) && rate && rate != 48000);
+  // os níveis (dB abaixo do máximo) tomam o lugar do "placa ligada"; o CLIP fica uns segundos
+  static const char *const LEVEL[2][2] = {{"lin", "ENT"}, {"lout", "SAÍ"}};
+  static uint32_t clipAt[2];
+  const bool levels = alive && !connecting && number("cardup", 0) && field("lin", b, sizeof b);
+  show(ui.card, !levels);
+  for (int k = 0; k < 2; k++) {
+    show(ui.level[k], levels);
+    if (!levels) { clipAt[k] = 0; continue; }
+    field(LEVEL[k][0], b, sizeof b);
+    if (!strcmp(b, "clip")) clipAt[k] = now | 1;
+    const bool clip = clipAt[k] && now - clipAt[k] < CLIP_MS;
+    if (clip) snprintf(text, sizeof text, "%s CLIP", LEVEL[k][1]);
+    else snprintf(text, sizeof text, "%s %s dB", LEVEL[k][1], b);
+    setText(ui.level[k], text);
+    setColor(ui.level[k], clip ? C_CLIP : atoi(b) > -3 ? C_TEXT : C_LABEL);
+  }
   // saída AV e saída pela placa: "also" = as duas, "only" = só AV, "off" = só placa
   field("avmode", a, sizeof a);
   const bool avOn = alive && strcmp(a, "off") != 0, cardOn = alive && strcmp(a, "only") != 0;
@@ -478,6 +493,9 @@ void settingsCreate() {
     check(p, 76 + k * 104, 48, 98, AV_LABEL[k], onAvOut, k, &ui.avBox[k], &ui.avMark[k], &ui.avText[k]);
   }
   ui.card = at(p, 284, 57, &gp_bold_13, C_LABEL);
+  ui.rate = at(p, 296, 17, &gp_bold_13, C_CLIP, "44,1 kHz");
+  show(ui.rate, false);
+  for (int k = 0; k < 2; k++) ui.level[k] = at(p, 292 + k * 92, 57, &gp_bold_13, C_LABEL);
   rect(p, 12, 91, W - 24, 1, C_LINE);
   for (int i = 0; i < SLIDERS; i++) {
     const int y = 100 + i * 31;

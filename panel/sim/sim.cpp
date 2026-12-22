@@ -44,6 +44,7 @@ static int cfgRate = 48000;                         // a taxa da placa: 44100 = 
 static char cfgAvMode[16] = "also";                          // a saída: also (AV e placa), only (AV), off (placa)               // o mixer da placa em uso: -1 = a placa não tem      // os canais da placa (wavebox.conf IN, OUT)
 static bool cfgMute;                                // box 0: a box não responde aos ajustes
 void logSend(const char *command) { printf("log da box: %s\n", command); }
+static char cfgLin[8] = "-12", cfgLout[8] = "-9";   // "level ENT SAI": os níveis em dB, ou clip
 static bool cfgNoWifi;                              // "boxwifi 0": a box sem driver de Wi-Fi
 static char cfgSsid[33];                            // a rede da box; "Aberta" entra, as outras não
 void netSimSaved(bool right);
@@ -81,10 +82,10 @@ void settingsSend(const char *command) {
     printf("ajuste: salvo\n");
   }
   snprintf(line, sizeof line,
-           "!cfg|ingain=%.2f|outgain=%.2f|av=%d|mic=%d|pcm=%d|mode=gp150|card=GP150|outcard=GP150|in=%d|out=%d,%d|hwin=%d|hwout=%d|avmode=%s|cardup=1|cardrate=%d|whw=%d|wssid=%s|wdbm=%d|"
+           "!cfg|ingain=%.2f|outgain=%.2f|av=%d|mic=%d|pcm=%d|mode=gp150|card=GP150|outcard=GP150|in=%d|out=%d,%d|hwin=%d|hwout=%d|avmode=%s|cardup=1|lin=%s|lout=%s|cardrate=%d|whw=%d|wssid=%s|wdbm=%d|"
            "wip=%s|wmac=00:01:12:25:c9:f2|wlink=%d|eip=|emac=3c:e5:b4:24:16:fb|elink=0|dtotal=14500|dfree=9320|mtotal=1900|"
            "mfree=1250|nam=3|nammb=21|ver=0.5.0|motor=vfx-arm64|build=Dec 17 2026 23:34:14|kernel=6.18.55-meson64 aarch64|host=wavebox|"
-           "up=2754|temp=61.9\n", (double)cfgIn, (double)cfgOut, cfgAv, cfgMic, cfgPcm, cfgInCh, cfgOutL, cfgOutR, cfgHwIn, cfgHwOut, cfgAvMode, cfgRate,
+           "up=2754|temp=61.9\n", (double)cfgIn, (double)cfgOut, cfgAv, cfgMic, cfgPcm, cfgInCh, cfgOutL, cfgOutR, cfgHwIn, cfgHwOut, cfgAvMode, cfgLin, cfgLout, cfgRate,
            !cfgNoWifi, cfgSsid, cfgSsid[0] ? -58 : 0, cfgSsid[0] ? "192.168.0.45" : "", cfgSsid[0] != 0);
   settingsLine(line);
 }
@@ -214,6 +215,7 @@ int main(int argc, char **argv) {
     else if (sscanf(line, "mixer %d %d", &a, &b) == 2) cfgHwIn = a, cfgHwOut = b;   // a placa tem mixer (a, b em %); -1 -1 = não tem
     else if (!strncmp(line, "ajustes", 7)) settingsOpen();     // a tela de ajustes, como a engrenagem (só na build BOX=1)
     else if (sscanf(line, "boxwifi %d", &a) == 1) cfgNoWifi = !a;
+    else if (sscanf(line, "level %7s %7s", cfgLin, cfgLout) == 2) ;
     else if (sscanf(line, "keep %d", &a) == 1) netSimKeep(a);
     else if (sscanf(line, "saved %d", &a) == 1) netSimSaved(a);   // a rede "Casa" guardada no painel, com a senha certa ou errada
     else if (sscanf(line, "box %d", &a) == 1) cfgMute = !a;    // box 0: sem resposta

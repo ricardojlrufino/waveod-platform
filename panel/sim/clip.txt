@@ -1,0 +1,18 @@
+# os níveis e o CLIP na aba Áudio
+wait 3000
+ajustes
+wait 1700
+shot n1-normal
+level clip -2
+wait 1700
+shot n2-entrada-clip
+level -8 clip
+wait 1700
+shot n3-saida-clip
+wait 4500
+level -8 -6
+wait 6000
+shot n4-passou
+rate 44100
+wait 1700
+shot n5-placa-44k

@@ -32,6 +32,8 @@ int audio_plugging(void);                       /* waveboxctl plug is changing t
 /* the card and channels (0-based) change in place, between two blocks: no restart, the panel stays up. 0 = refused */
 int audio_switch(const char *card, int in, int out_l, int out_r);
 unsigned audio_rate(void);                      /* its rate while it is up: 48000, or 44100 (converted); 0 = no card */
+void audio_headroom(float *in, float *out);     /* peaks since the last call: what the card sent, before the gains; what goes out,
+                                                   before it is cut at 1.0 (so above 1.0 = it was cut) */
 /* returns once the block being processed, if any, is done: what was taken out of the chain before the call is not
    touched by the audio after it */
 void audio_sync(void);

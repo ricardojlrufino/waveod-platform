@@ -11,6 +11,7 @@
  * playback volume), 0..100. Main thread only: the mixers go through the ALSA library, no process is started but "iw".
  */
 #define _GNU_SOURCE
+#include <math.h>
 #include <alsa/asoundlib.h>
 #include <arpa/inet.h>
 #include <dirent.h>
@@ -378,6 +379,15 @@ static int card_volume(int capture, int set)
     return -1;
 }
 
+/* the panel's level: dB below full scale; "clip" = the signal was cut */
+static void add_level(const char *key, float peak, int clipped)
+{
+    if (clipped)
+        add(key, "clip");
+    else
+        add(key, "%.0f", peak > 1e-3f ? 20.0 * log10((double)peak) : -60.0);
+}
+
 static void report(void)
 {
     char ip[48], mac[24], name[16], ssid[64], text[64], chan[16], outs[32];
@@ -391,6 +401,16 @@ static void report(void)
     add("pcm", "%d", volume(MOMIX, "PCM", 0, -1));
     add("hwin", "%d", card_volume(1, -1));                 /* the card in use's own mixer, -1 = none */
     add("hwout", "%d", card_volume(0, -1));
+    static struct timespec last;                           /* the panel asks every 1.5 s; after a pause the peaks are old */
+    struct timespec t;
+    float lin, lout;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    audio_headroom(&lin, &lout);
+    if (t.tv_sec - last.tv_sec > 4)
+        lin = lout = 0.0f;
+    last = t;
+    add_level("lin", lin, lin >= 0.999f);                  /* the card's own converter: no gain here can mend it */
+    add_level("lout", lout, lout > 1.0f);
     char avm[16];                                          /* where the sound goes: also (AV and card), only (AV), off (card) */
     conf_get("AV", avm, sizeof avm);
     add("avmode", "%s", avm);

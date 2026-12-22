@@ -55,7 +55,7 @@ static int cap_16, play_16;         /* the card takes S16_LE, not S32_LE */
 static snd_pcm_uframes_t buffer;
 static pthread_t thread;
 static volatile int running, muted, mono_r;
-static volatile float volume = 1.0f, peak_in, peak_out;
+static volatile float volume = 1.0f, peak_in, peak_out, raw_in, raw_out;      /* raw: audio_headroom */
 static volatile uint32_t blocks, xruns, worst_us, recent_us;
 static float level[MAX_CH + 1];      /* peaks since the last report: each input of the card, then what is sent */
 static uint32_t turn;               /* odd while the effects run */
@@ -119,6 +119,13 @@ uint32_t audio_cpu(void)
 }
 void audio_set_volume(uint32_t v) { volume = (float)v / 255.0f; }
 
+void audio_headroom(float *in, float *out)
+{
+    *in = raw_in;
+    *out = raw_out;
+    raw_in = raw_out = 0.0f;
+}
+
 void audio_peaks(float *in, float *out)
 {
     *in = peak_in;
@@ -147,6 +154,8 @@ static void block(const float *x, float *out)
     float io[2 * FRAMES], aux[2 * FRAMES];
     for (int f = 0; f < FRAMES; f++) {
         float v = x[f] * in_gain;
+        if (fabsf(x[f]) > raw_in)
+            raw_in = fabsf(x[f]);
         io[2 * f] = io[2 * f + 1] = aux[2 * f] = aux[2 * f + 1] = v;
         if (fabsf(v) > peak_in)
             peak_in = fabsf(v);
@@ -176,6 +185,8 @@ static void block(const float *x, float *out)
         fade += ((muted ? 0.0f : 1.0f) - fade) * RAMP;
         for (int c = 0; c < 2; c++) {
             float v = io[2 * f + c] * gain * fade;
+            if (fabsf(v) > raw_out)
+                raw_out = fabsf(v);
             v = v != v ? 0.0f : v > CLIP ? CLIP : v < -CLIP ? -CLIP : v;
             out[2 * f + c] = v;
             if (fabsf(v) > peak_out)
