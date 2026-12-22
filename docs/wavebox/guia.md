@@ -54,8 +54,15 @@ Na pedaleira, o bloco AMP tem de estar em "USB Loop". A tela BOX do painel com o
     waveboxctl gain 0.3          # volume de saída, de 0 a 3
     waveboxctl periods 3         # 2 a 8: menos = menos latência, mais risco de corte
     waveboxctl log
+    waveboxctl usbreset          # placa USB começou a soar mal: reinicia o controlador USB (uns 20 s sem som)
 
 No modo `loop`, ligar o bloco USB Loop na pedaleira põe a box no lugar da guitarra; desligado, toca só a pedaleira.
+**Som ruim numa placa de velocidade plena** (Pocket Master, Momix-Cab): o controlador USB da box (Amlogic S4) pode
+entrar num estado em que repete dados antigos, na entrada (uma amostra errada por pacote de 1 ms) e na saída (soa como
+um drive). Reiniciar o `wavebox` não limpa; `waveboxctl usbreset` ou reiniciar a box, sim (medido em 2026-12-22 na
+entrada: 874 para 10 amostras erradas por segundo). O que provoca o estado não se sabe. A GP-150 (alta velocidade) e a
+saída AV não mostraram o defeito.
+
 O modo exige o firmware da pedaleira com o modelo "USB Loop".
 
 **O `wavebox` sobe sozinho no boot** (`wavebox.service`, instalado por `tools/wavebox/install-box.sh root@IP`, que também faz a instalação de uma box nova). Sem a GP-150 ou o painel ele espera e abre quando aparecem. Para reiniciar na box, com o `wavebox.conf` e o binário novos: `systemctl restart wavebox` (ou `systemctl reload wavebox`); para parar só o programa: `systemctl stop wavebox`. Para o `wavebox-x32`, antes é preciso

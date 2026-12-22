@@ -56,6 +56,28 @@ settle() {
         sleep 0.5
     done
 }
+# the box's USB controller (Amlogic S4) can get into a state where it repeats old data on full-speed sound cards, in
+# both directions (a drive-like or gritty sound); restarting wavebox does not clear it, restarting the controller does.
+# Every USB device leaves and comes back, the panel's serial line too
+usbreset() {
+    d=/sys/bus/platform/drivers/xhci-hcd
+    hc=$(ls "$d" 2>/dev/null | grep '\.usb$')
+    [ -n "$hc" ] || { echo "no xhci controller in $d"; exit 1; }
+    was=; running && was=1
+    stop
+    for c in $hc; do
+        trap 'echo '"$c"' > '"$d"'/bind' EXIT       # never left without USB
+        trap 'exit 1' HUP INT TERM
+        echo "$c" > "$d/unbind"
+        sleep 3
+        echo "$c" > "$d/bind"
+        trap - EXIT HUP INT TERM
+    done
+    card=$(conf_value CARD)
+    for i in $(seq 20); do usb_cards | grep -qx "$card" && break; sleep 1; done
+    sleep 3
+    [ -z "$was" ] || start
+}
 apply() {
     show
     if running; then stop && start && echo "restarted"; else echo "stopped; applies on next: waveboxctl start"; fi
@@ -68,6 +90,7 @@ case "$1" in
     start) start && echo "running (usbsr and gpchain stopped)" ;;
     stop) stop && echo "stopped; previous services restarted" ;;
     restart) stop && start && echo "restarted" ;;
+    usbreset) usbreset && echo "USB controller restarted" ;;
     auto) set_value AUTO 1; c=$(usb_card); [ -z "$c" ] || profile "$c"; apply_card ;;
     plug) plug "$2" ;;
     loop) set_value AUTO 0; profile GP150; apply_card ;;
