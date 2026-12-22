@@ -6,7 +6,8 @@ stopped=
 for s in usbsr-web usbsr gpchain-web gpchain; do
     systemctl is-active -q $s && stopped="$stopped $s"
 done
-trap '[ -z "$stopped" ] || systemctl start $stopped; echo "restarted:$stopped"' EXIT
+# --no-block: wavebox.service is ordered after usbsr-web, so while it stops, waiting here would hang it for 90 s
+trap '[ -z "$stopped" ] || systemctl start --no-block $stopped; echo "restarted:$stopped"' EXIT
 trap 'exit 1' INT TERM HUP
 [ -z "$stopped" ] || systemctl stop $stopped
 if [ "$1" = panel ]; then                       # the real panel, until Ctrl-C or kill
