@@ -27,6 +27,7 @@
 #include "board/gp150/board.h"
 #include <sys/resource.h>
 #include "linux.h"
+#include "platform/linux/kmsg.h"
 #include "platform/time.h"
 
 #define RATE    48000
@@ -193,16 +194,47 @@ static void silence(snd_pcm_t *h, snd_pcm_uframes_t frames)
         snd_pcm_writei(h, zero, frames - done < FRAMES ? frames - done : FRAMES);
 }
 
-/* one card: the whole buffer queued, the link starts both. Two: the queue at its target, each one started */
+/* one card: the capture first, alone, until it gives sound: a USB card just plugged in may take longer to its first
+ * block than the playback's queue lasts, which stopped both (they are linked) and started them again, over and over. Then
+ * the playback with its whole buffer queued, right after a block was read (the same queue as if both had started
+ * together), and the link, so that one that stops still stops the other. warm_ms: how long the capture took, -1 = it gave
+ * nothing, and the next read fails. */
+#define WARM_BLOCKS 8
+#define WARM_MS     500                      /* at most, for each block */
+static int warm_ms;
+
+static void start_one_card(void)
+{
+    static int32_t drop[FRAMES * MAX_CH];
+    uint64_t t = micros();
+    snd_pcm_start(cp);
+    for (int n = 0; n < WARM_BLOCKS || snd_pcm_avail_update(cp) >= FRAMES; n++)
+        if (snd_pcm_wait(cp, WARM_MS) <= 0 || snd_pcm_readi(cp, drop, FRAMES) != FRAMES) {
+            warm_ms = -1;
+            snd_pcm_drop(cp);
+            return;
+        }
+    warm_ms = (int)((micros() - t) / 1000u);
+    silence(pb, buffer);
+    snd_pcm_start(pb);
+    snd_pcm_link(pb, cp);
+}
+
+/* Two cards: the queue at its target, each one started */
 static void restart(void)
 {
+    if (!opt.outcard)
+        snd_pcm_unlink(pb);
     snd_pcm_drop(pb);
     snd_pcm_drop(cp);
     snd_pcm_prepare(pb);
     snd_pcm_prepare(cp);
-    silence(pb, opt.outcard ? (snd_pcm_uframes_t)opt.outfill : buffer);
-    if (opt.outcard)
-        snd_pcm_start(pb);
+    if (!opt.outcard) {
+        start_one_card();
+        return;
+    }
+    silence(pb, (snd_pcm_uframes_t)opt.outfill);
+    snd_pcm_start(pb);
     snd_pcm_start(cp);
 }
 
@@ -356,15 +388,35 @@ static float src_pick(const float *ring, long long ip, unsigned p, const float *
     return s;
 }
 
+/* a read or a write failed. 1 = the card is given up: it is not there, or it failed FAILS times without STEADY blocks in
+ * between. A USB card just plugged in may fail for a while, and restarting it over and over keeps it so: after a few
+ * times audio_thread closes it and waits before the next try */
+#define FAILS  8
+#define STEADY 750                           /* blocks, 1 s */
+static struct { const char *what; long got; int n; uint32_t at; } lost;     /* the last failure, how many in a row, its block */
+
+static int card_failed(const char *what, long got)
+{
+    xruns++;
+    if (blocks - lost.at > STEADY)
+        lost.n = 0;
+    lost.what = what;
+    lost.got = got;
+    lost.at = blocks;
+    lost.n++;
+    return got == -ENODEV || got == -ESHUTDOWN || lost.n > FAILS;
+}
+
 static void *card_loop(void *unused)
 {
     static int32_t in[FRAMES * MAX_CH], out[(FRAMES + 8) * MAX_CH], dev[256 * MAX_CH];
     int16_t *in16 = (int16_t *)in, *out16 = (int16_t *)out, *dev16 = (int16_t *)dev;
     float x[FRAMES], y[2 * FRAMES], res[2 * (FRAMES + 8)];
-    int failures = 0;
     double queued = opt.outfill, sum = 0.0, ratio = 1.0;    /* two cards: the output's queue, and its correction */
     long long cap_in = 0, kout = 0, eng = 0, jw = 0;        /* converted: frames read, RATE frames made, frames written */
     (void)unused;
+    lost.n = 0;
+    lost.at = blocks;
     restart();
     if (av.h)
         av_restart();
@@ -373,8 +425,7 @@ static void *card_loop(void *unused)
         if (devrate == RATE) {
             snd_pcm_sframes_t r = snd_pcm_readi(cp, in, FRAMES);
             if (r != FRAMES) {
-                xruns++;
-                if (r == -ENODEV || r == -ESHUTDOWN || ++failures > 50)
+                if (card_failed("read", r))
                     break;
                 restart();
                 queued = opt.outfill;
@@ -414,8 +465,7 @@ static void *card_loop(void *unused)
                 if (told_read-- > 0)
                     fprintf(stderr, "audio: read %ld of %lld at %u Hz: %s\n", (long)r, need - cap_in, devrate,
                             r < 0 ? snd_strerror((int)r) : "short");
-                xruns++;
-                if (r == -ENODEV || r == -ESHUTDOWN || ++failures > 50)
+                if (card_failed("read", r))
                     break;
                 restart();
                 queued = opt.outfill;
@@ -448,8 +498,7 @@ static void *card_loop(void *unused)
                 }
             snd_pcm_sframes_t w = snd_pcm_writei(pb, out, (snd_pcm_uframes_t)n);
             if (w != n) {
-                xruns++;
-                if (w == -ENODEV || w == -ESHUTDOWN || ++failures > 50)
+                if (card_failed("write", w))
                     break;
                 if (opt.outcard)
                     restart_playback();
@@ -458,8 +507,6 @@ static void *card_loop(void *unused)
                 queued = opt.outfill;
                 continue;
             }
-            if (!(blocks % 7500))
-                failures = 0;
             if (opt.outcard)
                 queue_pi(pb, &queued, &sum, &ratio, &q_min, &q_max, &q_ppm);
         } else {
@@ -494,8 +541,7 @@ static void *card_loop(void *unused)
                     if (told_write-- > 0)
                         fprintf(stderr, "audio: write %ld of %d at %u Hz: %s\n", (long)w, n, devrate,
                                 w < 0 ? snd_strerror((int)w) : "short");
-                    xruns++;
-                    if (w == -ENODEV || w == -ESHUTDOWN || ++failures > 50) {
+                    if (card_failed("write", w)) {
                         fatal = 1;
                         break;
                     }
@@ -505,8 +551,6 @@ static void *card_loop(void *unused)
                     break;
                 }
                 jw += n;
-                if (!(blocks % 7500))
-                    failures = 0;
             }
             if (fatal)
                 break;
@@ -637,8 +681,6 @@ static int card_open(void)
         card_close();
         return 0;
     }
-    if (!opt.outcard)
-        snd_pcm_link(pb, cp);
     told = 0;
     card_up = 1;
     xruns = 0;                                      /* a card that comes up starts its xruns count again (the panel's XRUNS) */
@@ -690,18 +732,48 @@ static void take_switch(void)
     idle(500);
 }
 
+/* what the audio thread has to say about the card, for the main thread to send to the kernel log and the panel's log tab
+   (their line has no lock); one writer, one reader, and one more than fits is dropped */
+static struct { int level; char text[160]; } said[8];
+static uint32_t said_in, said_out;
+
+static void say(int level, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+static void say(int level, const char *fmt, ...)
+{
+    uint32_t i = said_in;
+    if (i - __atomic_load_n(&said_out, __ATOMIC_ACQUIRE) >= 8)
+        return;
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(said[i % 8].text, sizeof said[0].text, fmt, ap);
+    va_end(ap);
+    said[i % 8].level = level;
+    __atomic_store_n(&said_in, i + 1, __ATOMIC_RELEASE);
+}
+
 static void *audio_thread(void *unused)
 {
+    unsigned pause = 0;                     /* ms before the card is opened again: longer each time it does not hold */
     (void)unused;
     if (!opt.card)
         idle(0);
     while (running) {
         take_switch();
         if (card_open()) {
+            uint32_t from = blocks;
+            uint64_t at = micros();
+            say(6, "audio: card %s open", opt.card);
             card_loop(0);
             card_close();
-            if (running && !switch_asked)
-                printf("audio: the card is gone, waiting for it\n");
+            if (running && !switch_asked) {
+                pause = blocks - from > 5 * STEADY || !pause ? 250 : pause < 2000 ? 2 * pause : 2000;
+                const char *why = lost.got < 0 ? snd_strerror((int)lost.got) : "short";
+                printf("audio: the card is gone after %u ms (%s: %s, %d in a row), waiting for it\n",
+                       (unsigned)((micros() - at) / 1000u), lost.what, why, lost.n);
+                say(4, "audio: card %s lost after %u ms (%s: %s, %d in a row, capture start %d ms), next try in %u ms", opt.card,
+                    (unsigned)((micros() - at) / 1000u), lost.what, why, lost.n, warm_ms, pause);
+                idle(pause);
+            }
         } else {
             idle(1000);
         }
@@ -776,6 +848,8 @@ void audio_end(void)
 
 void audio_late(void)
 {
+    for (; said_out != __atomic_load_n(&said_in, __ATOMIC_ACQUIRE); __atomic_store_n(&said_out, said_out + 1, __ATOMIC_RELEASE))
+        kmsg(said[said_out % 8].level, "%s", said[said_out % 8].text);
     static uint32_t seen;
     if (late.n == seen)
         return;
