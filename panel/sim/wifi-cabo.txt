@@ -6,7 +6,7 @@ ajustes
 tap 219 23
 wait 1700
 shot k1-rede
-tap 240 278
+tap 350 278
 wait 1000
 shot k2-janela
 tap 200 75

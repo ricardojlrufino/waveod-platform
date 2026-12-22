@@ -6,7 +6,7 @@ tap 219 23
 wait 1700
 shot w01-rede
 # o painel: a rede guardada conecta sem pedir a senha
-tap 240 278
+tap 350 278
 wait 1000
 shot w02-painel-guardada
 tap 200 75
@@ -18,7 +18,7 @@ tap 36 22
 wait 500
 shot w05-rede-em-espera
 # procurar durante o teste não espera por ele
-tap 240 278
+tap 350 278
 wait 1000
 tap 200 75
 wait 1000
@@ -29,7 +29,7 @@ tap 36 22
 wait 300
 # a senha guardada não serve mais: falha, e o toque seguinte pede a senha
 saved 0
-tap 240 278
+tap 350 278
 wait 1000
 tap 200 75
 wait 1000

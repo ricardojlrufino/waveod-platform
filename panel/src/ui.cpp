@@ -1231,7 +1231,7 @@ void uiCreate() {
   settingsCreate();                                 // antes da vitrine: as janelas de Wi-Fi dela abrem por cima dos ajustes
   shopCreate();
   boxCreate();
-  vncScreenCreate();
+  if (VNC_ON) vncScreenCreate();
   logScreenCreate();
   lv_obj_move_foreground(ui.audio);                 // a faixa da placa por cima da tela de edição e dos demais componentes
 
@@ -1247,7 +1247,7 @@ void uiShow(int link, uint32_t nowMs) {
   shopShow();
   boxScreenShow(nowMs);
   settingsShow(nowMs);
-  vncScreenShow(nowMs);
+  if (VNC_ON) vncScreenShow(nowMs);
   const bool ready = !link && pedal.ready;
   // a abertura fica pelo menos 2 s na tela, ao ligar e cada vez que a conexão cai (a wavebox reiniciando)
   static uint32_t bootAt;

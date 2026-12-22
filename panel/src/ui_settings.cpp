@@ -513,7 +513,8 @@ void settingsCreate() {
       {"CONECTAR A BOX", [](lv_event_t *) { if (number("whw", 1)) shopWifiBox(); }},
       {"CONECTAR O PAINEL", [](lv_event_t *) { shopWifi(); }},
       {"NAVEGADOR (VNC)", [](lv_event_t *) { vncScreenOpen(); }}};
-  for (int i = 0; i < 3; i++) ui.netAct[i] = in(button(p, 12 + i * 154, 214, 148, 34, NET[i].go), &gp_bold_13, C_TEXT, NET[i].label);
+  const int acts = VNC_ON ? 3 : 2, step = 462 / acts;
+  for (int i = 0; i < acts; i++) ui.netAct[i] = in(button(p, 12 + i * step, 214, step - 6, 34, NET[i].go), &gp_bold_13, C_TEXT, NET[i].label);
 
   p = ui.body[2];
   at(p, 12, 12, &gp_bold_13, C_ACC, "ARMAZENAMENTO (/)");

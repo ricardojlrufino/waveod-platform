@@ -24,7 +24,7 @@ wait 300
 shot a3b-conectar-box
 tap 36 22
 wait 300
-tap 240 278
+tap 350 278
 wait 300
 shot a3c-conectar-painel
 tap 36 22

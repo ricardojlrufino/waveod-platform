@@ -42,8 +42,9 @@ if [ -n "$url" ]; then
     rm -rf "$tmp"
 fi
 
-# The panel's browser (tools/wavebox/vnc): Xvfb, x11vnc and Chromium on a virtual screen, turned on by the panel. Skip: WAVEOD_VNC=0
-if [ "${WAVEOD_VNC-1}" = 1 ]; then
+# The panel's browser (tools/wavebox/vnc): Xvfb, x11vnc and Chromium on a virtual screen, turned on by the panel. Off: not usable yet, and the
+# panel has no button for it (VNC_ON in panel/src/ui_vnc.h). To install it: WAVEOD_VNC=1
+if [ "${WAVEOD_VNC-0}" = 1 ]; then
     scp -q $q "$here/vnc/wavebox-vnc.sh" "$box:/usr/local/sbin/"
     scp -q $q "$here/vnc/wavebox-vnc.service" "$box:/etc/systemd/system/"
     ssh $q "$box" "chmod +x /usr/local/sbin/wavebox-vnc.sh; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends xvfb x11vnc chromium openbox fonts-dejavu-core >/dev/null && systemctl daemon-reload"

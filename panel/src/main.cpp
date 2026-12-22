@@ -112,7 +112,7 @@ static void remote(bool ready) {
       if (sscanf(line + 7, "%d %d", &plugging, &up) >= 1) uiAudio(plugging, up);
     }
     else if (!strncmp(line, "!cfg|", 5)) settingsLine(line);
-    else if (!strncmp(line, "!vnc|", 5)) vncScreenLine(line);
+    else if (!strncmp(line, "!vnc|", 5)) { if (VNC_ON) vncScreenLine(line); }
     else if (!strncmp(line, "!wifi|", 6)) shopWifiLine(line);
     else if (!strcmp(line, "box")) boxScreenOpen(), open = true;
     else if (!strcmp(line, "ligar") && open) boxPower(true);
