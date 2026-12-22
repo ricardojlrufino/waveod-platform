@@ -437,6 +437,10 @@ static void *card_loop(void *unused)
             snd_pcm_sframes_t r = snd_pcm_readi(cp, in, FRAMES);
             if (r != FRAMES) {
                 if (card_failed("read", r))
+    if (devrate != RATE && opt.outcard) {      /* the frames the filter looks ahead for are silence: waiting for them would */
+        memset(cap_ring, 0, sizeof cap_ring);  /* empty the output's queue before its first block */
+        cap_in = SRC_W + 1;
+    }
                     break;
                 restart();
                 queued = opt.outfill;
@@ -492,7 +496,7 @@ static void *card_loop(void *unused)
         for (int f = 0; f < 2 * FRAMES; f++)
             if (fabsf(y[f]) > level[MAX_CH])
                 level[MAX_CH] = fabsf(y[f]);
-        if (devrate == RATE) {
+        if (devrate == RATE || opt.outcard) {  /* two cards: only the input is at devrate, the output is at RATE */
             int n = FRAMES;
             if (opt.outcard)
                 n = resample(&main_rs, y, 1.0 / ratio, res);
@@ -557,7 +561,7 @@ static void *card_loop(void *unused)
                         break;
                     }
                     restart();
-                    jw = eng;                        /* the stream starts again: the backlog is dropped */
+                    jw = eng * devrate / RATE;       /* the stream starts again: the backlog is dropped */
                     queued = opt.outfill;
                     break;
                 }
@@ -676,7 +680,9 @@ static int card_open(void)
     devrate = RATE;
     pb = open_pcm(opt.outcard ? opt.outcard : opt.card, SND_PCM_STREAM_PLAYBACK, &play_ch, &play_16,
                   opt.outcard ? opt.outfill : 0, opt.outcard ? NULL : &devrate);
-    cp = pb ? open_pcm(opt.card, SND_PCM_STREAM_CAPTURE, &cap_ch, &cap_16, 0, opt.outcard ? NULL : &crate) : 0;
+    cp = pb ? open_pcm(opt.card, SND_PCM_STREAM_CAPTURE, &cap_ch, &cap_16, 0, &crate) : 0;
+    if (opt.outcard)
+        devrate = crate;
     out_l = opt.out_l;
     out_r = opt.out_r;
     if (play_ch == 1)                                /* a card with one output: both sides on it */
