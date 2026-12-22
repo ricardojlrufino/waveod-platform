@@ -124,7 +124,7 @@ soltar o controle. O painel pede ao `waveod` por linhas `#cfg get | set CHAVE VA
 O firmware gravado agora fala com a box pelo cabo USB. No motor `vfx-arm64` ele mostra só o que a box tem; no `gp150` mostra a
 lista da GP-150 como antes.
 
-- Voltar ao firmware anterior do painel (no PC, na pasta `panel/`): `tools/flash-box.sh root@IP --previous`.
+- Voltar ao firmware anterior do painel (no PC, na pasta `panel/`): `tools/flash-panel.sh root@IP --previous`.
 - Usar o painel direto na pedaleira, por Bluetooth, sem a box: gravar a outra variante, `pio run -e wt32-sc01 -t upload`,
   com o painel no USB do PC.
 

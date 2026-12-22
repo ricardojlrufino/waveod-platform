@@ -40,8 +40,8 @@ The interface is part of the ESP32 firmware: edit `src/ui*.cpp`, build, and flas
 **With the panel connected to the wavebox by USB** (`/dev/ttyUSB0` on the box), from this folder:
 
 ```sh
-tools/flash-box.sh root@<box IP>              # build (env cabo) and flash
-tools/flash-box.sh root@<box IP> --previous   # go back to the firmware that was there before
+tools/flash-panel.sh root@<box IP>              # build (env cabo) and flash
+tools/flash-panel.sh root@<box IP> --previous   # go back to the firmware that was there before
 ```
 
 It copies the firmware to the box, stops `waveod` and `usbsr-web`, writes only the application (at `0x10000`) at 921600 baud,

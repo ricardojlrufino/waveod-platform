@@ -11,6 +11,7 @@
 #include "net.h"
 #include "pedal.h"
 #include "ui_box.h"
+#include "ui_log.h"
 #include "ui_parts.h"
 #include "ui_settings.h"
 #include "ui_vnc.h"
@@ -1215,6 +1216,7 @@ void uiCreate() {
   boxCreate();
   settingsCreate();
   vncScreenCreate();
+  logScreenCreate();
 
   ui.toast = frame(s, 0, 0, 340, 44, C_CLIP, 8);
   lv_obj_align(ui.toast, LV_ALIGN_BOTTOM_MID, 0, -12);

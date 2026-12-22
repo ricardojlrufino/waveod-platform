@@ -6,14 +6,15 @@
 #include "../../src/platform/linux/cobs.h"
 #include "ble.h"
 
-static constexpr int PACKET_MAX = LINK_PACKET, QUEUE = 40, TEXT = 4096;
+// TEXT: the box sends the kernel log in one burst ("!log", up to 80 lines of ~200 bytes): it must fit
+static constexpr int PACKET_MAX = LINK_PACKET, QUEUE = 40, TEXT = 20480;
 
 static uint8_t packets[QUEUE][PACKET_MAX], lengths[QUEUE];
 static int first, count;
 static uint8_t frame[LINK_FRAME];
 static int got;
 static bool inFrame, up;
-static char text[TEXT];
+static char *text;                     // na PSRAM: a RAM interna não cabe
 static int textAt, textCount;
 static uint32_t heard, pinged;
 
@@ -35,6 +36,7 @@ static void take() {
 
 // Para quando a fila enche: o resto espera no buffer da serial.
 static void pump() {
+  if (!text) text = (char *)ps_malloc(TEXT);
   while (count < QUEUE && Serial.available()) {
     const uint8_t b = Serial.read();
     if (!b) {
@@ -44,7 +46,7 @@ static void pump() {
     } else if (inFrame) {
       if (got == (int)sizeof frame) inFrame = false, got = 0;
       else frame[got++] = b;
-    } else if (textCount < TEXT) {
+    } else if (text && textCount < TEXT) {
       text[(textAt + textCount++) % TEXT] = b;
     }
   }
@@ -60,7 +62,7 @@ static void pump() {
 // O que veio fora dos quadros, um caractere por vez; -1 = nada.
 int uartText() {
   pump();
-  if (!textCount) return -1;
+  if (!text || !textCount) return -1;
   const char c = text[textAt];
   textAt = (textAt + 1) % TEXT;
   textCount--;

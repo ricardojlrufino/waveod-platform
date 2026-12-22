@@ -9,6 +9,7 @@
 #include "net.h"
 #include "ui_shop.h"
 #include "ui_vnc.h"
+#include "ui_log.h"
 
 #ifndef PANEL_VERSION
 #define PANEL_VERSION "dev"
@@ -381,6 +382,8 @@ void settingsCreate() {
 
   static const char *const ABOUT[] = {"waveOD", "Compilado", "Painel", "Kernel", "Host", "Ligada há", "Temperatura", "Placa entrada", "Placa saída"};
   for (int i = 0; i < 9; i++) ui.about[i] = line(ui.body[3], 0 + i * 20, ABOUT[i]);
+  lv_obj_t *dmesg = button(ui.body[3], 300, 0, 170, 26, [](lv_event_t *) { logScreenOpen(); });
+  in(dmesg, &gp_bold_13, C_LABEL, "LOG DA BOX (DMESG)");
 
   for (int i = 0; i < 2; i++) {
     ui.act[i] = button(ui.body[3], 10 + i * 236, 190, 224, 32, onAct, i);

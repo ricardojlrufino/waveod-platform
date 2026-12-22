@@ -92,10 +92,21 @@ A opção "saída R = cópia de L" anula a segunda linha no dual.
 
 ## Gravar o painel pela box no kernel 6.18.55
 
-`panel/tools/flash-box.sh root@IP` (do PC). As escritas longas falhavam porque o `usbsr-web` também abre a
-`/dev/ttyUSB0`, e o `waveboxctl stop` o religa. Com ele parado, 3 escritas seguidas a 921600 passaram, 18 s cada
-(2026-12-16). A reinicialização da box durante uma gravação anterior não foi explicada. Precisa do esptool do
-PlatformIO (tem o stub; o do Debian não).
+Forma de atualizar o painel (ESP32, ligado na box pela USB, o CP2104 em `/dev/ttyUSB0`):
+
+    panel/tools/flash-panel.sh root@IP              # compila o env cabo, envia e grava a aplicação
+    panel/tools/flash-panel.sh root@IP --previous   # grava de volta a versão anterior
+    BAUD=115200 panel/tools/flash-panel.sh root@IP  # mais lento, se a 921600 falhar
+
+O script grava só a aplicação (0x10000): bootloader e tabela de partições não mudam. Para a box, ele para o
+`wavebox` (e o `usbsr-web`/`usbsr`, se estiverem rodando) e os religa ao sair, mesmo com erro. Tenta 3 vezes com
+3 s de intervalo. A box já tem o esptool em `/root/wavebox/esptool-pio/esptool.py` (com o stub); o do Debian não serve.
+
+Histórico: 3 escritas seguidas a 921600 passaram, 18 s cada (2026-12-16). Em 2026-12-22, a gravação da imagem
+completa (bootloader, partições, boot_app0 e aplicação) parou em 7% com "device reports readiness to read but
+returned no data"; a 460800 o chip parou de responder; com `chip_id` a 115200 ele respondeu (ESP32, MAC ok), mas
+o envio do stub falhou com "Serial data stream stopped". Causa não confirmada (cabo, alimentação ou a placa USB
+de áudio no mesmo hub). Até resolver, use o `flash-panel.sh` com a aplicação, que tem as tentativas.
 
 ## NAM Full
 
@@ -152,6 +163,6 @@ paramétrico (18) ficam com os últimos no valor padrão: os presets guardam 15.
 Na box, o `waveboxctl` sobe o `wavebox` (64 bits) com os presets em `data/vfx-arm64-store`. O `wavebox-x32` (32 bits, presets em `data/store`)
 não tem mais escolha no `wavebox.conf`: roda-se à mão, por `run-box.sh`.
 
-O painel precisa do firmware desta branch (`panel/tools/flash-box.sh root@IP`): a box avisa que o catálogo é todo dela
+O painel precisa do firmware desta branch (`panel/tools/flash-panel.sh root@IP`): a box avisa que o catálogo é todo dela
 (bit 1 da resposta de cada lista) e o painel esconde a lista embutida da GP-150 e a loja VFX. Com o `wavebox-x32` o
 painel continua como antes.

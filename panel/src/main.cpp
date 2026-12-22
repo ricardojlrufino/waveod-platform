@@ -7,6 +7,7 @@
 #include "ui_settings.h"
 #include "ui_shop.h"
 #include "ui_vnc.h"
+#include "ui_log.h"
 
 #include "ble.h"
 #include "display.h"
@@ -52,6 +53,7 @@ static void touchCb(lv_indev_t *, lv_indev_data_t *data) {
 void settingsSend(const char *command) { Serial.printf("\n#cfg %s\n", command); }
 void wifiSend(const char *command) { Serial.printf("\n#wifi %s\n", command); }
 void vncSend(const char *command) { Serial.printf("\n#vnc %s\n", command); }
+void logSend(const char *command) { Serial.printf("\n%s\n", command); }
 void settingsRestartPanel() { delay(200), ESP.restart(); }
 
 void setup() {
@@ -103,6 +105,7 @@ static void remote(bool ready) {
       if (sscanf(line + 5, "%u %u", &cpu, &mem) == 2) uiSys(cpu, mem);
     }
     else if (!strncmp(line, "!lanes ", 7)) pedal_lanes(atoi(line + 7));
+    else if (!strncmp(line, "!log ", 5)) logLine(line + 5);
     else if (!strncmp(line, "!xruns ", 7)) uiXruns(strtoul(line + 7, nullptr, 10));
     else if (!strncmp(line, "!cfg|", 5)) settingsLine(line);
     else if (!strncmp(line, "!vnc|", 5)) vncScreenLine(line);

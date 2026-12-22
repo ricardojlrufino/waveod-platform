@@ -154,6 +154,30 @@ static void take(void)
     in_len[at] = n;
 }
 
+/* a line for the panel's log tab: "!log <text>" (the panel shows it; the box's own lines come here too) */
+void panel_log(const char *tex)
+{
+    char out[256];
+    int n = snprintf(out, sizeof out, "!log %.200s\n", tex);
+    if (n > 0)
+        send(out, n < (int)sizeof out ? n : (int)sizeof out - 1);
+}
+
+/* the last lines of the kernel log for the panel's "#dmesg", then "!log end" */
+static void dump_dmesg(void)
+{
+    FILE *p = popen("dmesg 2>/dev/null | tail -n 80", "r");
+    if (p) {
+        char l[256];
+        while (fgets(l, sizeof l, p)) {
+            l[strcspn(l, "\r\n")] = 0;
+            panel_log(l);
+        }
+        pclose(p);
+    }
+    panel_log("end");
+}
+
 /* what is between frames: the panel's log, a line at a time */
 static void text(uint8_t c)
 {
@@ -162,7 +186,11 @@ static void text(uint8_t c)
     if (c == '\n' || n == sizeof line - 1) {
         line[n] = 0;
         char reply[1536];
-        int len = n && line[0] == '#' ? settings_line(line, reply, sizeof reply) : 0;
+        int len = 0;
+        if (n && !strcmp(line, "#dmesg"))
+            dump_dmesg();
+        else if (n && line[0] == '#')
+            len = settings_line(line, reply, sizeof reply);
         if (len)
             send(reply, len);
         else if (n && line[0] != '@' && line[0] != '#')     /* "@": requests for usbsr's web server */

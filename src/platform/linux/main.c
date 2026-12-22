@@ -18,6 +18,7 @@
 #include "linux.h"
 #include "engine/gp150/box_msgs.h"
 #include "usb/usb_midi.h"
+#include "platform/linux/kmsg.h"
 #include "platform/linux/ws.h"
 #include "platform/safety.h"
 #include "platform/time.h"
@@ -172,6 +173,10 @@ int main(int argc, char **argv)
 #endif
         usage();
     setvbuf(stdout, 0, _IOLBF, 0);
+#ifndef WAVEOD_VERSION
+#define WAVEOD_VERSION "dev"
+#endif
+    kmsg(6, "starting, version %s, audio card %s", WAVEOD_VERSION, audio.card ? audio.card : "none");
     signal(SIGINT, stop);
     signal(SIGTERM, stop);
     one_cpu(audio.cpu);
@@ -198,15 +203,25 @@ int main(int argc, char **argv)
         return import(argv + optind, argc - optind);
     settings_init("wavebox.conf", nam);
     audio_open(&audio);
-    if (mlockall(MCL_CURRENT | MCL_FUTURE | MCL_ONFAULT))
+    kmsg(6, "audio opened: card %s, in %d, out %d,%d, periods %d, outfill %d",
+         audio.card ? audio.card : "none", audio.in + 1, audio.out_l + 1, audio.out_r + 1, audio.periods, audio.outfill);
+    if (mlockall(MCL_CURRENT | MCL_FUTURE | MCL_ONFAULT)) {
         perror("mlockall");
+        kmsg(4, "mlockall failed: the audio may stall under memory pressure");
+    }
     audio_begin();
     gp_app_init();
-    if (tty)
+    if (tty) {
         panel_open(tty, baud);
+        kmsg(6, "panel line open: %s at %d baud", tty, baud);
+    }
     int editor = 0;
-    if (wsport && !ws_open(wsaddr, wsport, wsorigin))
+    if (wsport && !ws_open(wsaddr, wsport, wsorigin)) {
         editor = 1;
+        kmsg(6, "editor socket on port %d", wsport);
+    } else if (wsport) {
+        kmsg(4, "editor socket not opened on port %d", wsport);
+    }
     if (editor || tty) {
         box_msgs_init();                    /* a page, and the panel's line, both speak waveOD's group 0xF */
         editor = 1;
@@ -214,6 +229,7 @@ int main(int argc, char **argv)
     gp_status.volume = 255;
     gp_status.audio_running = 1;
     printf("preset %d\n", (int)gp_state.preset + 1);
+    kmsg(6, "ready: preset %d", (int)gp_state.preset + 1);
 
     static struct bt_link link;             /* bt_suite.c asks link.c, not this */
     uint32_t meters_at = 0, report_at = time_ms(), leaving = 0;
@@ -264,6 +280,7 @@ int main(int argc, char **argv)
     time_delay_ms(20);
     audio_end();
     audio_report();
+    kmsg(6, "stopped%s", suite_restart() ? ", restarting for the effects list" : "");
     if (suite_restart())
         execv("/proc/self/exe", argv);
     return 0;

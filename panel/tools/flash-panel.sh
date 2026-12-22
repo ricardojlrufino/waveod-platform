@@ -1,11 +1,11 @@
 #!/bin/sh
 # Flashes the panel (ESP32) that is plugged into the wavebox by USB, from the PC, over SSH.
-#   tools/flash-box.sh root@IP              build env cabo and flash it
-#   tools/flash-box.sh root@IP --previous   flash the firmware that was there before
+#   tools/flash-panel.sh root@IP              build env cabo and flash it
+#   tools/flash-panel.sh root@IP --previous   flash the firmware that was there before
 # Writes only the application (0x10000). usbsr-web also opens /dev/ttyUSB0 and "waveboxctl stop" starts it again,
 # so it is stopped here: with it running, the writes fail. BAUD=115200 to go slower.
 set -eu
-box=${1:?usage: flash-box.sh root@IP [--previous]}
+box=${1:?usage: flash-panel.sh root@IP [--previous]}
 previous=${2:-}
 dir=/root/wavebox
 quiet="-o LogLevel=ERROR"                       # no login banner

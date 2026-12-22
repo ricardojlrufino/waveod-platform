@@ -63,6 +63,9 @@ scp -q $q "$b"/9*.rules "$box:/etc/udev/rules.d/"
 scp -q $q "$b/asound.conf" "$box:/etc/asound.conf"
 scp -q $q "$b/stv3000-audio.service" "$here/wavebox.service" "$box:/etc/systemd/system/"
 scp -q $q "$here/92-wavebox-plug.rules" "$box:/etc/udev/rules.d/"
+# wavebox-boot.service: the first line in the kernel log, before sysinit (dmesg: "wavebox: boot: userspace started")
+scp -q $q "$here/wavebox-boot.service" "$box:/etc/systemd/system/"
+ssh $q "$box" "systemctl daemon-reload && systemctl enable wavebox-boot"
 
 # wavebox.service: waveboxctl start at boot (the engine waits for the sound card and the panel, so the order of plugging does not matter)
 ssh $q "$box" "cd $dir && chmod +x waveboxctl run-box.sh wavebox waveod-nam /usr/local/sbin/stv3000-*.sh &&

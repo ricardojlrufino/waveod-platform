@@ -1,0 +1,13 @@
+[Unit]
+Description=wavebox: a first line in the kernel log at boot
+# before anything else of the box: the line shows the userspace has started, before the sound, the panel and the network
+DefaultDependencies=no
+Before=sysinit.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'echo "<6>wavebox: boot: userspace started" > /dev/kmsg'
+
+[Install]
+WantedBy=sysinit.target
