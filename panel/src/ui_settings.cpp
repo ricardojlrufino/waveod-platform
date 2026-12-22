@@ -204,12 +204,15 @@ static void refresh() {
   field("outcard", b, sizeof b);
   // a placa a 44,1 kHz (a Pocket Master) é convertida pela box: o alerta fica em vermelho, no lugar do status
   const int rate = number("cardrate", 0);
-  if (number("cardup", 0) && rate && rate != 48000)
+  const bool connecting = number("plugging", 0) != 0;   // waveboxctl plug: a placa está sendo conectada
+  if (connecting)
+    snprintf(text, sizeof text, "AUDIO CONNECTING... (~10S)");
+  else if (number("cardup", 0) && rate && rate != 48000)
     snprintf(text, sizeof text, "ATENÇÃO 44,1 kHz");
   else
     snprintf(text, sizeof text, "%s", number("cardup", 0) ? "placa ligada" : "placa ausente");
   setText(ui.card, alive ? text : "");
-  setColor(ui.card, number("cardup", 0) && rate == 48000 ? C_LABEL : C_CLIP);
+  setColor(ui.card, connecting ? C_ACC : number("cardup", 0) && rate == 48000 ? C_LABEL : C_CLIP);
   // saída AV e saída pela placa: "also" = as duas, "only" = só AV, "off" = só placa
   field("avmode", a, sizeof a);
   const bool avOn = alive && strcmp(a, "off") != 0, cardOn = alive && strcmp(a, "only") != 0;

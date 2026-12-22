@@ -107,6 +107,10 @@ static void remote(bool ready) {
     else if (!strncmp(line, "!lanes ", 7)) pedal_lanes(atoi(line + 7));
     else if (!strncmp(line, "!log ", 5)) logLine(line + 5);
     else if (!strncmp(line, "!xruns ", 7)) uiXruns(strtoul(line + 7, nullptr, 10));
+    else if (!strncmp(line, "!audio ", 7)) {
+      int plugging = 0, up = 1;
+      if (sscanf(line + 7, "%d %d", &plugging, &up) >= 1) uiAudio(plugging, up);
+    }
     else if (!strncmp(line, "!cfg|", 5)) settingsLine(line);
     else if (!strncmp(line, "!vnc|", 5)) vncScreenLine(line);
     else if (!strncmp(line, "!wifi|", 6)) shopWifiLine(line);

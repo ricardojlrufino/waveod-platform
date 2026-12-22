@@ -164,6 +164,26 @@ static void conf_get(const char *key, char *value, size_t size)
     fclose(f);
 }
 
+/* SIGHUP (waveboxctl plug, card, chans, loop, direct, momix): the card and its channels from wavebox.conf, taken in
+   place. The same as run-box.sh gives at a start: with AV=only the card's outputs are the AV's 1,2 */
+void settings_reload_card(void)
+{
+    char card[64], in[16], outs[32], av[16];
+    int i = 0, l = 0, r = 0;
+    conf_get("CARD", card, sizeof card);
+    conf_get("IN", in, sizeof in);
+    conf_get("OUT", outs, sizeof outs);
+    conf_get("AV", av, sizeof av);
+    if (sscanf(in, "%d", &i) != 1 || sscanf(outs, "%d,%d", &l, &r) != 2 || i < 1 || l < 1 || r < 1) {
+        printf("audio: wavebox.conf has no channels (IN %s, OUT %s): card kept\n", in, outs);
+        return;
+    }
+    if (!strcmp(av, "only"))
+        l = 1, r = 2;
+    if (!audio_switch(card, i - 1, l - 1, r - 1))
+        printf("audio: wavebox.conf has no card (CARD %s): card kept\n", card);
+}
+
 /* what the panel offers for the card: auto | gp150 | momix (sound only out of the box's AV) | momixusb; any other card
    waveod uses (waveboxctl card NAME) shows as gp150 */
 static const char *card_mode(void)
@@ -359,6 +379,7 @@ static void report(void)
     add("card", "%s", card ? card : "nenhuma");
     add("outcard", "%s", outcard ? outcard : card ? card : "nenhuma");
     add("cardup", "%d", audio_card_up());
+    add("plugging", "%d", audio_plugging());   /* the panel: AUDIO CONNECTING... while waveboxctl plug changes the card */
     add("cardrate", "%u", audio_rate());          /* 44100: the panel warns that the card is converted */
     add("mode", "%s", card_mode());
     /* the channels in wavebox.conf (the next start, or the one running): IN "7", OUT "5,6" */

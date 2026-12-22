@@ -18,6 +18,7 @@
 #include <math.h>
 #include <pthread.h>
 #include <sched.h>
+#include <sys/stat.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -65,6 +66,13 @@ static uint32_t turn;               /* odd while the effects run */
 #endif
 static volatile struct { uint32_t n, at, took, cpu, faults, switches; } late;
 
+/* a card change asked by the main thread (audio_switch, on SIGHUP): the card loop stops between two blocks, the thread
+   closes the card and opens the new one, the program and the panel stay up */
+static pthread_mutex_t switch_lock = PTHREAD_MUTEX_INITIALIZER;
+static volatile int switch_asked;
+static struct { char card[64]; int in, out_l, out_r; } want;
+static char card_name[64];          /* opt.card while a card taken by audio_switch is in use */
+
 void audio_mute(int on) { muted = on; }
 void audio_gains(float *in, float *out)
 {
@@ -82,6 +90,12 @@ void audio_cards(const char **in, const char **out)
     *out = opt.outcard;
 }
 int audio_card_up(void) { return card_up; }
+/* waveboxctl plug is changing the card: it makes /run/wavebox-connecting for the time (about 10 s) and removes it at the end */
+int audio_plugging(void)
+{
+    struct stat st;
+    return !stat("/run/wavebox-connecting", &st) && time(0) - st.st_mtime < 40;
+}
 
 /* the card's own rate while it is up: RATE, or another (44100) that is converted here; 0 = no card */
 unsigned audio_rate(void) { return card_up ? devrate : 0; }
@@ -354,7 +368,7 @@ static void *card_loop(void *unused)
     restart();
     if (av.h)
         av_restart();
-    while (running) {
+    while (running && !switch_asked) {
         int fatal = 0;
         if (devrate == RATE) {
             snd_pcm_sframes_t r = snd_pcm_readi(cp, in, FRAMES);
@@ -627,6 +641,7 @@ static int card_open(void)
         snd_pcm_link(pb, cp);
     told = 0;
     card_up = 1;
+    xruns = 0;                                      /* a card that comes up starts its xruns count again (the panel's XRUNS) */
     if (opt.avcard && !opt.outcard) {               /* the same sound on the box's AV too; without it, as it is */
         av.h = open_pcm(opt.avcard, SND_PCM_STREAM_PLAYBACK, &av.ch, &av.s16, opt.outfill, NULL);
         if (av.h && av.ch < 2) {
@@ -656,22 +671,58 @@ static int card_open(void)
     return 1;
 }
 
+/* the card asked for by audio_switch, taken in this thread between two blocks (the card is closed by now) */
+static void take_switch(void)
+{
+    if (!switch_asked)
+        return;
+    pthread_mutex_lock(&switch_lock);
+    snprintf(card_name, sizeof card_name, "%s", want.card);
+    opt.card = card_name;
+    opt.in = want.in;
+    opt.out_l = want.out_l;
+    opt.out_r = want.out_r;
+    switch_asked = 0;
+    pthread_mutex_unlock(&switch_lock);
+    printf("audio: card changed to hw:%s, in %d, out %d,%d\n", opt.card, opt.in + 1, opt.out_l + 1, opt.out_r + 1);
+    /* the card just closed (a USB one) is given time to let go of its streams before it is opened again; without it,
+       the same card reopened at once ran with xruns on the box (a restart of the program does not) */
+    idle(500);
+}
+
 static void *audio_thread(void *unused)
 {
     (void)unused;
     if (!opt.card)
         idle(0);
     while (running) {
+        take_switch();
         if (card_open()) {
             card_loop(0);
             card_close();
-            if (running)
+            if (running && !switch_asked)
                 printf("audio: the card is gone, waiting for it\n");
         } else {
             idle(1000);
         }
     }
     return 0;
+}
+
+/* the card and channels in use change, in place, after the block in progress (the main thread does not wait for it).
+   0 = refused (no card, a name too long or channels below 1) */
+int audio_switch(const char *card, int in, int out_l, int out_r)
+{
+    if (!card || !*card || strlen(card) >= sizeof want.card || in < 0 || out_l < 0 || out_r < 0)
+        return 0;
+    pthread_mutex_lock(&switch_lock);
+    snprintf(want.card, sizeof want.card, "%s", card);
+    want.in = in;
+    want.out_l = out_l;
+    want.out_r = out_r;
+    switch_asked = 1;
+    pthread_mutex_unlock(&switch_lock);
+    return 1;
 }
 
 /* a card that is not there is told once, by open_pcm; not by the library at every try */

@@ -57,6 +57,15 @@ static void stop(int sig)
     quit = 1;
 }
 
+/* SIGHUP: waveboxctl changed the card in wavebox.conf; the main loop reads it, the audio thread switches */
+static volatile sig_atomic_t reload_asked;
+
+static void reload(int sig)
+{
+    (void)sig;
+    reload_asked = 1;
+}
+
 /* real time is only given in the root cgroup (CONFIG_RT_GROUP_SCHED); the main thread stays on the audio's CPU */
 static void one_cpu(int cpu)
 {
@@ -179,6 +188,7 @@ int main(int argc, char **argv)
     kmsg(6, "starting, version %s, audio card %s", WAVEOD_VERSION, audio.card ? audio.card : "none");
     signal(SIGINT, stop);
     signal(SIGTERM, stop);
+    signal(SIGHUP, reload);
     one_cpu(audio.cpu);
     /* khugepaged collapsing the effects' memory stalls the audio for milliseconds, mlockall or not */
     if (prctl(PR_SET_THP_DISABLE, 1, 0, 0, 0))
@@ -236,6 +246,10 @@ int main(int argc, char **argv)
     while (!quit) {
         uint32_t now = time_ms();
         panel_poll(now);
+        if (reload_asked) {                 /* waveboxctl changed the card: the new one without a restart */
+            reload_asked = 0;
+            settings_reload_card();
+        }
         for (int i = 0; i < 4; i++)         /* a part each; more while the port takes them */
             bt_suite_poll(&link);
         if (editor) {                       /* waveod's editor protocol (engine/gp150/box_msgs.c) over the page's socket or the panel's line */

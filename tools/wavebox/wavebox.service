@@ -6,8 +6,12 @@ Wants=stv3000-audio.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/root/wavebox/waveboxctl start
-# no ExecStop: "waveboxctl stop" would start usbsr-web again while the box shuts down; stopping the unit kills the process
+# systemctl restart wavebox | reload wavebox: the program again, with the wavebox.conf and the new binary
+#   (the processes are not in this unit's cgroup, so restart must stop them itself: waveboxctl restart)
+ExecStart=/root/wavebox/waveboxctl restart
+ExecReload=/root/wavebox/waveboxctl restart
+# stop: only the program (TERM); no "waveboxctl stop", which would start usbsr-web again while the box shuts down
+ExecStop=-/usr/bin/pkill -TERM -x wavebox
 
 [Install]
 WantedBy=multi-user.target

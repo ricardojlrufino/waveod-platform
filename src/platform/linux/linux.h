@@ -28,6 +28,9 @@ void audio_gains(float *in, float *out);        /* the input and output gains, a
 void audio_set_gains(float in, float out);
 void audio_cards(const char **in, const char **out);   /* by name; out 0 = the same card; both 0 = no card */
 int audio_card_up(void);                        /* the card is open and playing, not gone or waited for */
+int audio_plugging(void);                       /* waveboxctl plug is changing the card now (about 10 s) */
+/* the card and channels (0-based) change in place, between two blocks: no restart, the panel stays up. 0 = refused */
+int audio_switch(const char *card, int in, int out_l, int out_r);
 unsigned audio_rate(void);                      /* its rate while it is up: 48000, or 44100 (converted); 0 = no card */
 /* returns once the block being processed, if any, is done: what was taken out of the chain before the call is not
    touched by the audio after it */
@@ -43,6 +46,7 @@ void panel_poll(uint32_t now_ms);
 /* settings.c: the panel's settings screen (gains, volumes, network, disk, about), asked in text lines "#cfg ..." */
 void settings_init(const char *conf, const char *nam_dir);
 int settings_line(const char *line, char *reply, int size);     /* the answer to send, its length; 0 = not for it */
+void settings_reload_card(void);                /* SIGHUP: CARD, IN and OUT of wavebox.conf again, in place (audio_switch) */
 
 /* nam_block.c: each DIR/x.nam as a model of the AMP menu */
 #define NAM_MENU 4

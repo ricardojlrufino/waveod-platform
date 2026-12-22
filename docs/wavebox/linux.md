@@ -19,6 +19,10 @@ Código: `src/platform/linux/` (armhf), painel em `panel/` (cópia do wt32-sc01-
 Padrões: `--card GP150 --in 2 --out 1,2 --periods 3 --out-gain 0.3 --cpu 3 --rt 80`. Cada `DIR/x.nam` vira um
 modelo do bloco AMP (só o A2 Lite), com Gain e Volume.
 
+**Acesso à box em desenvolvimento:** a box pode estar ligada na **ethernet** (cabo), não no Wi-Fi. Use o IP dela na rede
+cabeada com `root@IP` nos scripts (`install-box.sh root@IP`, `kernel/try.sh root@IP`, `native/measure.sh root@IP`), com a
+chave ssh do PC. Sem alias de ssh no repositório: o IP muda conforme o roteador, então confira antes de instalar.
+
 ## Provado no PC (qemu, sem placa de som)
 
 - O protocolo de ponta a ponta com o `pedal.c` do painel: ler preset e lista, ligar bloco, carregar NAM, mexer

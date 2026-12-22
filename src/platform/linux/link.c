@@ -252,6 +252,7 @@ void panel_poll(uint32_t now_ms)
             char line[32];
             send(line, snprintf(line, sizeof line, "!xruns %u\n", (unsigned)audio_xruns()));
             send(line, snprintf(line, sizeof line, "!cpu %u\n", (unsigned)audio_cpu()));
+            send(line, snprintf(line, sizeof line, "!audio %d %d\n", audio_plugging(), audio_card_up()));
 #ifdef WAVEOD_A64                /* the two rows run on two cores: the panel counts its DSP by row */
             send(line, snprintf(line, sizeof line, "!lanes 2\n"));
 #endif

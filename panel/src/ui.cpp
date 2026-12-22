@@ -35,6 +35,7 @@ struct Cell {
 
 static struct {
   lv_obj_t *number, *name, *dsp, *meters, *xruns, *save, *saveIcon, *bt, *wifi;
+  lv_obj_t *audio, *audioText;                  // AUDIO CONNECTING... while the box changes the card (!audio 1)
   struct { lv_obj_t *fill, *text; } meter[3];   // DSP, CPU e MEM
   struct { lv_obj_t *box, *icon, *tag; int key, shown; } chip[PLACES];
   lv_obj_t *ghost, *ghostIcon, *ghostTag;
@@ -883,6 +884,17 @@ void uiXruns(unsigned n) {
 
 void uiCpu(unsigned percent) { meterSet(0, percent); }
 
+void uiAudio(int connecting, int up) {
+  if (connecting) {
+    setText(ui.audioText, "AUDIO CONNECTING... (~10S)");
+    setColor(ui.audioText, C_TEXT);
+  } else if (!up) {
+    setText(ui.audioText, "PLACA AUSENTE");
+    setColor(ui.audioText, C_CLIP);
+  }
+  show(ui.audio, connecting || !up);
+}
+
 void uiSys(unsigned cpu, unsigned mem) {
   meterSet(1, cpu);
   meterSet(2, mem);
@@ -914,6 +926,10 @@ static void editCreate(lv_obj_t *p) {
   lv_obj_align(chevron(b, 4, true), LV_ALIGN_RIGHT_MID, -10, 0);
   ui.dsp = at(p, 233, 14, &gp_bold_16, C_LABEL);
   metersCreate(p);
+  ui.audio = rect(p, 90, 126, 300, 52, C_TRACK);   // a faixa no meio da tela, até a placa voltar
+  ui.audioText = label(ui.audio, &gp_bold_16, C_TEXT, "AUDIO CONNECTING... (~10S)");
+  lv_obj_center(ui.audioText);
+  show(ui.audio, false);
   ui.save = button(p, 340, 2, 44, 40, [](lv_event_t *) {
     char text[48];
     if (!pedal.changed) return;
@@ -1217,6 +1233,7 @@ void uiCreate() {
   settingsCreate();
   vncScreenCreate();
   logScreenCreate();
+  lv_obj_move_foreground(ui.audio);                 // a faixa da placa por cima da tela de edição e dos demais componentes
 
   ui.toast = frame(s, 0, 0, 340, 44, C_CLIP, 8);
   lv_obj_align(ui.toast, LV_ALIGN_BOTTOM_MID, 0, -12);

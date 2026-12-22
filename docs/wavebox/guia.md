@@ -58,7 +58,7 @@ Na pedaleira, o bloco AMP tem de estar em "USB Loop". A tela BOX do painel com o
 No modo `loop`, ligar o bloco USB Loop na pedaleira põe a box no lugar da guitarra; desligado, toca só a pedaleira.
 O modo exige o firmware da pedaleira com o modelo "USB Loop".
 
-**O `wavebox` sobe sozinho no boot** (`wavebox.service`, instalado por `tools/wavebox/install-box.sh root@IP`, que também faz a instalação de uma box nova). Sem a GP-150 ou o painel ele espera e abre quando aparecem. Para o `wavebox-x32`, antes é preciso
+**O `wavebox` sobe sozinho no boot** (`wavebox.service`, instalado por `tools/wavebox/install-box.sh root@IP`, que também faz a instalação de uma box nova). Sem a GP-150 ou o painel ele espera e abre quando aparecem. Para reiniciar na box, com o `wavebox.conf` e o binário novos: `systemctl restart wavebox` (ou `systemctl reload wavebox`); para parar só o programa: `systemctl stop wavebox`. Para o `wavebox-x32`, antes é preciso
 voltar ao kernel compat (no PC: `tools/wavebox/kernel/try.sh root@IP compat`).
 
 ## Escolher a placa: qualquer uma, automático
@@ -67,7 +67,7 @@ São duas escolhas: o programa (`wavebox` ou `wavebox-x32`) e a **placa** (por o
 sai o som).
 
 Com `AUTO=1` (padrão do `wavebox.conf`), ao ligar **qualquer placa de som USB** a regra `92-wavebox-plug.rules` chama
-`waveboxctl plug NOME`, 12 s depois, e o `waveod` reinicia com ela. A GP-150 usa os canais dela (`loop`: entrada 7, saídas 5/6);
+`waveboxctl plug NOME`, logo, espera o mixer da placa assentar (até 12 s) e o `waveod` reinicia com a placa nova. A troca sem reinício (SIGHUP) existe no programa, mas deu xruns na Momix-Cab, então não é usada. A GP-150 usa os canais dela (`loop`: entrada 7, saídas 5/6);
 qualquer outra usa a entrada 1 e as saídas 1,2. Se a placa já é a da configuração, nada reinicia, e a saída AV interna
 (`aq222`) nunca é escolhida. A placa tem de dar 48 kHz e blocos de 64 amostras (veja a forma 3 acima); senão o log diz o que
 faltou. Para fixar uma placa: `waveboxctl card NOME`, ou `waveboxctl loop` / `waveboxctl direct` para a GP-150.

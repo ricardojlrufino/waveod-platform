@@ -38,37 +38,56 @@ plug() {
     usb_cards | grep -qx "$c" || return 0     # only USB cards (not the box's own aq222)
     [ "$(conf_value CARD)" = "$c" ] && return 0
     profile "$c"
-    apply
+    : > /run/wavebox-connecting          # the panel: AUDIO CONNECTING... until the card is up (audio_plugging, 40 s at most)
+    settle "$c"
+    apply_card
+    rm -f /run/wavebox-connecting
+}
+# the card's mixer once it stops changing: the image's soundconfig and the volume scripts (90/91 rules) set it after the
+# card appears. Two seconds the same, 12 s at most. The engine waits for the card itself, so this is only a short pause
+settle() {
+    n=$(sed -n "s/^ *\([0-9][0-9]*\) \[$1 *\].*/\1/p" /proc/asound/cards | head -1)
+    [ -n "$n" ] || return 0
+    last=; same=0
+    for i in $(seq 24); do
+        now=$(amixer -c "$n" contents 2>/dev/null | md5sum)
+        if [ "$now" = "$last" ]; then same=$((same + 1)); [ $same -ge 4 ] && return 0; else same=0; fi
+        last=$now
+        sleep 0.5
+    done
 }
 apply() {
     show
     if running; then stop && start && echo "restarted"; else echo "stopped; applies on next: waveboxctl start"; fi
 }
+# a change of card or channels: the program restarts. Switching in place (SIGHUP, audio_switch) gave xruns on the Momix-Cab
+# (a USB card reopened at once after its channels changed); a restart does not. The SIGHUP is still there for later
+apply_card() { apply; }
 show() { grep -E '^(AUTO|CARD|IN|OUT|AV|GANHO|PERIODOS)=' wavebox.conf | sed 's/ *#.*//'; }
 case "$1" in
     start) start && echo "running (usbsr and gpchain stopped)" ;;
     stop) stop && echo "stopped; previous services restarted" ;;
     restart) stop && start && echo "restarted" ;;
-    auto) set_value AUTO 1; c=$(usb_card); [ -z "$c" ] || profile "$c"; apply ;;
+    auto) set_value AUTO 1; c=$(usb_card); [ -z "$c" ] || profile "$c"; apply_card ;;
     plug) plug "$2" ;;
-    loop) set_value AUTO 0; profile GP150; apply ;;
-    direct) set_value AUTO 0; profile GP150; set_value IN 2; set_value OUT 1,2; apply ;;
+    loop) set_value AUTO 0; profile GP150; apply_card ;;
+    direct) set_value AUTO 0; profile GP150; set_value IN 2; set_value OUT 1,2; apply_card ;;
     card)
         [ -n "$2" ] || { echo "usage: waveboxctl card NAME [IN [OUT_L,OUT_R]]   (names: cat /proc/asound/cards)"; exit 2; }
         set_value AUTO 0; profile "$2"
         [ -z "$3" ] || set_value IN "$3"
         [ -z "$4" ] || set_value OUT "$4"
-        apply ;;
+        apply_card ;;
     chans)      # any channels for the card in use (the panel's ÁUDIO screen): chans IN OUT_L,OUT_R, each 1 to 16
         echo "$2" | grep -qE '^([1-9]|1[0-6])$' && echo "$3" | grep -qE '^([1-9]|1[0-6]),([1-9]|1[0-6])$' ||
             { echo "usage: waveboxctl chans IN OUT_L,OUT_R   (1 to 16, e.g. chans 7 5,6)"; exit 2; }
         [ "$(conf_value IN)" = "$2" ] && [ "$(conf_value OUT)" = "$3" ] && { echo "unchanged"; exit 0; }
-        set_value IN "$2"; set_value OUT "$3"; apply ;;
+        set_value IN "$2"; set_value OUT "$3"; apply_card ;;
     av)
         case "$2" in also|only|off) set_value AV "$2"; apply ;; *) echo "usage: waveboxctl av also|only|off"; exit 2 ;; esac ;;
     momix)      # the Momix-Cab as the card in use; where the sound goes is the AV setting (av also|only|off), kept as it is
         set_value AUTO 0; profile MomixCab
-        apply ;;
+        apply_card ;;
     gain)
         echo "$2" | grep -qE '^([0-3](\.[0-9]+)?)$' || { echo "usage: waveboxctl gain 0.3 (0 to 3)"; exit 2; }
         set_value GANHO "$2"; apply ;;
