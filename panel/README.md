@@ -56,6 +56,9 @@ With the AMP block set to the **USB Loop** model, the **BOX** button appears: it
 wavebox (`usbsr`, project `linux-gp150/usb-send-return`). Controls include start/stop, mute, CPU and xrun monitoring, output
 volume, and per-amp model, lite/full mode, IR, pan, level, and mute. Model, IR, and lite/full changes only take effect after
 APLICAR (Apply), which restarts audio on the box.
+The **ÁUDIO** button opens the USB audio screen: mode (Send/Return on the GP-150, or Interface with any sound card), the
+card, and the input and output L/R channels. Channels are free to choose; switching mode only suggests a card and channels
+(`io_defaults` from the box). APLICAR restarts audio on the box.
 
 On the cable, `wavebox-x32` also sends `!cpu N` every 500 ms: its longest audio block of that interval, as a percentage of the
 block time. The edit screen draws it as a bar behind the DSP figure (red above 90); with the pedal there is no bar. The NAM

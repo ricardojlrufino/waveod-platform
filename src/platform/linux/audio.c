@@ -47,7 +47,8 @@ static struct { snd_pcm_t *h; unsigned ch; int s16; double queued, sum, ratio; l
                 uint32_t xruns; struct resampler rs; } av;
 static volatile float in_gain = 1.0f, out_gain = 0.3f;     /* the options, changed from the panel */
 static volatile int card_up;
-static int told;                     /* the reason the card did not open has been printed */
+static int told;
+static unsigned devrate = RATE;   /* the main card's own rate: RATE, or 44100 for a card that only does that (converted here) */
 static int cap_16, play_16;         /* the card takes S16_LE, not S32_LE */
 static snd_pcm_uframes_t buffer;
 static pthread_t thread;
@@ -81,6 +82,9 @@ void audio_cards(const char **in, const char **out)
     *out = opt.outcard;
 }
 int audio_card_up(void) { return card_up; }
+
+/* the card's own rate while it is up: RATE, or another (44100) that is converted here; 0 = no card */
+unsigned audio_rate(void) { return card_up ? devrate : 0; }
 
 void audio_sync(void)
 {
@@ -287,70 +291,212 @@ static void av_write(const float *y)
     queue_pi(av.h, &av.queued, &av.sum, &av.ratio, &av.qmin, &av.qmax, &av.ppm);
 }
 
+/* the card at its own rate (devrate != RATE): its input is kept here, and the engine's output, both interpolated */
+#define RING 4096                            /* a power of two: the frames the resampling keeps */
+#define SRC_W 96                             /* windowed sinc: 2*SRC_W taps, Blackman-Harris */
+#define SRC_MAXP 480                         /* the phases: fout / gcd(fin, fout), 160 and 147 for 48 and 44.1 kHz */
+static float cap_ring[RING];                 /* the chosen input, at the card's rate */
+static float eng_ring[2][RING];              /* the engine's output, at RATE, stereo */
+static float cap_tab[SRC_MAXP * 2 * SRC_W], eng_tab[SRC_MAXP * 2 * SRC_W];
+static unsigned src_g = 1;                   /* gcd of the two rates: a fraction num/fout is phase num / src_g, exactly */
+
+static unsigned gcd_u(unsigned a, unsigned b)
+{
+    while (b) {
+        unsigned t = a % b;
+        a = b;
+        b = t;
+    }
+    return a;
+}
+
+/* the filter for fin -> fout: the cutoff is 95% of the lower Nyquist; each phase's taps sum to 1 (no gain change) */
+static void src_table(float *tab, unsigned fin, unsigned fout)
+{
+    double fc = 0.95 * (fin < fout ? fin : fout) / 2.0 / fin;      /* cycles per input frame */
+    unsigned phases = fout / src_g;
+    for (unsigned p = 0; p < phases; p++) {
+        double u = (double)p / phases, sum = 0.0;
+        float *row = tab + p * 2 * SRC_W;
+        for (int j = 0; j < 2 * SRC_W; j++) {
+            double d = u + (SRC_W - 1 - j), x = 2.0 * fc * d, wx = d / SRC_W;
+            double sinc = fabs(x) < 1e-9 ? 1.0 : sin(M_PI * x) / (M_PI * x);
+            double win = 0.35875 + 0.48829 * cos(M_PI * wx) + 0.14128 * cos(2 * M_PI * wx) + 0.01168 * cos(3 * M_PI * wx);
+            double h = 2.0 * fc * sinc * (fabs(wx) < 1.0 ? win : 0.0);
+            row[j] = (float)h;
+            sum += h;
+        }
+        for (int j = 0; j < 2 * SRC_W; j++)
+            row[j] = (float)(row[j] / sum);
+    }
+}
+
+/* the value between the frames ip and ip+1, at phase p of the table (num / src_g of the way): taps ip-SRC_W+1 .. ip+SRC_W */
+static float src_pick(const float *ring, long long ip, unsigned p, const float *tab)
+{
+    const float *row = tab + (size_t)p * 2 * SRC_W;
+    long long k0 = ip - SRC_W + 1;
+    float s = 0.0f;
+    for (int j = 0; j < 2 * SRC_W; j++)
+        s += ring[(k0 + j) & (RING - 1)] * row[j];
+    return s;
+}
+
 static void *card_loop(void *unused)
 {
-    static int32_t in[FRAMES * MAX_CH], out[(FRAMES + 8) * MAX_CH];
-    int16_t *in16 = (int16_t *)in, *out16 = (int16_t *)out;
+    static int32_t in[FRAMES * MAX_CH], out[(FRAMES + 8) * MAX_CH], dev[256 * MAX_CH];
+    int16_t *in16 = (int16_t *)in, *out16 = (int16_t *)out, *dev16 = (int16_t *)dev;
     float x[FRAMES], y[2 * FRAMES], res[2 * (FRAMES + 8)];
     int failures = 0;
     double queued = opt.outfill, sum = 0.0, ratio = 1.0;    /* two cards: the output's queue, and its correction */
+    long long cap_in = 0, kout = 0, eng = 0, jw = 0;        /* converted: frames read, RATE frames made, frames written */
     (void)unused;
     restart();
     if (av.h)
         av_restart();
     while (running) {
-        snd_pcm_sframes_t r = snd_pcm_readi(cp, in, FRAMES);
-        if (r != FRAMES) {
-            xruns++;
-            if (r == -ENODEV || r == -ESHUTDOWN || ++failures > 50)
-                break;
-            restart();
-            queued = opt.outfill;
-            continue;
-        }
-        for (int f = 0; f < FRAMES; f++)
-            for (unsigned c = 0; c < cap_ch; c++) {
-                unsigned k = (unsigned)f * cap_ch + c;
-                float s = cap_16 ? (float)in16[k] * (1.0f / 32768.0f) : (float)in[k] * (1.0f / 2147483648.0f);
-                if (fabsf(s) > level[c])
-                    level[c] = fabsf(s);
-                if ((int)c == opt.in)
-                    x[f] = s;
+        int fatal = 0;
+        if (devrate == RATE) {
+            snd_pcm_sframes_t r = snd_pcm_readi(cp, in, FRAMES);
+            if (r != FRAMES) {
+                xruns++;
+                if (r == -ENODEV || r == -ESHUTDOWN || ++failures > 50)
+                    break;
+                restart();
+                queued = opt.outfill;
+                continue;
             }
+            for (int f = 0; f < FRAMES; f++)
+                for (unsigned c = 0; c < cap_ch; c++) {
+                    unsigned k = (unsigned)f * cap_ch + c;
+                    float s = cap_16 ? (float)in16[k] * (1.0f / 32768.0f) : (float)in[k] * (1.0f / 2147483648.0f);
+                    if (fabsf(s) > level[c])
+                        level[c] = fabsf(s);
+                    if ((int)c == opt.in)
+                        x[f] = s;
+                }
+        } else {
+            /* read on until the RATE frames of this block are interpolated from the card's own frames */
+            long long need = ((kout + FRAMES - 1) * (long long)devrate) / RATE + SRC_W + 1;
+            snd_pcm_sframes_t r = 0;
+            while (cap_in < need) {
+                long long want = need - cap_in < 64 ? need - cap_in : 64;
+                r = snd_pcm_readi(cp, in, (snd_pcm_uframes_t)want);
+                if (r != want)
+                    break;
+                for (long long f = 0; f < want; f++)
+                    for (unsigned c = 0; c < cap_ch; c++) {
+                        unsigned k = (unsigned)f * cap_ch + c;
+                        float s = cap_16 ? (float)in16[k] * (1.0f / 32768.0f) : (float)in[k] * (1.0f / 2147483648.0f);
+                        if (fabsf(s) > level[c])
+                            level[c] = fabsf(s);
+                        if ((int)c == opt.in)
+                            cap_ring[(cap_in + f) & (RING - 1)] = s;
+                    }
+                cap_in += want;
+            }
+            if (cap_in < need) {
+                static int told_read = 3;            /* the first few: what the card said */
+                if (told_read-- > 0)
+                    fprintf(stderr, "audio: read %ld of %lld at %u Hz: %s\n", (long)r, need - cap_in, devrate,
+                            r < 0 ? snd_strerror((int)r) : "short");
+                xruns++;
+                if (r == -ENODEV || r == -ESHUTDOWN || ++failures > 50)
+                    break;
+                restart();
+                queued = opt.outfill;
+                continue;
+            }
+            for (int f = 0; f < FRAMES; f++) {
+                long long pos = (kout + f) * (long long)devrate;
+                x[f] = src_pick(cap_ring, pos / RATE, (unsigned)((pos % RATE) / src_g), cap_tab);
+            }
+            kout += FRAMES;
+        }
         block(x, y);
         for (int f = 0; f < 2 * FRAMES; f++)
             if (fabsf(y[f]) > level[MAX_CH])
                 level[MAX_CH] = fabsf(y[f]);
-        int n = FRAMES;
-        if (opt.outcard)
-            n = resample(&main_rs, y, 1.0 / ratio, res);
-        const float *from = opt.outcard ? res : y;
-        for (int f = 0; f < n; f++)
-            for (int c = 0; c < 2; c++) {
-                float s = from[2 * f + c];
-                s = s > CLIP ? CLIP : s < -CLIP ? -CLIP : s;    /* the interpolation can overshoot */
-                unsigned k = (unsigned)f * play_ch + (unsigned)(c ? out_r : out_l);
-                if (play_16)
-                    out16[k] = (int16_t)(s * 32767.0f);
-                else
-                    out[k] = (int32_t)(s * 2147483392.0f);
-            }
-        snd_pcm_sframes_t w = snd_pcm_writei(pb, out, (snd_pcm_uframes_t)n);
-        if (w != n) {
-            xruns++;
-            if (w == -ENODEV || w == -ESHUTDOWN || ++failures > 50)
-                break;
+        if (devrate == RATE) {
+            int n = FRAMES;
             if (opt.outcard)
-                restart_playback();
-            else
-                restart();
-            queued = opt.outfill;
-            continue;
+                n = resample(&main_rs, y, 1.0 / ratio, res);
+            const float *from = opt.outcard ? res : y;
+            for (int f = 0; f < n; f++)
+                for (int c = 0; c < 2; c++) {
+                    float s = from[2 * f + c];
+                    s = s > CLIP ? CLIP : s < -CLIP ? -CLIP : s;    /* the interpolation can overshoot */
+                    unsigned k = (unsigned)f * play_ch + (unsigned)(c ? out_r : out_l);
+                    if (play_16)
+                        out16[k] = (int16_t)(s * 32767.0f);
+                    else
+                        out[k] = (int32_t)(s * 2147483392.0f);
+                }
+            snd_pcm_sframes_t w = snd_pcm_writei(pb, out, (snd_pcm_uframes_t)n);
+            if (w != n) {
+                xruns++;
+                if (w == -ENODEV || w == -ESHUTDOWN || ++failures > 50)
+                    break;
+                if (opt.outcard)
+                    restart_playback();
+                else
+                    restart();
+                queued = opt.outfill;
+                continue;
+            }
+            if (!(blocks % 7500))
+                failures = 0;
+            if (opt.outcard)
+                queue_pi(pb, &queued, &sum, &ratio, &q_min, &q_max, &q_ppm);
+        } else {
+            for (int f = 0; f < FRAMES; f++)
+                for (int c = 0; c < 2; c++) {
+                    float s = y[2 * f + c];
+                    eng_ring[c][(eng + f) & (RING - 1)] = s > CLIP ? CLIP : s < -CLIP ? -CLIP : s;
+                }
+            eng += FRAMES;
+            /* the card's frames whose RATE neighbours (up to two behind, two ahead) are all made */
+            for (;;) {
+                int n = 0;
+                while (n < 256 && ((jw + n) * (long long)RATE) / (long long)devrate + SRC_W < eng)
+                    n++;
+                if (!n)
+                    break;
+                for (int i = 0; i < n; i++) {
+                    long long pos = (jw + i) * (long long)RATE;
+                    for (int c = 0; c < 2; c++) {
+                        float s = src_pick(eng_ring[c], pos / devrate, (unsigned)((pos % devrate) / src_g), eng_tab);
+                        s = s > CLIP ? CLIP : s < -CLIP ? -CLIP : s;
+                        unsigned k = (unsigned)i * play_ch + (unsigned)(c ? out_r : out_l);
+                        if (play_16)
+                            dev16[k] = (int16_t)(s * 32767.0f);
+                        else
+                            dev[k] = (int32_t)(s * 2147483392.0f);
+                    }
+                }
+                snd_pcm_sframes_t w = snd_pcm_writei(pb, dev, (snd_pcm_uframes_t)n);
+                if (w != n) {
+                    static int told_write = 3;       /* the first few: what the card said */
+                    if (told_write-- > 0)
+                        fprintf(stderr, "audio: write %ld of %d at %u Hz: %s\n", (long)w, n, devrate,
+                                w < 0 ? snd_strerror((int)w) : "short");
+                    xruns++;
+                    if (w == -ENODEV || w == -ESHUTDOWN || ++failures > 50) {
+                        fatal = 1;
+                        break;
+                    }
+                    restart();
+                    jw = eng;                        /* the stream starts again: the backlog is dropped */
+                    queued = opt.outfill;
+                    break;
+                }
+                jw += n;
+                if (!(blocks % 7500))
+                    failures = 0;
+            }
+            if (fatal)
+                break;
         }
-        if (!(blocks % 7500))
-            failures = 0;
-        if (opt.outcard)
-            queue_pi(pb, &queued, &sum, &ratio, &q_min, &q_max, &q_ppm);
         if (av.h)
             av_write(y);
     }
@@ -372,8 +518,11 @@ static void idle(unsigned ms)
     }
 }
 
-/* fill != 0: a playback with its own clock, a buffer for that many frames queued */
-static snd_pcm_t *open_pcm(const char *card, snd_pcm_stream_t dir, unsigned *channels, int *s16, int fill)
+#define CONV_EXTRA 320                       /* device frames more in the buffer of a card at its own rate: the resampler's delay */
+
+/* big: the buffer with CONV_EXTRA more (the card at its own rate; see open_pcm) */
+static snd_pcm_t *open_pcm_n(const char *card, snd_pcm_stream_t dir, unsigned *channels, int *s16, int fill,
+                             unsigned *rate, int big)
 {
     char name[128];
     snd_pcm_t *h;
@@ -385,8 +534,8 @@ static snd_pcm_t *open_pcm(const char *card, snd_pcm_stream_t dir, unsigned *cha
         goto fail_open;
     snd_pcm_hw_params_alloca(&hw);
     snd_pcm_hw_params_any(h, hw);
-    snd_pcm_uframes_t period = FRAMES, size = (snd_pcm_uframes_t)(FRAMES * opt.periods);
-    unsigned rate = RATE;
+    snd_pcm_uframes_t period = FRAMES, size = (snd_pcm_uframes_t)(FRAMES * opt.periods + (big ? CONV_EXTRA : 0));
+    unsigned r = RATE;
     if (fill && dir == SND_PCM_STREAM_PLAYBACK)             /* room above the target, so a write does not block */
         size = (snd_pcm_uframes_t)((fill + FRAMES - 1) / FRAMES + 2) * FRAMES;
     *s16 = snd_pcm_hw_params_test_format(h, hw, SND_PCM_FORMAT_S32_LE) < 0;
@@ -394,18 +543,20 @@ static snd_pcm_t *open_pcm(const char *card, snd_pcm_stream_t dir, unsigned *cha
         (e = snd_pcm_hw_params_set_format(h, hw, *s16 ? SND_PCM_FORMAT_S16_LE : SND_PCM_FORMAT_S32_LE)) < 0 ||
         (e = snd_pcm_hw_params_get_channels_max(hw, channels)) < 0 ||
         (e = snd_pcm_hw_params_set_channels(h, hw, *channels)) < 0 ||
-        (e = snd_pcm_hw_params_set_rate_near(h, hw, &rate, 0)) < 0 ||
+        (e = snd_pcm_hw_params_set_rate_near(h, hw, &r, 0)) < 0 ||
         (e = snd_pcm_hw_params_set_period_size_near(h, hw, &period, 0)) < 0 ||
         (e = snd_pcm_hw_params_set_buffer_size_near(h, hw, &size)) < 0 || (e = snd_pcm_hw_params(h, hw)) < 0)
         goto fail;
-    if (rate != RATE || period != FRAMES || *channels > MAX_CH) {
+    if (period != FRAMES || *channels > MAX_CH || (!rate && r != RATE)) {
         if (!told)
-            fprintf(stderr, "%s: %u Hz, period %lu, %u channels: not what the effects need\n", name, rate,
+            fprintf(stderr, "%s: %u Hz, period %lu, %u channels: not what the effects need\n", name, r,
                     (unsigned long)period, *channels);
         told = 1;
         snd_pcm_close(h);
         return 0;
     }
+    if (rate)
+        *rate = r;
     if (dir == SND_PCM_STREAM_PLAYBACK && !fill)
         buffer = size;
     snd_pcm_sw_params_alloca(&sw);
@@ -420,6 +571,21 @@ fail_open:
         fprintf(stderr, "%s: %s\n", name, snd_strerror(e));
     told = 1;
     return 0;
+}
+
+/* the card at RATE; rate != NULL: the card's own rate near RATE is taken (the main card may be at 44.1 kHz), and then
+ * the buffer is bigger, so that the playback has frames while the resampler fills up */
+static snd_pcm_t *open_pcm(const char *card, snd_pcm_stream_t dir, unsigned *channels, int *s16, int fill, unsigned *rate)
+{
+    unsigned r = RATE;
+    snd_pcm_t *h = open_pcm_n(card, dir, channels, s16, fill, rate ? &r : NULL, 0);
+    if (h && rate && r != RATE) {
+        snd_pcm_close(h);
+        h = open_pcm_n(card, dir, channels, s16, fill, &r, 1);
+    }
+    if (h && rate)
+        *rate = r;
+    return h;
 }
 
 static void card_close(void)
@@ -437,14 +603,19 @@ static void card_close(void)
 /* 1 = the card is open and set up; 0 = not there (yet) */
 static int card_open(void)
 {
+    unsigned crate = RATE;
+    devrate = RATE;
     pb = open_pcm(opt.outcard ? opt.outcard : opt.card, SND_PCM_STREAM_PLAYBACK, &play_ch, &play_16,
-                  opt.outcard ? opt.outfill : 0);
-    cp = pb ? open_pcm(opt.card, SND_PCM_STREAM_CAPTURE, &cap_ch, &cap_16, 0) : 0;
+                  opt.outcard ? opt.outfill : 0, opt.outcard ? NULL : &devrate);
+    cp = pb ? open_pcm(opt.card, SND_PCM_STREAM_CAPTURE, &cap_ch, &cap_16, 0, opt.outcard ? NULL : &crate) : 0;
     out_l = opt.out_l;
     out_r = opt.out_r;
     if (play_ch == 1)                                /* a card with one output: both sides on it */
         out_l = out_r = 0;
-    if (!pb || !cp || (unsigned)opt.in >= cap_ch || (unsigned)out_l >= play_ch || (unsigned)out_r >= play_ch) {
+    if (pb && cp && !opt.outcard && crate != devrate && !told)
+        fprintf(stderr, "audio: input at %u Hz, output at %u Hz\n", crate, devrate);
+    if (!pb || !cp || (!opt.outcard && crate != devrate) || (unsigned)opt.in >= cap_ch ||
+        (unsigned)out_l >= play_ch || (unsigned)out_r >= play_ch) {
         if (pb && cp && !told)
             fprintf(stderr, "audio: %u inputs and %u outputs\n", cap_ch, play_ch);
         if (pb && cp)
@@ -457,7 +628,7 @@ static int card_open(void)
     told = 0;
     card_up = 1;
     if (opt.avcard && !opt.outcard) {               /* the same sound on the box's AV too; without it, as it is */
-        av.h = open_pcm(opt.avcard, SND_PCM_STREAM_PLAYBACK, &av.ch, &av.s16, opt.outfill);
+        av.h = open_pcm(opt.avcard, SND_PCM_STREAM_PLAYBACK, &av.ch, &av.s16, opt.outfill, NULL);
         if (av.h && av.ch < 2) {
             snd_pcm_close(av.h);
             av.h = 0;
@@ -472,9 +643,16 @@ static int card_open(void)
             printf("audio: also hw:%s %s, %lu frames queued, resampled\n", opt.avcard, av.s16 ? "S16" : "S32",
                    (unsigned long)opt.outfill);
     }
-    printf("audio: hw:%s %s, in %d; hw:%s %s, out %d %d, %lu frames queued%s\n", opt.card, cap_16 ? "S16" : "S32",
+    char conv[48] = "";
+    if (devrate != RATE) {
+        src_g = gcd_u(devrate, RATE);
+        src_table(cap_tab, devrate, RATE);
+        src_table(eng_tab, RATE, devrate);
+        snprintf(conv, sizeof conv, ", converted from %u Hz", devrate);
+    }
+    printf("audio: hw:%s %s, in %d; hw:%s %s, out %d %d, %lu frames queued%s%s\n", opt.card, cap_16 ? "S16" : "S32",
            opt.in + 1, opt.outcard ? opt.outcard : opt.card, play_16 ? "S16" : "S32", out_l + 1, out_r + 1,
-           opt.outcard ? (unsigned long)opt.outfill : (unsigned long)buffer, opt.outcard ? ", resampled" : "");
+           opt.outcard ? (unsigned long)opt.outfill : (unsigned long)buffer, opt.outcard ? ", resampled" : "", conv);
     return 1;
 }
 

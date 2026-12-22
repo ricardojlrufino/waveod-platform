@@ -15,12 +15,12 @@
 #define PANEL_VERSION "dev"
 #endif
 
-static constexpr int TABS = 4, SLIDERS = 5, MODES = 4, ASK_MS = 1500, LOST_MS = 4500, HOLD_MS = 1800, SEND_MS = 80;
+static constexpr int TABS = 4, SLIDERS = 5, MODES = 2, ASK_MS = 1500, LOST_MS = 4500, HOLD_MS = 1800, SEND_MS = 80;
 static const char *const TAB_NAME[TABS] = {"ÁUDIO", "REDE", "DISCO", "SOBRE"};
 
 // A placa de áudio: o valor que o waveod conhece e o que aparece no botão.
 static const struct { const char *key, *label; } MODE[MODES] = {
-    {"auto", "AUTO"}, {"gp150", "GP-150"}, {"momix", "MOMIX AV"}, {"momixusb", "MOMIX USB"}};
+    {"auto", "AUTO"}, {"gp150", "GP-150"}};
 
 // Os ajustes de áudio: a chave que o waveod conhece, o alcance do controle e como aparece.
 static const struct {
@@ -31,13 +31,17 @@ static const struct {
     {"GANHO DE ENTRADA", "ingain", 80, 20, false},
     {"GANHO DE SAÍDA", "outgain", 60, 20, false},
     {"VOLUME SAÍDA AV", "av", 100, 1, true},
-    {"VOLUME MIC MOMIX", "mic", 100, 1, true},
-    {"VOLUME SAÍDA MOMIX", "pcm", 100, 1, true},
+    // o mixer da placa em uso (só aparecem com a placa que tem esse controle)
+    {"CAPTURA (ENTRADA)", "hwin", 100, 1, true},
+    {"MASTER (SAÍDA)", "hwout", 100, 1, true},
 };
 
 static struct {
   lv_obj_t *page, *sub, *tab[TABS], *tabText[TABS], *body[TABS], *card;
   lv_obj_t *mode[MODES], *act[2];
+  lv_obj_t *chanSel[3];                                // entrada, saída L, saída R: dropdowns de 1 a 16 (na janela)
+  lv_obj_t *chanPop;                                   // a janela CANAIS, aberta por CONFIGURAR
+  lv_obj_t *avBtn[2], *avText[2];                      // saída AV e saída pela placa: checkboxes (AV = também, só AV, só placa)
   lv_obj_t *slider[SLIDERS], *value[SLIDERS], *name[SLIDERS];
   lv_obj_t *wifi[4], *cable[2], *panelNet[3], *about[9];
   lv_obj_t *diskFill, *diskText, *ramFill, *ramText, *namText;
@@ -47,6 +51,12 @@ static constexpr size_t INFO = 1536;
 static char *info;                                   // na memória do LVGL (PSRAM): a RAM interna está no limite
 static uint32_t now, heard, asked, held, sentAt;            // só um controle é arrastado por vez: o último tocado
 static int heldI = -1;
+// Canais da placa (entrada, saída L, saída R), de 1 a 16. Cada toque no − ou no + só muda o que aparece; o envio
+// sai depois de um tempo sem toques, porque cada envio reinicia o waveod.
+static constexpr uint32_t CHAN_SEND_MS = 900;
+static int chanEdit[3] = {7, 5, 6};
+static bool chanEditing;
+static uint32_t chanAt;
 static int tab;
 static uint32_t armedAt;                              // o toque que pede confirmação (reiniciar): quando, e qual
 static int armed = -1;
@@ -152,13 +162,17 @@ static void refresh() {
   setText(ui.sub, text);
   setColor(ui.sub, alive ? C_GOOD : C_CLIP);
 
-  // áudio
+  // áudio. As linhas do mixer da placa (captura e master) só aparecem se a placa em uso tem o controle
   for (int i = 0; i < SLIDERS; i++) {
+    const bool mixer = i >= 3;
     const float v = i < 2 ? real(SLIDER[i].key) : (float)number(SLIDER[i].key);
     const bool have = alive && (i < 2 ? field(SLIDER[i].key, a, sizeof a) : v >= 0);
     show(ui.slider[i], have);
+    show(ui.name[i], have || !mixer);
+    show(ui.value[i], have || !mixer);
     setColor(ui.name[i], have ? C_TEXT : C_OFF);
     if (!have) {
+      if (mixer) continue;                        // a placa não tem o controle: a linha some
       setText(ui.value[i], alive ? "sem placa" : "-");
       setColor(ui.value[i], C_OFF);
       continue;
@@ -177,12 +191,33 @@ static void refresh() {
     setBorder(ui.mode[i], on ? C_ACC : C_BORDER);
     setColor(lv_obj_get_child(ui.mode[i], 0), on ? C_ACC : alive ? C_LABEL : C_OFF);
   }
+  if (alive && !chanEditing) {                       // os canais que o waveod usa (wavebox.conf)
+    chanEdit[0] = (int)number("in", chanEdit[0]);
+    if (field("out", a, sizeof a)) sscanf(a, "%d,%d", &chanEdit[1], &chanEdit[2]);
+  }
+  for (int i = 0; i < 3; i++) {
+    if (!lv_dropdown_is_open(ui.chanSel[i])) lv_dropdown_set_selected(ui.chanSel[i], chanEdit[i] - 1);
+    if (alive) lv_obj_remove_state(ui.chanSel[i], LV_STATE_DISABLED);
+    else lv_obj_add_state(ui.chanSel[i], LV_STATE_DISABLED);
+  }
   field("card", a, sizeof a);
   field("outcard", b, sizeof b);
-  snprintf(text, sizeof text, "Entrada %s    Saída %s    %s", a[0] ? a : "-", b[0] ? b : "-",
-           number("cardup", 0) ? "placa ligada" : "placa ausente");
+  // a placa a 44,1 kHz (a Pocket Master) é convertida pela box: o alerta fica em vermelho, no lugar do status
+  const int rate = number("cardrate", 0);
+  if (number("cardup", 0) && rate && rate != 48000)
+    snprintf(text, sizeof text, "ATENÇÃO 44,1 kHz");
+  else
+    snprintf(text, sizeof text, "%s", number("cardup", 0) ? "placa ligada" : "placa ausente");
   setText(ui.card, alive ? text : "");
-  setColor(ui.card, number("cardup", 0) ? C_LABEL : C_CLIP);
+  setColor(ui.card, number("cardup", 0) && rate == 48000 ? C_LABEL : C_CLIP);
+  // saída AV e saída pela placa: "also" = as duas, "only" = só AV, "off" = só placa
+  field("avmode", a, sizeof a);
+  const bool avOn = alive && strcmp(a, "off") != 0, cardOn = alive && strcmp(a, "only") != 0;
+  for (int k = 0; k < 2; k++) {
+    const bool on = k == 0 ? avOn : cardOn;
+    setBorder(ui.avBtn[k], on ? C_ACC : C_BORDER);
+    setColor(ui.avText[k], on ? C_ACC : alive ? C_LABEL : C_OFF);
+  }
 
   // rede
   field("wssid", a, sizeof a);
@@ -295,6 +330,67 @@ static void onMode(lv_event_t *e) {
   refresh();
 }
 
+// Os canais são dropdowns (select) de 1 a 16, no tema escuro da tela.
+static const char CHAN_OPTIONS[] = "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16";
+
+static lv_obj_t *dropdown(lv_obj_t *parent, int x, int y, int w, lv_event_cb_t cb, int arg) {
+  lv_obj_t *d = lv_dropdown_create(parent);
+  lv_dropdown_set_options(d, CHAN_OPTIONS);
+  lv_dropdown_set_symbol(d, "v");
+  lv_obj_set_pos(d, x, y);
+  lv_obj_set_size(d, w, 26);
+  lv_obj_set_style_bg_color(d, rgb(C_BG), LV_PART_MAIN);
+  lv_obj_set_style_bg_opa(d, LV_OPA_COVER, LV_PART_MAIN);
+  lv_obj_set_style_border_color(d, rgb(C_BORDER), LV_PART_MAIN);
+  lv_obj_set_style_border_width(d, 1, LV_PART_MAIN);
+  lv_obj_set_style_radius(d, 5, LV_PART_MAIN);
+  lv_obj_set_style_text_font(d, &gp_bold_13, LV_PART_MAIN);
+  lv_obj_set_style_text_color(d, rgb(C_TEXT), LV_PART_MAIN);
+  lv_obj_set_style_pad_left(d, 6, LV_PART_MAIN);
+  lv_obj_set_style_pad_top(d, 3, LV_PART_MAIN);
+  lv_obj_set_style_text_color(d, rgb(C_ACC), LV_PART_INDICATOR);
+  lv_obj_t *list = lv_dropdown_get_list(d);
+  lv_obj_set_style_bg_color(list, rgb(C_BG), LV_PART_MAIN);
+  lv_obj_set_style_bg_opa(list, LV_OPA_COVER, LV_PART_MAIN);
+  lv_obj_set_style_border_color(list, rgb(C_BORDER), LV_PART_MAIN);
+  lv_obj_set_style_text_font(list, &gp_bold_13, LV_PART_MAIN);
+  lv_obj_set_style_text_color(list, rgb(C_TEXT), LV_PART_MAIN);
+  lv_obj_set_style_pad_top(list, 2, LV_PART_MAIN);
+  lv_obj_set_style_pad_bottom(list, 2, LV_PART_MAIN);
+  lv_obj_set_style_max_height(list, 150, LV_PART_MAIN);
+  lv_obj_set_style_bg_color(list, rgb(C_ACC), LV_PART_SELECTED);
+  lv_obj_set_style_text_color(list, rgb(C_BG), LV_PART_SELECTED);
+  lv_obj_add_event_cb(d, cb, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)arg);
+  return d;
+}
+
+// A escolha de um dropdown (arg = 0 entrada, 1 saída L, 2 saída R): livre, de 1 a 16.
+static void onChan(lv_event_t *e) {
+  const int i = (int)(intptr_t)lv_event_get_user_data(e);
+  chanEdit[i] = (int)lv_dropdown_get_selected(ui.chanSel[i]) + 1;
+  chanEditing = true;
+  chanAt = now;
+  refresh();
+}
+
+// Checkboxes de saída (arg 0 = AV, 1 = placa): muda um e manda o modo que resulta. Pelo menos uma saída fica ligada.
+static void onAvOut(lv_event_t *e) {
+  const int k = (int)(intptr_t)lv_event_get_user_data(e);
+  if (!(heard && (int32_t)(now - heard) < LOST_MS)) return;
+  char a[16];
+  field("avmode", a, sizeof a);
+  bool av = strcmp(a, "off") != 0, card = strcmp(a, "only") != 0;
+  if (k == 0) av = !av;
+  else card = !card;
+  if (!av && !card) return;
+  char text[32];
+  snprintf(text, sizeof text, "set avmode %s", av && card ? "also" : av ? "only" : "off");
+  settingsSend(text);
+  heard = 0;                                   // o waveod reinicia: some a resposta até ele voltar
+  if (info) info[0] = 0;
+  refresh();
+}
+
 // Reiniciar: o primeiro toque pede confirmação por 3 s; o segundo faz.
 static void onAct(lv_event_t *e) {
   const int i = (int)(intptr_t)lv_event_get_user_data(e);
@@ -336,17 +432,38 @@ void settingsCreate() {
   }
 
   for (int i = 0; i < SLIDERS; i++) {
-    const int y = 4 + i * 34;
-    ui.name[i] = at(ui.body[0], 10, y + 2, &gp_bold_13, C_TEXT, SLIDER[i].label);
-    ui.slider[i] = bar(ui.body[0], 172, y + 6, 208, SLIDER[i].max, onSlide, i);
-    ui.value[i] = at(ui.body[0], 400, y, &gp_bold_16, C_TEXT);
+    const int y = 6 + i * 26;
+    ui.name[i] = at(ui.body[0], 16, y + 2, &gp_bold_13, C_TEXT, SLIDER[i].label);
+    ui.slider[i] = bar(ui.body[0], 184, y + 6, 196, SLIDER[i].max, onSlide, i);
+    ui.value[i] = at(ui.body[0], 408, y, &gp_bold_16, C_TEXT);
   }
-  at(ui.body[0], 10, 180, &gp_bold_13, C_TEXT, "PLACA");
+  at(ui.body[0], 10, 146, &gp_bold_13, C_TEXT, "PLACA");
   for (int i = 0; i < MODES; i++) {
-    ui.mode[i] = button(ui.body[0], 70 + i * 100, 172, 96, 28, onMode, i);
+    ui.mode[i] = button(ui.body[0], 70 + i * 100, 140, 96, 28, onMode, i);
     in(ui.mode[i], &gp_bold_13, C_LABEL, MODE[i].label);
   }
-  ui.card = at(ui.body[0], 10, 208, &gp_bold_13, C_LABEL);
+  // CONFIGURAR abre a janela dos canais (entrada, saída L, saída R; cada uma um dropdown de 1 a 16)
+  lv_obj_t *cfg = button(ui.body[0], 290, 140, 110, 28, [](lv_event_t *) { show(ui.chanPop, true); }, 0);
+  in(cfg, &gp_bold_13, C_LABEL, "CONFIGURAR");
+  ui.chanPop = frame(ui.page, 40, 36, 400, 248);          // por cima da aba (é criada depois dela)
+  show(ui.chanPop, false);
+  at(ui.chanPop, 16, 14, &gp_bold_16, C_ACC, "CANAIS DA PLACA");
+  static const char *const CHAN_LABEL[3] = {"ENTRADA", "SAÍDA L", "SAÍDA R"};
+  for (int i = 0; i < 3; i++) {
+    at(ui.chanPop, 16, 72 + i * 40, &gp_bold_13, C_LABEL, CHAN_LABEL[i]);
+    ui.chanSel[i] = dropdown(ui.chanPop, 170, 66 + i * 40, 110, onChan, i);
+  }
+  at(ui.chanPop, 16, 196, &gp_bold_13, C_LABEL, "A mudança reinicia o áudio da box.");
+  lv_obj_t *close = button(ui.chanPop, 268, 196, 116, 32, [](lv_event_t *) { show(ui.chanPop, false); }, 0);
+  in(close, &gp_bold_13, C_TEXT, "FECHAR");
+  // saída: AV e placa, dois checkboxes (botões que ficam marcados); o status da placa fica à direita
+  static const char *const AV_LABEL[2] = {"SAÍDA AV", "SAÍDA PLACA"};
+  static const int AV_X[2] = {10, 122}, AV_W[2] = {104, 118};
+  for (int k = 0; k < 2; k++) {
+    ui.avBtn[k] = button(ui.body[0], AV_X[k], 190, AV_W[k], 24, onAvOut, k);
+    ui.avText[k] = in(ui.avBtn[k], &gp_bold_13, C_LABEL, AV_LABEL[k]);
+  }
+  ui.card = at(ui.body[0], 260, 196, &gp_bold_13, C_LABEL);
 
   static const char *const WIFI[] = {"Rede", "Sinal", "IP", "MAC"}, *const CABLE[] = {"IP", "MAC"};
   at(ui.body[1], 10, 2, &gp_bold_13, C_ACC, "WI-FI");
@@ -407,6 +524,14 @@ void settingsOpen() {
 void settingsShow(uint32_t nowMs) {
   now = nowMs;
   if (!visible(ui.page)) return;
+  if (chanEditing && nowMs - chanAt >= CHAN_SEND_MS) {    // o último toque nos canais: um só envio, um só reinício
+    chanEditing = false;
+    char text[40];
+    snprintf(text, sizeof text, "set chans %d:%d,%d", chanEdit[0], chanEdit[1], chanEdit[2]);
+    settingsSend(text);
+    heard = 0;                                   // o waveod reinicia: some a resposta até ele voltar
+    if (info) info[0] = 0;
+  }
   if (nowMs - asked >= ASK_MS) ask();
   static uint32_t drawn;
   if (nowMs - drawn >= 250) {

@@ -28,6 +28,7 @@ void audio_gains(float *in, float *out);        /* the input and output gains, a
 void audio_set_gains(float in, float out);
 void audio_cards(const char **in, const char **out);   /* by name; out 0 = the same card; both 0 = no card */
 int audio_card_up(void);                        /* the card is open and playing, not gone or waited for */
+unsigned audio_rate(void);                      /* its rate while it is up: 48000, or 44100 (converted); 0 = no card */
 /* returns once the block being processed, if any, is done: what was taken out of the chain before the call is not
    touched by the audio after it */
 void audio_sync(void);

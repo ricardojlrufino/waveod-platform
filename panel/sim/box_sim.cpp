@@ -19,6 +19,13 @@ void boxOpen() {
   v.amp[0] = {1, 1, true, false, false, -1, 0};
   v.amp[1] = {0, 0, true, false, false, 1, 0};
   v.gain = 0.3f;
+  v.io = {false, "GP150", 7, {5, 6}};
+  v.preset[0] = {false, "GP150", 7, {5, 6}};
+  v.preset[1] = {true, "USB", 1, {1, 2}};
+  v.ncards = 3;
+  strcpy(v.cards[0], "PCH");
+  strcpy(v.cards[1], "GP150");
+  strcpy(v.cards[2], "USB");
   v.cpu = 83;
   v.uptime = 754;
   strcpy(v.ssid, "Casa");
@@ -35,6 +42,11 @@ void boxSet(const char *key, int amp, float value) {
   else if (!strcmp(key, "irbyp")) v.amp[amp].irbyp = value != 0;
   else if (!strcmp(key, "gain")) v.gain = value;
   else if (!strcmp(key, "mute")) v.mute = value != 0;
+  revision++;
+}
+void boxIo(const BoxIo &io) {
+  printf("box: audio %s %s in %d out %d,%d\n", io.iface ? "interface" : "sendreturn", io.card, io.in, io.out[0], io.out[1]);
+  v.io = io;
   revision++;
 }
 void boxPower(bool on) {

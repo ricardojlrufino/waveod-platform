@@ -36,26 +36,42 @@ extern "C" uint32_t time_ms(void) { return now; }
 // A box que responde aos ajustes: os mesmos campos que o waveod manda (src/platform/linux/settings.c).
 static float cfgIn = 1.0f, cfgOut = 0.5f;
 static int cfgAv = 80, cfgMic = 95, cfgPcm = -1;
+static int cfgInCh = 7, cfgOutL = 5, cfgOutR = 6;
+static int cfgHwIn = -1, cfgHwOut = -1;
+static int cfgRate = 48000;                         // a taxa da placa: 44100 = a Pocket Master, convertida
+static char cfgAvMode[16] = "also";                          // a saída: also (AV e placa), only (AV), off (placa)               // o mixer da placa em uso: -1 = a placa não tem      // os canais da placa (wavebox.conf IN, OUT)
 void wifiSend(const char *command) { printf("wifi da box: %s\n", command); }
 void settingsRestartPanel() { printf("ajuste: reinicia o painel\n"); }
 void settingsSend(const char *command) {
   char key[16], line[1536];
   float v;
-  if (sscanf(command, "set %15s %f", key, &v) == 2) {
+  int ci, cl, cr;
+  char am[16];
+  if (sscanf(command, "set avmode %15s", am) == 1) {
+    printf("ajuste: %s\n", command);
+    strcpy(cfgAvMode, am);
+    return;
+  }
+  if (sscanf(command, "set chans %d:%d,%d", &ci, &cl, &cr) == 3) {
+    printf("ajuste: %s\n", command);
+    cfgInCh = ci; cfgOutL = cl; cfgOutR = cr;
+  } else if (sscanf(command, "set %15s %f", key, &v) == 2) {
     printf("ajuste: %s\n", command);
     if (!strcmp(key, "ingain")) cfgIn = v;
     else if (!strcmp(key, "outgain")) cfgOut = v;
     else if (!strcmp(key, "av")) cfgAv = (int)v;
     else if (!strcmp(key, "mic")) cfgMic = (int)v;
     else if (!strcmp(key, "pcm") && cfgPcm >= 0) cfgPcm = (int)v;
+    else if (!strcmp(key, "hwin") && cfgHwIn >= 0) cfgHwIn = (int)v;
+    else if (!strcmp(key, "hwout") && cfgHwOut >= 0) cfgHwOut = (int)v;
   } else if (!strcmp(command, "save")) {
     printf("ajuste: salvo\n");
   }
   snprintf(line, sizeof line,
-           "!cfg|ingain=%.2f|outgain=%.2f|av=%d|mic=%d|pcm=%d|card=MomixCab|outcard=aq222|cardup=1|wssid=CasaWiFi|wdbm=-58|"
+           "!cfg|ingain=%.2f|outgain=%.2f|av=%d|mic=%d|pcm=%d|mode=gp150|card=GP150|outcard=GP150|in=%d|out=%d,%d|hwin=%d|hwout=%d|avmode=%s|cardup=1|cardrate=%d|wssid=CasaWiFi|wdbm=-58|"
            "wip=192.168.0.45|wmac=00:01:12:25:c9:f2|wlink=1|eip=|emac=3c:e5:b4:24:16:fb|elink=0|dtotal=14500|dfree=9320|mtotal=1900|"
            "mfree=1250|nam=3|nammb=21|ver=0.5.0|motor=vfx-arm64|build=Dec 17 2026 23:34:14|kernel=6.18.55-meson64 aarch64|host=wavebox|"
-           "up=2754|temp=61.9\n", (double)cfgIn, (double)cfgOut, cfgAv, cfgMic, cfgPcm);
+           "up=2754|temp=61.9\n", (double)cfgIn, (double)cfgOut, cfgAv, cfgMic, cfgPcm, cfgInCh, cfgOutL, cfgOutR, cfgHwIn, cfgHwOut, cfgAvMode, cfgRate);
   settingsLine(line);
 }
 static bool lost() { return rand() % 100 < lose; }
@@ -180,6 +196,9 @@ int main(int argc, char **argv) {
       finger = {a, b}; down = true; run(c); down = false; run(100);
     } else if (sscanf(line, "wait %d", &a) == 1) run(a);
     else if (sscanf(line, "shot %63s", name) == 1) shot(dir, name);
+    else if (sscanf(line, "rate %d", &a) == 1) cfgRate = a;   // rate 44100: a placa a 44,1 kHz
+    else if (sscanf(line, "mixer %d %d", &a, &b) == 2) cfgHwIn = a, cfgHwOut = b;   // a placa tem mixer (a, b em %); -1 -1 = não tem
+    else if (!strncmp(line, "ajustes", 7)) settingsOpen();     // a tela de ajustes, como a engrenagem (só na build BOX=1)
     else if (sscanf(line, "lose %d", &a) == 1) lose = a;
     else if (sscanf(line, "xruns %d", &a) == 1) uiXruns(a);
     else if (sscanf(line, "cpu %d", &a) == 1) uiCpu(a);

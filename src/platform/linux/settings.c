@@ -5,7 +5,8 @@
  *     #cfg get              answer: one line, "!cfg|key=value|key=value..."
  *     #cfg set KEY VALUE    sets it now, answers as get
  *     #cfg save             keeps the values in wavebox.conf, which run-box.sh reads when it starts
- * Keys: restart (set only: box = reboot the wavebox), card (set only: auto, gp150, momix, momixusb: runs "./waveboxctl auto|loop|momix", which restarts this program),
+ * Keys: restart (set only: box = reboot the wavebox), card (set only: auto or gp150: runs "./waveboxctl auto|loop", which restarts this program),
+ * chans (set only: IN:OUT_L,OUT_R, e.g. 7:5,6, runs "./waveboxctl chans IN OUT_L,OUT_R"), in and out (the channels in wavebox.conf: 7 and 5,6),
  * ingain outgain (this program's gains) av (the box's analog output) mic pcm (the Momix-Cab's capture and
  * playback volume), 0..100. Main thread only: the mixers go through the ALSA library, no process is started but "iw".
  */
@@ -167,22 +168,18 @@ static void conf_get(const char *key, char *value, size_t size)
    waveod uses (waveboxctl card NAME) shows as gp150 */
 static const char *card_mode(void)
 {
-    char v[32], out[32];
+    char v[32];
     conf_get("AUTO", v, sizeof v);
     if (!strcmp(v, "1"))
         return "auto";
-    conf_get("CARD", v, sizeof v);
-    conf_get("AV", out, sizeof out);
-    return !strcmp(v, "MomixCab") ? (!strcmp(out, "only") ? "momix" : "momixusb") : "gp150";
+    return "gp150";                              /* a card for good (waveboxctl card NAME) also shows as gp150 */
 }
 
 /* the "waveboxctl" command does it, and restarts this program: it is started on its own, so it outlives it */
 static void choose_card(const char *mode)
 {
-    const char *cmd = !strcmp(mode, "auto")      ? "./waveboxctl auto"
-                      : !strcmp(mode, "gp150")   ? "./waveboxctl loop"
-                      : !strcmp(mode, "momix")   ? "./waveboxctl momix av"
-                      : !strcmp(mode, "momixusb") ? "./waveboxctl momix usb" : 0;
+    const char *cmd = !strcmp(mode, "auto")    ? "./waveboxctl auto"
+                      : !strcmp(mode, "gp150") ? "./waveboxctl loop" : 0;
     char line[96];
     if (!cmd || !strcmp(mode, card_mode()))
         return;
@@ -312,9 +309,38 @@ static void meminfo(long *total_kb, long *available_kb)
     fclose(f);
 }
 
+/* "avmode" also|only|off: the sound out of the AV and the card, the AV alone, the card alone (waveboxctl av; restarts this program) */
+static void choose_av(const char *value)
+{
+    char line[96];
+    if (strcmp(value, "also") && strcmp(value, "only") && strcmp(value, "off"))
+        return;
+    snprintf(line, sizeof line, "setsid ./waveboxctl av %s >/dev/null 2>&1 </dev/null &", value);
+    if (system(line) < 0)
+        perror("settings: waveod");
+}
+
+/* the mixer of the card in use: its capture (capture = 1) or playback volume in percent, -1 = the card has none.
+   The names cards use: Capture (or Mic), Master (or PCM) */
+static int card_volume(int capture, int set)
+{
+    static const char *const capture_names[] = { "Capture", "Mic" }, *const play_names[] = { "Master", "PCM" };
+    const char *const *names = capture ? capture_names : play_names;
+    const char *card, *outcard;
+    audio_cards(&card, &outcard);
+    if (!card)
+        return -1;
+    for (unsigned i = 0; i < 2; i++) {
+        int v = volume(card, names[i], capture, set);
+        if (v >= 0)
+            return v;
+    }
+    return -1;
+}
+
 static void report(void)
 {
-    char ip[48], mac[24], name[16], ssid[64], text[64];
+    char ip[48], mac[24], name[16], ssid[64], text[64], chan[16], outs[32];
     int link, dbm;
     float in, outg;
     audio_gains(&in, &outg);
@@ -323,12 +349,23 @@ static void report(void)
     add("av", "%d", volume(AV_CARD, AV_MIXER, 0, -1));
     add("mic", "%d", volume(MOMIX, "Mic", 1, -1));
     add("pcm", "%d", volume(MOMIX, "PCM", 0, -1));
+    add("hwin", "%d", card_volume(1, -1));                 /* the card in use's own mixer, -1 = none */
+    add("hwout", "%d", card_volume(0, -1));
+    char avm[16];                                          /* where the sound goes: also (AV and card), only (AV), off (card) */
+    conf_get("AV", avm, sizeof avm);
+    add("avmode", "%s", avm);
     const char *card, *outcard;
     audio_cards(&card, &outcard);
     add("card", "%s", card ? card : "nenhuma");
     add("outcard", "%s", outcard ? outcard : card ? card : "nenhuma");
     add("cardup", "%d", audio_card_up());
+    add("cardrate", "%u", audio_rate());          /* 44100: the panel warns that the card is converted */
     add("mode", "%s", card_mode());
+    /* the channels in wavebox.conf (the next start, or the one running): IN "7", OUT "5,6" */
+    conf_get("IN", chan, sizeof chan);
+    conf_get("OUT", outs, sizeof outs);
+    add("in", "%s", chan);
+    add("out", "%s", outs);
 
     wifi(name, sizeof name, ssid, sizeof ssid, &dbm);
     iface(name, ip, sizeof ip, mac, sizeof mac, &link);
@@ -403,12 +440,39 @@ static const struct { const char *key, *conf; } kept[] = {
 
 static float clamp(float v, float hi) { return v < 0.0f ? 0.0f : v > hi ? hi : v; }
 
+/* "chans" IN:OUT_L,OUT_R, each 1 to 16 (the panel's ÁUDIO screen, any channels): "7:5,6" -> "7 5,6" for waveboxctl chans.
+   Only digits get through to the shell line. */
+static int chans_arg(const char *value, char *arg, size_t size)
+{
+    int in, left, right;
+    char extra;
+    if (sscanf(value, "%d:%d,%d%c", &in, &left, &right, &extra) != 3)
+        return 0;
+    if (in < 1 || in > 16 || left < 1 || left > 16 || right < 1 || right > 16)
+        return 0;
+    snprintf(arg, size, "%d %d,%d", in, left, right);
+    return 1;
+}
+
+/* the "waveboxctl" command applies it and restarts this program (see choose_card) */
+static void choose_chans(const char *value)
+{
+    char arg[24], line[96];
+    if (!chans_arg(value, arg, sizeof arg))
+        return;
+    snprintf(line, sizeof line, "setsid ./waveboxctl chans %s >/dev/null 2>&1 </dev/null &", arg);
+    if (system(line) < 0)
+        perror("settings: waveod");
+}
+
 static void set(const char *key, const char *value)
 {
     float in, outg, v = (float)atof(value);
     audio_gains(&in, &outg);
     if (!strcmp(key, "card"))
         choose_card(value);
+    else if (!strcmp(key, "chans"))
+        choose_chans(value);
     else if (!strcmp(key, "restart") && !strcmp(value, "box"))
         restart_box();
     else if (!strcmp(key, "ingain"))
@@ -421,6 +485,12 @@ static void set(const char *key, const char *value)
         volume(MOMIX, "Mic", 1, (int)clamp(v, 100.0f));
     else if (!strcmp(key, "pcm"))
         volume(MOMIX, "PCM", 0, (int)clamp(v, 100.0f));
+    else if (!strcmp(key, "avmode"))
+        choose_av(value);
+    else if (!strcmp(key, "hwin"))
+        card_volume(1, (int)clamp(v, 100.0f));
+    else if (!strcmp(key, "hwout"))
+        card_volume(0, (int)clamp(v, 100.0f));
 }
 
 static void save(void)

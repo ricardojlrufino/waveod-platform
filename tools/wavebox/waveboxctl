@@ -59,15 +59,15 @@ case "$1" in
         [ -z "$3" ] || set_value IN "$3"
         [ -z "$4" ] || set_value OUT "$4"
         apply ;;
+    chans)      # any channels for the card in use (the panel's ÁUDIO screen): chans IN OUT_L,OUT_R, each 1 to 16
+        echo "$2" | grep -qE '^([1-9]|1[0-6])$' && echo "$3" | grep -qE '^([1-9]|1[0-6]),([1-9]|1[0-6])$' ||
+            { echo "usage: waveboxctl chans IN OUT_L,OUT_R   (1 to 16, e.g. chans 7 5,6)"; exit 2; }
+        [ "$(conf_value IN)" = "$2" ] && [ "$(conf_value OUT)" = "$3" ] && { echo "unchanged"; exit 0; }
+        set_value IN "$2"; set_value OUT "$3"; apply ;;
     av)
         case "$2" in also|only|off) set_value AV "$2"; apply ;; *) echo "usage: waveboxctl av also|only|off"; exit 2 ;; esac ;;
-    momix)      # kept for the panel: the Momix-Cab, its sound out of the AV (av) or out of the card (usb)
+    momix)      # the Momix-Cab as the card in use; where the sound goes is the AV setting (av also|only|off), kept as it is
         set_value AUTO 0; profile MomixCab
-        case "${2:-av}" in
-            av) set_value AV only ;;
-            usb) set_value AV off ;;
-            *) echo "usage: waveboxctl momix [av|usb]"; exit 2 ;;
-        esac
         apply ;;
     gain)
         echo "$2" | grep -qE '^([0-3](\.[0-9]+)?)$' || { echo "usage: waveboxctl gain 0.3 (0 to 3)"; exit 2; }
@@ -85,6 +85,7 @@ case "$1" in
        echo "  Sound card (which one the guitar comes in and the sound goes out):"
        echo "    auto:       any USB sound card that is plugged in (the GP-150 has its own channels; any other: input 1, outputs 1/2)"
        echo "    card NAME:  one card for good (NAME from /proc/asound/cards) [IN [OUT_L,OUT_R]]"
+       echo "    chans IN OUT_L,OUT_R: the input and the two outputs of the card in use, any channels (1 to 16)"
        echo "    loop:       the GP-150 as a USB Loop: input 7, outputs 5/6; the pedal's USB Loop block turns the box on and off"
        echo "    direct:     the GP-150, input 2 (dry guitar), outputs 1/2, mixed in after the pedal's chain"
        echo "  AV output of the box (aq222):"

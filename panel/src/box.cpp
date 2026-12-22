@@ -109,6 +109,15 @@ static void files(JsonArrayConst from, char (*paths)[64], char (*names)[BOX_NAME
   }
 }
 
+// placa e canais (o modo vem de quem chama: "iface" é de view.io ou do preset)
+static void readIo(JsonObjectConst o, BoxIo &io) {
+  strlcpy(io.card, o["card"] | "GP150", sizeof io.card);
+  io.in = o["in"] | 7;
+  JsonArrayConst out = o["out"];
+  io.out[0] = out[0] | 5;
+  io.out[1] = out[1] | 6;
+}
+
 static bool parse(const String &body) {
   JsonDocument doc;
   if (deserializeJson(doc, body)) return false;
@@ -129,6 +138,19 @@ static bool parse(const String &body) {
     b.level = a["level"] | 0.0f;
   }
   view.gain = s["gain"] | 0.3f;
+  JsonObjectConst defaults = doc["io_defaults"];
+  JsonObjectConst io = doc["io"];
+  readIo(io, view.io);
+  view.io.iface = !strcmp(io["mode"] | "", "interface");
+  readIo(defaults["sendreturn"], view.preset[0]);
+  readIo(defaults["interface"], view.preset[1]);
+  view.preset[0].iface = false;
+  view.preset[1].iface = true;
+  view.ncards = 0;
+  for (const char *name : doc["cards"].as<JsonArrayConst>()) {
+    if (view.ncards == BOX_FILES || !name) break;
+    strlcpy(view.cards[view.ncards++], name, BOX_NAME);
+  }
   view.active = !strcmp(doc["active"] | "", "active");
   view.playing = !m.isNull();
   view.cpu = m.isNull() ? 0 : (int)(100 * (m["avg_us"] | 0.0f) / (m["budget_us"] | 667.0f) + 0.5f);
@@ -327,4 +349,16 @@ void boxChain(const BoxAmp amp[2]) {
   xSemaphoreGive(lock);
   char body[sizeof Command::body];
   if (serializeJson(doc, body, sizeof body) < sizeof body - 1) push("/api/chain", "chain", body);
+}
+
+void boxIo(const BoxIo &io) {
+  JsonDocument doc;
+  doc["mode"] = io.iface ? "interface" : "sendreturn";
+  doc["card"] = io.card;
+  doc["in"] = io.in;
+  JsonArray out = doc["out"].to<JsonArray>();
+  out.add(io.out[0]);
+  out.add(io.out[1]);
+  char body[sizeof Command::body];
+  if (serializeJson(doc, body, sizeof body) < sizeof body - 1) push("/api/io", "io", body);
 }

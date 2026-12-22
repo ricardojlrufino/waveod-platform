@@ -16,15 +16,20 @@ struct Column {
 
 static struct {
   lv_obj_t *page, *status, *power, *powerText, *mute, *muteText, *stats, *gain, *gainText, *apply, *applyText, *wifi;
+  lv_obj_t *audio, *audioText;                  // botão ÁUDIO da tela da box
+  lv_obj_t *io, *ioSend, *ioSendText, *ioIface, *ioIfaceText, *ioCard, *ioCardText, *ioVal[3], *ioApply, *ioApplyText;
   Column col[2];
 } ui;
 
 static BoxView view;
 static BoxAmp edit[2];                          // modelo, IR e tamanho ainda não aplicados
 static bool editing;
+static BoxIo ioEdit;                            // áudio USB ainda não aplicado (tela ÁUDIO)
 static uint32_t shown = ~0u, now, held[9];
 
 static void refresh();
+static void ioCreate();
+static void ioOpen();
 
 static lv_obj_t *slider(lv_obj_t *parent, int x, int y, int w, int lo, int hi, lv_event_cb_t cb, int arg) {
   lv_obj_t *s = lv_slider_create(parent);
@@ -148,6 +153,8 @@ void boxCreate() {
   ui.status = at(ui.page, 80, 27, &gp_bold_13, C_LABEL);
   ui.mute = textButton(ui.page, 302, 2, 80, 40, &ui.muteText, [](lv_event_t *) { boxSet("mute", -1, !view.mute); }, 0);
   ui.power = textButton(ui.page, 388, 2, 88, 40, &ui.powerText, [](lv_event_t *) { boxPower(!view.active); }, 0);
+  ui.audio = textButton(ui.page, 236, 2, 60, 40, &ui.audioText, [](lv_event_t *) { ioOpen(); }, 0);
+  setText(ui.audioText, "ÁUDIO");
   rect(ui.page, 0, 46, W, 1, C_LINE);
   ui.stats = at(ui.page, 10, 53, &gp_bold_13, C_LABEL);
   rect(ui.page, 0, 70, W, 1, C_LINE);
@@ -171,6 +178,7 @@ void boxCreate() {
     shopWifi();
   }, 0);
   setText(b, "WI-FI");
+  ioCreate();
 }
 
 static void toggled(lv_obj_t *b, lv_obj_t *text, bool on, uint32_t color, const char *label) {
@@ -178,6 +186,86 @@ static void toggled(lv_obj_t *b, lv_obj_t *text, bool on, uint32_t color, const 
   setBg(b, on ? color : C_BG);
   setBorder(b, on ? color : C_BORDER);
   setColor(text, on ? C_BG : C_TEXT);
+}
+
+// ---- tela ÁUDIO: modo, placa e canais USB. Canais livres; trocar de modo só sugere os valores do servidor ----
+static void refreshIo() {
+  toggled(ui.ioSend, ui.ioSendText, !ioEdit.iface, C_ACC, "SEND/RETURN GP-150");
+  toggled(ui.ioIface, ui.ioIfaceText, ioEdit.iface, C_ACC, "INTERFACE");
+  setText(ui.ioCardText, ioEdit.card);
+  const int v[3] = {ioEdit.in, ioEdit.out[0], ioEdit.out[1]};
+  for (int r = 0; r < 3; r++) {
+    char text[8];
+    snprintf(text, sizeof text, "%d", v[r]);
+    setText(ui.ioVal[r], text);
+  }
+}
+
+static void ioMode(bool iface) {                // sugestão de placa e canais do modo (view.preset vem do servidor)
+  ioEdit = view.preset[iface ? 1 : 0];
+  refreshIo();
+}
+
+static void ioNextCard() {
+  if (!view.ncards) return;
+  int i = 0;
+  while (i < view.ncards && strcmp(view.cards[i], ioEdit.card)) i++;
+  strlcpy(ioEdit.card, view.cards[i < view.ncards ? (i + 1) % view.ncards : 0], sizeof ioEdit.card);
+  refreshIo();
+}
+
+static void onChannel(lv_event_t *e) {          // arg = linha * 2 + (0 menos, 1 mais); linha 0 = entrada, 1 = saída L, 2 = saída R
+  const int a = (int)(intptr_t)lv_event_get_user_data(e);
+  int &v = a / 2 == 0 ? ioEdit.in : ioEdit.out[a / 2 - 1];
+  v += a % 2 ? 1 : -1;
+  if (v < 1) v = 1;
+  if (v > 16) v = 16;
+  refreshIo();
+}
+
+static void ioOpen() {
+  ioEdit = view.io;                             // o que a box está usando agora
+  show(ui.page, false);
+  show(ui.io, true);
+  refreshIo();
+}
+
+static void ioCreate() {
+  ui.io = layer();
+  lv_obj_t *b = frame(ui.io, 4, 2, 64, 40);
+  lv_obj_set_style_bg_color(b, rgb(C_BORDER), LV_STATE_PRESSED);
+  onTap(b, [](lv_event_t *) {                   // voltar sem aplicar
+    show(ui.io, false);
+    show(ui.page, true);
+    refresh();
+  });
+  chevron(b, 6, false);
+  at(ui.io, 80, 4, &gp_value_20, C_TEXT, "Áudio USB");
+  at(ui.io, 80, 27, &gp_bold_13, C_LABEL, "aplicar reinicia o áudio");
+  rect(ui.io, 0, 46, W, 1, C_LINE);
+  ui.ioSend = textButton(ui.io, 10, 60, 225, 44, &ui.ioSendText, [](lv_event_t *) { ioMode(false); }, 0);
+  ui.ioIface = textButton(ui.io, 245, 60, 225, 44, &ui.ioIfaceText, [](lv_event_t *) { ioMode(true); }, 0);
+  at(ui.io, 10, 130, &gp_bold_13, C_LABEL, "PLACA");
+  ui.ioCard = textButton(ui.io, 90, 118, 380, 36, &ui.ioCardText, [](lv_event_t *) { ioNextCard(); }, 0);
+  const char *rows[3] = {"ENTRADA", "SAÍDA L", "SAÍDA R"};
+  for (int r = 0; r < 3; r++) {
+    const int y = 170 + 44 * r;
+    at(ui.io, 10, y + 12, &gp_bold_13, C_LABEL, rows[r]);
+    lv_obj_t *minus = button(ui.io, 110, y, 56, 40, onChannel, 2 * r);
+    in(minus, &gp_bold_16, C_TEXT, "-");
+    ui.ioVal[r] = at(ui.io, 184, y + 12, &gp_bold_13, C_TEXT);
+    lv_obj_t *plus = button(ui.io, 220, y, 56, 40, onChannel, 2 * r + 1);
+    in(plus, &gp_bold_16, C_TEXT, "+");
+  }
+  ui.ioApply = textButton(ui.io, 344, 268, 132, 44, &ui.ioApplyText, [](lv_event_t *) {
+    boxIo(ioEdit);
+    show(ui.io, false);
+    show(ui.page, true);
+    refresh();
+  }, 0);
+  setText(ui.ioApplyText, "APLICAR");
+  setBg(ui.ioApply, C_ACC);
+  show(ui.io, false);
 }
 
 static void set(lv_obj_t *s, int value) {
@@ -202,6 +290,7 @@ static void refresh() {
 
   show(ui.mute, on && view.playing);
   show(ui.power, on);
+  show(ui.audio, on);
   show(ui.gain, on);
   toggled(ui.mute, ui.muteText, view.mute, C_CLIP, "MUDO");
   toggled(ui.power, ui.powerText, false, C_ACC, view.active ? "PARAR" : "INICIAR");
@@ -251,6 +340,7 @@ void boxScreenOpen() {
 void boxScreenClose() {
   boxClose();
   show(ui.page, false);
+  show(ui.io, false);
 }
 
 void boxScreenShow(uint32_t nowMs) {
