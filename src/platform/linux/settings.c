@@ -315,6 +315,26 @@ static void wifi(char *name, size_t name_size, char *ssid, size_t ssid_size, int
     *dbm = kept_dbm;
 }
 
+/* a wireless interface is there: a kernel without the driver of the box's Wi-Fi has none (and /proc/net/wireless all the same) */
+static int has_wifi(void)
+{
+    char path[300];
+    int found = 0;
+    DIR *d = opendir("/sys/class/net");
+    if (!d)
+        return 0;
+    for (struct dirent *e; !found && (e = readdir(d));) {
+        snprintf(path, sizeof path, "/sys/class/net/%s/phy80211", e->d_name);
+        found = e->d_name[0] != '.' && !access(path, F_OK);
+        if (!found && e->d_name[0] != '.') {
+            snprintf(path, sizeof path, "/sys/class/net/%s/wireless", e->d_name);
+            found = !access(path, F_OK);
+        }
+    }
+    closedir(d);
+    return found;
+}
+
 static void meminfo(long *total_kb, long *available_kb)
 {
     char line[128];
@@ -390,6 +410,7 @@ static void report(void)
 
     wifi(name, sizeof name, ssid, sizeof ssid, &dbm);
     iface(name, ip, sizeof ip, mac, sizeof mac, &link);
+    add("whw", "%d", has_wifi());                 /* 0: the panel says there is no driver, and offers no network */
     add("wssid", "%s", ssid);
     add("wdbm", "%d", dbm);
     add("wip", "%s", ip);
@@ -602,8 +623,8 @@ static int wifi_line(const char *line, char *reply, int size)
         return 0;
     if (unhex(hs, ssid, sizeof ssid) < 1 || (strcmp(hp, "-") && unhex(hp, pass, sizeof pass) < 0))
         return snprintf(reply, (size_t)size, "!wifi|ok=0|err=pedido invalido\n");
-    if (access("/proc/net/wireless", F_OK))
-        return snprintf(reply, (size_t)size, "!wifi|ok=0|err=a box nao tem Wi-Fi\n");
+    if (!has_wifi())
+        return snprintf(reply, (size_t)size, "!wifi|ok=0|err=box sem driver de Wi-Fi\n");
     if (strchr(pass, '"') || strchr(pass, '\\'))
         return snprintf(reply, (size_t)size, "!wifi|ok=0|err=senha com aspas nao serve\n");
     wifi(name, sizeof name, shown, sizeof shown, &dbm);

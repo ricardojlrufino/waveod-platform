@@ -124,6 +124,20 @@ As saídas ficam em `.local/soak`.
 O uso do núcleo do áudio visto no `top` não serve: o kernel o amostra a cada 4 ms, que são exatos 3 blocos, sempre no mesmo
 ponto do bloco. O teste usa o tempo exato da thread (`schedstat`).
 
+## Wi-Fi da box
+
+O chip (W1, SDIO `8888:8888`) não tem driver no kernel da box. `tools/wavebox/kernel/modules-mainline.sh` compila `aml_sdio` e
+`vlsicomm` para o `6.18.55-meson64`, e `tools/wavebox/wifi/install-wifi.sh root@IP` os instala com o `wavebox-wifi.service`, que
+os carrega no boot, antes do áudio, e inicia o `wpa_supplicant@wlan0`. A rede é escolhida no painel (Ajustes > Rede > CONECTAR A
+BOX) e fica em `/etc/wpa_supplicant/wpa_supplicant-wlan0.conf`. O cabo tem prioridade quando os dois estão ligados.
+
+O driver inventa um MAC a cada boot: `/etc/systemd/network/10-wavebox-wlan0.link` o fixa, para o IP não mudar.
+
+Se o driver travar a box no boot, desligar e ligar: o boot seguinte o deixa de fora (marca em `/var/lib/wavebox-wifi.loading`).
+Para tentar de novo: `wavebox-wifi retry`. Para desligar de vez: `systemctl disable wavebox-wifi`. Com outro kernel, compilar de novo.
+
+Medido em 22/12/2026 com o `soak.sh`: 35 Mbit/s em cada sentido sem xruns; carregar o driver com o áudio tocando custou 1 xrun.
+
 ## Painel (ESP32)
 
 **Ajustes** (firmware do cabo): a engrenagem, entre o salvar e o Wi-Fi na barra de cima, abre a tela com o voltar e quatro abas na mesma linha: **Áudio**

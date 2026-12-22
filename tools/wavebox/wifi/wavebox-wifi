@@ -1,0 +1,21 @@
+#!/bin/sh
+# On the box, at boot (wavebox-wifi.service): loads the driver of its Wi-Fi (W1) and starts its client, with the networks of
+# /etc/wpa_supplicant/wpa_supplicant-wlan0.conf (the panel's CONECTAR A BOX writes them there).
+# A mark on the disk goes before the driver and comes off after it: if the driver hangs the box, the next boot finds the
+# mark and leaves the Wi-Fi out. To try again: wavebox-wifi retry
+mark=/var/lib/wavebox-wifi.loading
+[ "$1" = retry ] && rm -f "$mark"
+if [ -e "$mark" ]; then
+    echo "<4>wavebox: Wi-Fi left out: the driver did not finish loading last time (wavebox-wifi retry)" > /dev/kmsg
+    exit 0
+fi
+if [ ! -e /sys/class/net/wlan0 ]; then
+    [ -e "/lib/modules/$(uname -r)/extra/vlsicomm.ko" ] || { echo "no Wi-Fi driver for $(uname -r)"; exit 0; }
+    : > "$mark"; sync
+    modprobe vlsicomm || { rm -f "$mark"; echo "the Wi-Fi driver did not load"; exit 1; }
+    for i in $(seq 20); do [ -e /sys/class/net/wlan0 ] && break; sleep 0.5; done
+    sleep 2                                 # its threads have started by now
+    rm -f "$mark"; sync
+fi
+[ -e /sys/class/net/wlan0 ] || { echo "the driver is loaded, but there is no wlan0"; exit 1; }
+systemctl start --no-block wpa_supplicant@wlan0
