@@ -334,7 +334,7 @@ static void setFilter(int menu) {
 }
 
 void shopOpen(int menu) {
-  netHold();                                    // o rádio do painel só liga aqui (e no teste da rede)
+  netHold();                                    // liga o rádio do painel, que começa desligado
   setFilter(menu);
   show(ui.shop, true);
   shown = ~0u;

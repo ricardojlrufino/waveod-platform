@@ -1,0 +1,17 @@
+# o painel do cabo: conectar pelos ajustes também deixa ligado
+wait 3000
+keep 1
+saved 1
+ajustes
+tap 219 23
+wait 300
+tap 350 278
+wait 1500
+shot c1-so-procurou
+tap 200 75
+wait 2500
+shot c2-conectada
+wait 5000
+tap 36 22
+wait 1700
+shot c3-rede-continua-com-ip

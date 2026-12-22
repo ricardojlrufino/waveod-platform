@@ -18,6 +18,7 @@ static const char *account = "";
 static uint8_t box[32000];
 static const NetNetwork list[] = {{"Casa", false, -50}, {"Aberta", true, -70}, {"Vizinho com nome comprido 5G", false, -82}};
 static int checked;
+static bool cable, keepsOn;                                // "keep 1": como o painel do cabo, conectado depois de abrir a tela de efeitos ou de conectar
 static void go(NetState s) { if (state == NetState::Idle) state = s, left = 100, error = "", revision++; }
 void netBegin() {}
 void netPoll() {
@@ -25,7 +26,8 @@ void netPoll() {
   revision++;
   if (state == NetState::Scanning) nets = 3;
   else if (state == NetState::Joining && good) { saved = "Casa"; checked = 1;
-    if (job == 3 && netKeeps()) { state = NetState::Idle; job = 0; return; }
+    if (job == 3 && cable) keepsOn = true;
+    if (job == 3 && keepsOn) { state = NetState::Idle; job = 0; return; }
     if (job == 3) { state = NetState::Online; left = 800; return; }
     printf("site: busca\n");                     // a partir daqui é o site: os ajustes não podem chegar aqui
     state = NetState::Loading; left = job == 1 ? 200 : 100;
@@ -71,7 +73,6 @@ bool netLink(char *ssid, int *rssi, char *ip) {
   *rssi = -61;
   return true;
 }
-static bool cable, keepsOn;                                // "keep 1": como o painel do cabo, conectado depois que a tela de efeitos é aberta
 void netSimKeep(bool on) { cable = on; }
 void netHold() {
   if (cable && !keepsOn) printf("radio: ligado\n"), keepsOn = true, revision++;

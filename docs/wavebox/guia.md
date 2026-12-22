@@ -147,8 +147,8 @@ soltar o controle. O painel pede ao `waveod` por linhas `#cfg get | set CHAVE VA
 (`src/platform/linux/settings.c`, `panel/src/ui_settings.cpp`). Sem resposta da box, o aviso aparece
 no pé da tela. No simulador: `sim/build/sim PASTA < sim/ajustes.txt` (ou `sim/wifi.txt`, os estados do Wi-Fi). A tela está girada 180 graus.
 
-**Wi-Fi do painel:** começa desligado. Liga ao abrir a tela de efeitos (adicionar efeito), se houver rede guardada, e continua
-ligado até o painel reiniciar. A tela do Wi-Fi só testa a rede, por 4 s; o site é acessado apenas pela tela de efeitos. O log da box mostra cada conexão
+**Wi-Fi do painel:** começa desligado. Liga ao abrir a tela de efeitos (adicionar efeito), se houver rede guardada, ou ao conectar
+pela tela do Wi-Fi, e continua ligado até o painel reiniciar (só procurar redes não o deixa ligado). O site é acessado apenas pela tela de efeitos. O log da box mostra cada conexão
 (`panel: Wi-Fi: ...`).
 
 O firmware gravado agora fala com a box pelo cabo USB. No motor `vfx-arm64` ele mostra só o que a box tem; no `gp150` mostra a

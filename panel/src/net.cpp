@@ -53,7 +53,7 @@ static volatile bool finished, cancelled, listReady;   // listReady: a lista nov
 static volatile uint32_t covers;
 static bool typed;                              // a senha veio da tela, não da guardada: tem de ser provada
 static bool joined, gotList, gotLogin, lostLogin;
-// O rádio começa desligado. Pelo cabo não há Bluetooth dividindo o rádio: ele fica ligado depois que a tela de efeitos é aberta.
+// O rádio começa desligado. Pelo cabo não há Bluetooth dividindo o rádio: ele fica ligado depois de abrir a tela de efeitos ou de conectar.
 static volatile bool hold;                      // netHold()
 static volatile bool radio;                     // ligado
 static constexpr uint32_t KEEP_MS = 30000;      // sem conexão, tenta de novo a cada tanto
@@ -414,6 +414,7 @@ static void task(void *) {
     doScan();
   } else if (doJoin()) {
     joined = true;
+    if (job == JOIN) netHold();                 // quem toca em conectar espera continuar conectado
     if (job == JOIN && !hold) {
       taskState = NetState::Online;
       for (const uint32_t t0 = millis(); !cancelled && millis() - t0 < ONLINE_MS;) vTaskDelay(pdMS_TO_TICKS(100));
