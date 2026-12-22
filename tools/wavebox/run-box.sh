@@ -13,7 +13,7 @@ trap 'exit 1' INT TERM HUP
 if [ "$1" = panel ]; then                       # the real panel, until Ctrl-C or kill
     shift
     # wavebox.conf, changed by the "waveboxctl" command
-    IN=7 OUT=5,6 GANHO=0.3 PERIODOS=3 CARD=GP150 AV=also OUTFILL=192 AVVOL=80% INGAIN=1 MICVOL= PCMVOL=
+    IN=7 OUT=5,6 GANHO=0.3 PERIODOS=3 CARD=GP150 AV=also OUTFILL=192 AVVOL=80% AVGAIN=1 INGAIN=1 MICVOL= PCMVOL=
     [ -f wavebox.conf ] && . ./wavebox.conf
     # the effects are the GP-150 modules translated to AArch64: no module files, presets of their own
     engine="./wavebox --store data/vfx-arm64-store --nam nam --ir irs"
@@ -22,8 +22,8 @@ if [ "$1" = panel ]; then                       # the real panel, until Ctrl-C o
     # the box's AV output (aq222): also = beside the card, only = instead of it
     [ "$AV" = off ] || /usr/local/sbin/stv3000-audio.sh "$AVVOL"
     case "$AV" in
-        also) engine="$engine --av aq222 --outfill $OUTFILL" ;;
-        only) engine="$engine --outcard aq222 --outfill $OUTFILL"; OUT=1,2 ;;   # the AV has two outputs
+        also) engine="$engine --av aq222 --outfill $OUTFILL --av-gain $AVGAIN" ;;
+        only) engine="$engine --outcard aq222 --outfill $OUTFILL --av-gain $AVGAIN"; OUT=1,2 ;;   # the AV has two outputs
     esac
     $engine --card "$CARD" --tty /dev/ttyUSB0 --in "$IN" --out "$OUT" --in-gain "$INGAIN" --out-gain "$GANHO" --periods "$PERIODOS" "$@"
 else

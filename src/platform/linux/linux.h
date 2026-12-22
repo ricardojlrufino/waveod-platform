@@ -17,7 +17,8 @@ uint32_t flash_written_at(void);                /* time_ms of the last write, 0 
 /* audio.c: the block of 64 in a real-time thread. card 0 = no sound card: blocks of silence, on the clock */
 struct audio_options { const char *card; int in, out_l, out_r, periods, cpu, rt; float in_gain, out_gain;
                        const char *outcard; int outfill;      /* outcard 0 = the same card */
-                       const char *avcard; };                  /* avcard: the same sound also on this card, 0 = not */
+                       const char *avcard;                    /* avcard: the same sound also on this card, 0 = not */
+                       float av_gain; };                      /* of that sound, or of the outcard's: the AV is quiet */
 void audio_open(const struct audio_options *o);
 void audio_begin(void);
 void audio_end(void);
@@ -31,9 +32,9 @@ int audio_card_up(void);                        /* the card is open and playing,
 int audio_plugging(void);                       /* waveboxctl plug is changing the card now (about 10 s) */
 /* the card and channels (0-based) change in place, between two blocks: no restart, the panel stays up. 0 = refused */
 int audio_switch(const char *card, int in, int out_l, int out_r);
-unsigned audio_rate(void);                      /* its rate while it is up: 48000, or 44100 (converted); 0 = no card */
 void audio_headroom(float *in, float *out);     /* peaks since the last call: what the card sent, before the gains; what goes out,
                                                    before it is cut at 1.0 (so above 1.0 = it was cut) */
+unsigned audio_rate(void);                      /* its rate while it is up: 48000, or 44100 (converted); 0 = no card */
 /* returns once the block being processed, if any, is done: what was taken out of the chain before the call is not
    touched by the audio after it */
 void audio_sync(void);

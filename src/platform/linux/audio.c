@@ -299,6 +299,17 @@ static void queue_pi(snd_pcm_t *h, double *queued, double *sum, double *ratio, l
     *ppm = 1e6 * (*ratio - 1.0);
 }
 
+/* the AV output's own gain: its DAC is at the maximum already and it is a line output, so quiet. Above 0.8 the peaks are
+ * rounded off towards 1 instead of cut */
+static float av_boost(float s)
+{
+    if (opt.av_gain == 1.0f)
+        return s;
+    s *= opt.av_gain;
+    float a = fabsf(s);
+    return a <= 0.8f ? s : copysignf(0.8f + 0.2f * tanhf((a - 0.8f) / 0.2f), s);
+}
+
 static void av_close(void)
 {
     if (av.h)
@@ -326,7 +337,7 @@ static void av_write(const float *y)
     int n = resample(&av.rs, y, 1.0 / av.ratio, res);
     for (int f = 0; f < n; f++)
         for (int c = 0; c < 2; c++) {
-            float s = res[2 * f + c];
+            float s = av_boost(res[2 * f + c]);
             s = s > CLIP ? CLIP : s < -CLIP ? -CLIP : s;
             unsigned k = (unsigned)f * av.ch + (unsigned)c;
             if (av.s16)
@@ -426,6 +437,10 @@ static void *card_loop(void *unused)
     double queued = opt.outfill, sum = 0.0, ratio = 1.0;    /* two cards: the output's queue, and its correction */
     long long cap_in = 0, kout = 0, eng = 0, jw = 0;        /* converted: frames read, RATE frames made, frames written */
     (void)unused;
+    if (devrate != RATE && opt.outcard) {      /* the frames the filter looks ahead for are silence: waiting for them would */
+        memset(cap_ring, 0, sizeof cap_ring);  /* empty the output's queue before its first block */
+        cap_in = SRC_W + 1;
+    }
     lost.n = 0;
     lost.at = blocks;
     restart();
@@ -437,10 +452,6 @@ static void *card_loop(void *unused)
             snd_pcm_sframes_t r = snd_pcm_readi(cp, in, FRAMES);
             if (r != FRAMES) {
                 if (card_failed("read", r))
-    if (devrate != RATE && opt.outcard) {      /* the frames the filter looks ahead for are silence: waiting for them would */
-        memset(cap_ring, 0, sizeof cap_ring);  /* empty the output's queue before its first block */
-        cap_in = SRC_W + 1;
-    }
                     break;
                 restart();
                 queued = opt.outfill;
@@ -504,6 +515,8 @@ static void *card_loop(void *unused)
             for (int f = 0; f < n; f++)
                 for (int c = 0; c < 2; c++) {
                     float s = from[2 * f + c];
+                    if (opt.outcard)
+                        s = av_boost(s);
                     s = s > CLIP ? CLIP : s < -CLIP ? -CLIP : s;    /* the interpolation can overshoot */
                     unsigned k = (unsigned)f * play_ch + (unsigned)(c ? out_r : out_l);
                     if (play_16)

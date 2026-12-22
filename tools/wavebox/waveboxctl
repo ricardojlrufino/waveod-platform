@@ -85,7 +85,7 @@ apply() {
 # a change of card or channels: the program restarts. Switching in place (SIGHUP, audio_switch) gave xruns on the Momix-Cab
 # (a USB card reopened at once after its channels changed); a restart does not. The SIGHUP is still there for later
 apply_card() { apply; }
-show() { grep -E '^(AUTO|CARD|IN|OUT|AV|GANHO|PERIODOS)=' wavebox.conf | sed 's/ *#.*//'; }
+show() { grep -E '^(AUTO|CARD|IN|OUT|AV|AVGAIN|GANHO|PERIODOS)=' wavebox.conf | sed 's/ *#.*//'; }
 case "$1" in
     start) start && echo "running (usbsr and gpchain stopped)" ;;
     stop) stop && echo "stopped; previous services restarted" ;;
@@ -114,6 +114,9 @@ case "$1" in
     gain)
         echo "$2" | grep -qE '^([0-3](\.[0-9]+)?)$' || { echo "usage: waveboxctl gain 0.3 (0 to 3)"; exit 2; }
         set_value GANHO "$2"; apply ;;
+    avgain)
+        echo "$2" | grep -qE '^([0-7](\.[0-9]+)?|8)$' || { echo "usage: waveboxctl avgain 2 (0.25 to 8)"; exit 2; }
+        set_value AVGAIN "$2"; apply ;;
     periods)
         echo "$2" | grep -qE '^[2-8]$' || { echo "usage: waveboxctl periods 3 (2 to 8)"; exit 2; }
         set_value PERIODOS "$2"; apply ;;
@@ -123,7 +126,8 @@ case "$1" in
         grep '^audio: [0-9]' box.log 2>/dev/null | tail -1
         grep '^levels' box.log 2>/dev/null | tail -1 ;;
     log) tail -f box.log ;;
-    *) echo "waveboxctl [status | start | stop | restart | auto | loop | direct | card NAME | av MODE | gain X | periods N | log]"
+    *) echo "waveboxctl [status | start | stop | restart | auto | loop | direct | card NAME | av MODE | gain X | avgain X | periods N | usbreset | log]"
+       echo "  usbreset: restarts the USB controller, for a USB card that started to sound bad (about 20 s without sound)"
        echo "  Sound card (which one the guitar comes in and the sound goes out):"
        echo "    auto:       any USB sound card that is plugged in (the GP-150 has its own channels; any other: input 1, outputs 1/2)"
        echo "    card NAME:  one card for good (NAME from /proc/asound/cards) [IN [OUT_L,OUT_R]]"
@@ -133,5 +137,6 @@ case "$1" in
        echo "  AV output of the box (aq222):"
        echo "    av also:    the same sound on the card and on the AV (default)"
        echo "    av only:    on the AV alone, nothing on the card"
-       echo "    av off:     on the card alone" ;;
+       echo "    av off:     on the card alone"
+       echo "    avgain X:   volume of the AV alone, by software (1 = as it is, 2 = +6 dB)" ;;
 esac

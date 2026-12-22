@@ -117,6 +117,7 @@ static void usage(void)
             "           [--card GP150 | --card none] [--in 2] [--out 1,2] [--periods 3] [--in-gain 1] [--out-gain 0.3]\n"
             "           [--outcard CARD [--outfill 192]]  playback on another card\n"
             "           [--av CARD]  the same sound also on this card (the box's AV), at --outfill\n"
+            "           [--av-gain 1]  gain of the --av or --outcard sound, its peaks rounded off\n"
             "           [--cpu 3] [--rt 80]\n"
             "wavebox-x32 --data DIR --store FILE --import NNN.wp...   presets into the store, with no other one running\n");
     exit(2);
@@ -130,10 +131,11 @@ int main(int argc, char **argv)
         { "periods", 1, 0, 'p' }, { "in-gain", 1, 0, 'I' }, { "out-gain", 1, 0, 'O' }, { "cpu", 1, 0, 'C' },
         { "rt", 1, 0, 'R' }, { "import", 0, 0, 'm' }, { "ir", 1, 0, 'r' },
         { "outcard", 1, 0, 'P' }, { "outfill", 1, 0, 'F' }, { "av", 1, 0, 'A' },
+        { "av-gain", 1, 0, 'G' },
         { "ws", 1, 0, 'w' }, { "ws-origin", 1, 0, 'W' }, { 0, 0, 0, 0 } };
     struct audio_options audio = { .card = "GP150", .in = 1, .out_l = 0, .out_r = 1, .periods = 3, .cpu = 3,
                                    .rt = 80, .in_gain = 1.0f, .out_gain = 0.3f,
-                                   .outfill = 192 };
+                                   .outfill = 192, .av_gain = 1.0f };
     const char *data = 0, *store = 0, *nam = 0, *ir = 0, *tty = 0, *wsaddr = 0, *wsorigin = 0;
     int wsport = 0;
     int baud = 921600, importing = 0, c;
@@ -149,6 +151,7 @@ int main(int argc, char **argv)
         case 'P': audio.outcard = optarg; break;
         case 'A': audio.avcard = optarg; break;
         case 'F': audio.outfill = atoi(optarg); break;
+        case 'G': audio.av_gain = (float)atof(optarg); break;
         case 'i': audio.in = atoi(optarg) - 1; break;
         case 'o':
             if (sscanf(optarg, "%d,%d", &audio.out_l, &audio.out_r) != 2)
