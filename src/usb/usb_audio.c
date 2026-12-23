@@ -4,7 +4,8 @@
 #include <string.h>
 
 #define RING            256                 /* frames, power of two */
-#define ISO_DEPTH       8                   /* transfers queued per endpoint: 1 ms of microframes */
+#define REC_DEPTH       4                   /* packets queued ahead of the host, all latency: 0.5 ms of microframes */
+#define PLAY_DEPTH      8                   /* buffers waiting for packets: no latency */
 #define ISO_MAX         256                 /* wMaxPacketSize of both endpoints */
 #define REC_TARGET      48                  /* frames the recording ring keeps on average */
 #define PLAY_START      80                  /* frames buffered before the playback starts */
@@ -219,6 +220,11 @@ int usb_audio_play(float *frames, int n)
             return 1;
         }
         ua.play_started = 1;
+        /* the fill is only looked at once a block: drop what came beyond the target since the last look, or up to a
+           block more of latency would stay for the whole stream, different at each start */
+        tail += fill - PLAY_START;
+        fill = PLAY_START;
+        ua.play_tail = tail;
     }
     for (int i = 0; i < n; i++) {
         if ((uint32_t)i < fill)             /* short of frames: the last one again (FUN_00036284) */
@@ -256,10 +262,10 @@ void usb_audio_set_interface(int iface, int alt)
         memset(ua.rec, 0, sizeof ua.rec);
         ua.avg_fill = REC_TARGET << 16;
         ua.rate_acc = 0;
-        if (usb_dcd_ep_open(USB_EP_AUDIO_REC, USB_EP_ISO, ISO_MAX, ISO_DEPTH) != 0)
+        if (usb_dcd_ep_open(USB_EP_AUDIO_REC, USB_EP_ISO, ISO_MAX, REC_DEPTH) != 0)
             return;
         ua.rec_alt = (uint8_t)alt;
-        for (int i = 0; i < ISO_DEPTH; i++)
+        for (int i = 0; i < REC_DEPTH; i++)
             rec_queue();
     } else if (iface == USB_IF_AUDIO_PLAY) {
         if (ua.play_alt)
@@ -271,10 +277,10 @@ void usb_audio_set_interface(int iface, int alt)
         memset(ua.play_last, 0, sizeof ua.play_last);
         if (!alt)
             return;
-        if (usb_dcd_ep_open(USB_EP_AUDIO_PLAY, USB_EP_ISO, ISO_MAX, ISO_DEPTH) != 0)
+        if (usb_dcd_ep_open(USB_EP_AUDIO_PLAY, USB_EP_ISO, ISO_MAX, PLAY_DEPTH) != 0)
             return;
         ua.play_alt = (uint8_t)alt;
-        for (int i = 0; i < ISO_DEPTH; i++)
+        for (int i = 0; i < PLAY_DEPTH; i++)
             usb_dcd_xfer(USB_EP_AUDIO_PLAY, 0, ISO_MAX);
     }
 }
