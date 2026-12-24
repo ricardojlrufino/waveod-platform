@@ -1,39 +1,30 @@
 /*
- * User IRs as models of the CAB menu in wavebox (the engine "vfx-arm64"): the WAVs ir.c read (NN-name.wav, 48 kHz)
- * are convolved here, 2048 taps at most, direct form (a block is 64 frames: 64 x 2048 products a channel, a few
- * tens of microseconds in NEON). Each gets a library entry made here, as nam_block.c does for the captures, so the
- * panel lists it under CAB with no change there. One knob, Level: -12..+12 dB at 0..100. The IR is scaled to unit
- * energy, so that its level is about that of the signal it is given.
+ * The CAB menu of wavebox (the engine "vfx-arm64"): the factory's cabinets and the user IRs ir.c read (NN-name.wav,
+ * 48 kHz), through the engine the pedal runs them with (engine/cabir.h: 1024 samples, the left input on both outputs,
+ * VOLUME, LOW CUT and HIGH CUT on the same knobs). Each gets a library entry made here, as nam_block.c does for the
+ * captures, so the panel lists it under CAB with no change there. The factory's come first, in their order: a preset
+ * names factory cabinet k as model k.
  */
-#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#ifdef __aarch64__
-#include <arm_neon.h>
-#endif
+#include "engine/cabir.h"
 #include "fw/bytes.h"
 #include "linux.h"
 #include "ui/gp150/gp_model.h"
 
-#define TAPS    2048
 #define BLOCK   64                      /* fx.h's FX_FRAMES */
 #define ENTRY   256
 #define META    0x34
 #define PARAMS  (META + 0x18)
-#define TEXT    (PARAMS + 24)
+#define TEXT    (PARAMS + 3 * 24)
 #define COST    8                       /* of the chain's 100 */
 #define CAB_ID  0x0a100000u             /* the original's id of User IR 1: the slot NN is NN - 1 above it */
+#define MODELS  (35 + 20)
 
-static uint8_t entries[20][ENTRY];
-static int count;
-
-static struct run {
-    int taps;
-    float gain;
-    float h[TAPS] __attribute__((aligned(16)));                 /* the response, last tap first */
-    float x[2][TAPS + BLOCK] __attribute__((aligned(16)));      /* each channel: the last TAPS - 1 inputs, then the block */
-} *running[GP_BLOCKS];
+static uint8_t entries[MODELS][ENTRY];
+static int count, factory;
+static struct cabir *running[GP_BLOCKS];
 
 static void put16(uint8_t *p, uint32_t v)
 {
@@ -63,31 +54,43 @@ static uint32_t text(uint8_t *e, uint32_t *at, const char *s, int max)
     return start;
 }
 
-/* the entries of the IRs ir_scan found; call after it */
+static void make_entry(uint8_t *e, uint32_t id, const char *name, const char *type)
+{
+    static const struct { const char *name; float min, max, def; uint8_t knob; } params[3] = {
+        { "Volume", 0.0f, 100.0f, 50.0f, CABIR_KNOB_VOLUME },
+        { "Low Cut", 19.0f, 2000.0f, 19.0f, CABIR_KNOB_LOW_CUT },
+        { "High Cut", 2000.0f, 20001.0f, 20001.0f, CABIR_KNOB_HIGH_CUT },
+    };
+    uint32_t at = TEXT;
+    memset(e, 0, ENTRY);
+    put32(e + 4, ENTRY);
+    put32(e + 0x24, 0xffaa55aau);
+    put32(e + META, id);
+    put32(e + META + 4, text(e, &at, name, 16));
+    put32(e + META + 8, text(e, &at, type, 8));
+    put32(e + META + 0x0c, 0xffffffffu);
+    put16(e + META + 0x10, COST);
+    put16(e + META + 0x12, 3);
+    put32(e + META + 0x14, PARAMS);
+    for (int k = 0; k < 3; k++) {
+        uint8_t *p = e + PARAMS + 24 * k;
+        put32(p, text(e, &at, params[k].name, 8));
+        put_float(p + 4, params[k].min);
+        put_float(p + 8, params[k].max);
+        put_float(p + 12, 1.0f);
+        put_float(p + 16, params[k].def);
+        p[20] = params[k].knob;
+    }
+}
+
+/* the entries of what ir_scan found; call after it */
 void irc_setup(void)
 {
-    count = ir_count() < 20 ? ir_count() : 20;
-    for (int i = 0; i < count; i++) {
-        uint8_t *e = entries[i];
-        uint32_t at = TEXT;
-        memset(e, 0, ENTRY);
-        put32(e + 4, ENTRY);
-        put32(e + 0x24, 0xffaa55aau);
-        put32(e + META, CAB_ID + (uint32_t)ir_slot(i) - 1u);
-        put32(e + META + 4, text(e, &at, ir_name(i), 16));
-        put32(e + META + 8, text(e, &at, "User IR", 8));
-        put32(e + META + 0x0c, 0xffffffffu);
-        put16(e + META + 0x10, COST);
-        put16(e + META + 0x12, 1);
-        put32(e + META + 0x14, PARAMS);
-        uint8_t *p = e + PARAMS;
-        put32(p, text(e, &at, "Level", 8));
-        put_float(p + 4, 0.0f);
-        put_float(p + 8, 100.0f);
-        put_float(p + 12, 1.0f);
-        put_float(p + 16, 50.0f);
-        p[20] = 0;
-    }
+    factory = ir_factory_count() < 35 ? ir_factory_count() : 35;
+    for (count = 0; count < factory; count++)
+        make_entry(entries[count], ir_factory_id(count), ir_factory_name(count), "Cab");
+    for (int i = 0; i < ir_count() && i < 20; i++, count++)
+        make_entry(entries[count], CAB_ID + (uint32_t)ir_slot(i) - 1u, ir_name(i), "User IR");
 }
 
 const uint8_t *irc_entry(int i) { return i >= 0 && i < count ? entries[i] : 0; }
@@ -104,75 +107,33 @@ int irc_is(const uint8_t *entry) { return index_of(entry) >= 0; }
 
 void irc_unload(int b)
 {
-    struct run *r = running[b];
+    struct cabir *c = running[b];
     running[b] = 0;
-    free(r);                            /* the audio left the block alone (a64_fx.c unload: audio_sync) */
+    free(c);                            /* the audio left the block alone (a64_fx.c unload: audio_sync) */
 }
 
+/* the knobs the engine starts from are set by the first block: the ramp goes from the default's level to the preset's */
 int irc_load(int b, const uint8_t *entry)
 {
+    static const float start[GP_KNOBS] = {
+        [CABIR_KNOB_VOLUME] = 50.0f, [CABIR_KNOB_LOW_CUT] = 19.0f, [CABIR_KNOB_HIGH_CUT] = 20001.0f,
+    };
     int i = index_of(entry);
     irc_unload(b);
     if (i < 0)
         return 0;
-    const int32_t *w = ir_samples(i);
-    struct run *r = aligned_alloc(16, (sizeof *r + 15) & ~15u);
-    if (!r)
+    struct cabir *c = aligned_alloc(16, (sizeof *c + 15) & ~15u);
+    if (!c)
         return 0;
-    memset(r, 0, sizeof *r);
-    int n = TAPS;
-    float peak = 0.0f, energy = 0.0f, x[TAPS];
-    for (int k = 0; k < TAPS; k++) {
-        x[k] = (float)w[k] / 8388608.0f;
-        peak = fabsf(x[k]) > peak ? fabsf(x[k]) : peak;
-    }
-    while (n > 64 && fabsf(x[n - 1]) < peak * 1e-4f)        /* the tail of nothing */
-        n--;
-    n = (n + 3) & ~3;
-    for (int k = 0; k < n; k++)
-        energy += x[k] * x[k];
-    float scale = energy > 1e-12f ? 1.0f / sqrtf(energy) : 1.0f;
-    for (int k = 0; k < n; k++)
-        r->h[k] = x[n - 1 - k] * scale;
-    r->taps = n;
-    r->gain = 1.0f;
-    running[b] = r;
+    memset(c, 0, sizeof *c);
+    cabir_init(c, start, i < factory ? ir_factory_samples(i) : ir_samples(i - factory), BLOCK);
+    running[b] = c;
     return 1;
-}
-
-static void convolve(const struct run *r, float *x, float *out)
-{
-    for (int f = 0; f < BLOCK; f++) {
-        const float *in = x + f + (TAPS - r->taps);        /* the last taps inputs up to this one */
-#ifdef __aarch64__
-        float32x4_t a0 = vdupq_n_f32(0), a1 = a0;
-        for (int k = 0; k < r->taps; k += 8) {
-            a0 = vfmaq_f32(a0, vld1q_f32(r->h + k), vld1q_f32(in + k));
-            a1 = vfmaq_f32(a1, vld1q_f32(r->h + k + 4), vld1q_f32(in + k + 4));
-        }
-        out[f] = vaddvq_f32(vaddq_f32(a0, a1));
-#else
-        float s = 0.0f;
-        for (int k = 0; k < r->taps; k++)
-            s += r->h[k] * in[k];
-        out[f] = s;
-#endif
-    }
 }
 
 void irc_process(int b, float *io, const float *knobs, int enabled)
 {
-    struct run *r = running[b];
-    if (!enabled || !r)
-        return;
-    const float gain = powf(10.0f, (knobs[0] - 50.0f) * 0.24f / 20.0f);       /* -12 .. +12 dB */
-    for (int c = 0; c < 2; c++) {
-        float *x = r->x[c], y[BLOCK];
-        memmove(x, x + BLOCK, (TAPS - 1) * sizeof *x);          /* the history moves back by a block */
-        for (int f = 0; f < BLOCK; f++)
-            x[TAPS - 1 + f] = io[2 * f + c];
-        convolve(r, x, y);
-        for (int f = 0; f < BLOCK; f++)
-            io[2 * f + c] = isfinite(y[f]) ? y[f] * gain : 0.0f;
-    }
+    struct cabir *c = running[b];
+    if (c)
+        cabir_process(c, io, BLOCK, knobs, enabled);
 }

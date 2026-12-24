@@ -75,7 +75,12 @@ const char *ir_name(int i);
 int ir_slot(int i);                             /* NN */
 uint32_t ir_word(int i);                        /* what CAB IR's Init takes: the response starts 4 bytes after */
 
-/* ir_conv.c (wavebox, WAVEOD_A64): the IRs ir.c read, convolved here, as models of the CAB menu after the others */
+/* ir_conv.c (wavebox, WAVEOD_A64): the factory's cabinets and the IRs ir.c read, through engine/cabir.h, as the models of
+   the CAB menu: the factory's first, in their order */
+int ir_factory_count(void);
+const char *ir_factory_name(int i);
+uint32_t ir_factory_id(int i);
+const int32_t *ir_factory_samples(int i);
 const int32_t *ir_samples(int i);               /* ir.c: the response of IR i */
 void irc_setup(void);                           /* after ir_scan: the entries */
 const uint8_t *irc_entry(int i);                /* 0 past the last */

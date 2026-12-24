@@ -33,7 +33,7 @@ static void put32(uint8_t *p, uint32_t v)
 }
 
 /* PCM 16/24/32 or float32 -> the slot; 0 = not a WAV of 48 kHz with sound in it */
-static int read_wav(const char *path, int32_t *out)
+static int read_wav(const char *path, int32_t *out, int normalise)
 {
     static uint8_t file[1 << 20];
     static float x[SAMPLES];
@@ -83,14 +83,64 @@ static int read_wav(const char *path, int32_t *out)
     if (!(peak > 1e-6f && peak < 1e6f))
         return 0;
     for (int i = 0; i < SAMPLES; i++)           /* past the end: as an erased slot */
-        out[i] = i < n ? (int32_t)(x[i] / peak * 0.99f * 8388607.0f) : -1;
+        out[i] = i < n ? (int32_t)(normalise ? x[i] / peak * 0.99f * 8388607.0f : x[i] * 8388608.0f) : -1;
     return 1;
 }
+
+#ifdef WAVEOD_A64
+/* The factory's cabinets (tools/gp150/core/cab.py: section e of the firmware), for wavebox: DIR/factory with the WAVs and
+   cabs.tsv (number, id, name, category, file). Cabinet k of the list is number k + 1, which is how the presets name it,
+   so it is all of them or none. Their samples are kept as they are. */
+#define FACTORY 35
+static struct { int32_t word[SAMPLES]; char name[17]; uint32_t id; } fab[FACTORY];
+static int nfab;
+
+static void factory_scan(const char *dir)
+{
+    char path[768], line[256];
+    snprintf(path, sizeof path, "%s/factory/cabs.tsv", dir);
+    FILE *f = fopen(path, "r");
+    if (!f)
+        return;
+    int n = 0;
+    while (n < FACTORY && fgets(line, sizeof line, f)) {
+        char *save, *number = strtok_r(line, "\t\r\n", &save);
+        if (!number || *number == '#')
+            continue;
+        char *id = strtok_r(0, "\t\r\n", &save), *name = strtok_r(0, "\t\r\n", &save);
+        char *category = strtok_r(0, "\t\r\n", &save), *file = strtok_r(0, "\t\r\n", &save);
+        if (!category || atoi(number) != n + 1)
+            break;
+        if (!file)                      /* no category (the acoustics): the file is in its place */
+            file = category;
+        snprintf(path, sizeof path, "%s/factory/%s", dir, file);
+        if (!read_wav(path, fab[n].word, 0))
+            break;
+        fab[n].id = (uint32_t)strtoul(id, 0, 16);
+        snprintf(fab[n].name, sizeof fab[n].name, "%s", name);
+        n++;
+    }
+    fclose(f);
+    nfab = n == FACTORY ? n : 0;
+    if (nfab)
+        printf("IR: %d factory cabinets\n", nfab);
+    else
+        printf("IR: factory cabinets left out: number %d of %s/factory did not load\n", n + 1, dir);
+}
+
+int ir_factory_count(void) { return nfab; }
+const char *ir_factory_name(int i) { return fab[i].name; }
+uint32_t ir_factory_id(int i) { return fab[i].id; }
+const int32_t *ir_factory_samples(int i) { return fab[i].word; }
+#endif
 
 static int by_slot(const void *a, const void *b) { return ((const struct ir *)a)->slot - ((const struct ir *)b)->slot; }
 
 void ir_scan(const char *dir)
 {
+#ifdef WAVEOD_A64
+    factory_scan(dir);
+#endif
     DIR *d = opendir(dir);
     if (!d) {
         perror(dir);
@@ -107,7 +157,7 @@ void ir_scan(const char *dir)
             taken |= irs[i].slot == slot;
         char path[768];
         snprintf(path, sizeof path, "%s/%s", dir, f->d_name);
-        if (slot < 1 || slot > SLOTS || *end != '-' || taken || !read_wav(path, irs[count].word + 1)) {
+        if (slot < 1 || slot > SLOTS || *end != '-' || taken || !read_wav(path, irs[count].word + 1, 1)) {
             printf("IR: %s left out (NN-name.wav, NN 1..20 once, PCM or float, 48 kHz)\n", f->d_name);
             continue;
         }

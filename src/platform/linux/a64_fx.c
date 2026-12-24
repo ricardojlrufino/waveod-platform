@@ -27,6 +27,7 @@
 #include "fw/bytes.h"
 #include "engine/chain.h"
 #include "a64load.h"
+#include "engine/cabir.h"
 #include "linux.h"
 #include "ui/gp150/gp_app.h"
 
@@ -173,7 +174,7 @@ static void fill_native(int at, const uint8_t *file, uint32_t len, const struct 
         r->param[k].max = p->max;
         r->param[k].step = p->step;
         r->param[k].def = p->def;
-        r->param[k].knob = (uint8_t)k;
+        r->param[k].knob = p->idx < GP_KNOBS ? p->idx : (uint8_t)k;
         r->param[k].unit = p->unit < sizeof units ? units[p->unit] : 0;
         n->idx[k] = p->idx;
     }
@@ -345,10 +346,11 @@ static int replace_native(const uint8_t *file, uint32_t len, int menu)
         if (menu_of[b] != menu || !nmod[b] || native_run[b] != old)
             continue;
         for (int k = old_knobs; k < natives[now].rec.meta.nparams; k++)     /* a knob the old version did not have */
-            knobs[b][k] = natives[now].rec.param[k].def;
+            knobs[b][natives[now].rec.param[k].knob] = natives[now].rec.param[k].def;
         for (int k = 0; k < natives[now].rec.meta.nparams; k++) {
             const struct rparam *p = &natives[now].rec.param[k];
-            knobs[b][k] = knobs[b][k] < p->min ? p->min : knobs[b][k] > p->max ? p->max : knobs[b][k];
+            float *v = &knobs[b][p->knob];
+            *v = *v < p->min ? p->min : *v > p->max ? p->max : *v;
         }
         load(b);
     }
@@ -425,7 +427,7 @@ static void load(int b)
         }
         float hk[A64_KNOBS] = { 0 }, silence[2 * FX_FRAMES] = { 0 };
         for (int k = 0; k < meta_of(e).nparams; k++)
-            hk[natives[n].idx[k]] = knobs[b][k];
+            hk[natives[n].idx[k]] = knobs[b][natives[n].rec.param[k].knob];
         a64_init(m, hk, 60000u / (unsigned)bpm);
         a64_process(m, silence, FX_FRAMES, hk, 1, 60000u / (unsigned)bpm);
         native_run[b] = (uint8_t)n;
@@ -447,8 +449,9 @@ static void load(int b)
 static void defaults(int b)
 {
     const uint8_t *e = entry_of(b);
-    for (int k = 0; k < GP_KNOBS; k++)
-        knobs[b][k] = k < meta_of(e).nparams ? param_of(e, k).def : 0.0f;
+    memset(knobs[b], 0, sizeof knobs[b]);
+    for (int k = 0; k < meta_of(e).nparams && k < GP_KNOBS; k++)
+        knobs[b][param_of(e, k).knob] = param_of(e, k).def;
 }
 
 static void lane_start(void);
@@ -532,10 +535,10 @@ void gp_fx_param(int b, int k, struct gp_param *out)
     const uint8_t *e = entry_of(b);
     const struct rparam p = param_of(e, k);
     *out = (struct gp_param){ .name = text_at(e, p.name), .min = p.min, .max = p.max, .step = p.step,
-                              .value = knobs[b][k] };
+                              .value = knobs[b][p.knob] };
 }
 
-int gp_fx_param_knob(int b, int k) { return k >= 0 && k < gp_fx_params(b) ? k : -1; }
+int gp_fx_param_knob(int b, int k) { return k >= 0 && k < gp_fx_params(b) ? param_of(entry_of(b), k).knob : -1; }
 
 int gp_fx_items(int menu) { return menu >= 0 && menu < GP_MENUS ? models_of(menu) : 0; }
 
@@ -551,7 +554,7 @@ int gp_fx_item(int menu, int i, struct gp_item *out)
     out->n = 0;
     for (int k = 0; k < meta_of(e).nparams && k < GP_PARAMS_MAX && k < GP_KNOBS; k++) {
         const struct rparam p = param_of(e, k);
-        out->param[out->n++] = (typeof(out->param[0])){ text_at(e, p.name), p.min, p.max, p.step, p.def, (uint8_t)k, p.sync };
+        out->param[out->n++] = (typeof(out->param[0])){ text_at(e, p.name), p.min, p.max, p.step, p.def, p.knob, p.sync };
     }
     for (int k = 0; k < out->n; k++) {          /* the record's sync names a knob of the module; here a parameter is its place k */
         uint8_t s = out->param[k].sync, to = 0;
@@ -580,27 +583,36 @@ int gp_fx_peek(int menu, int index, uint32_t id, struct gp_peek *out)
     out->n = 0;
     for (int k = 0; k < meta_of(e).nparams && k < GP_PARAMS_MAX && k < GP_KNOBS; k++) {
         const struct rparam p = param_of(e, k);
-        out->knob[out->n] = k;
+        out->knob[out->n] = p.knob;
         out->param[out->n++] = (struct gp_param){ .name = text_at(e, p.name), .min = p.min, .max = p.max, .step = p.step,
                                                   .value = p.def };
     }
     return 1;
 }
 
-/* the value of parameter k, kept in its range; whether it changed. A capture's knobs are read by nam_process */
-int gp_fx_set_knob(int b, int k, float value)
+/* parameter k at `value`, kept in its range; whether it changed */
+static int set_param(int b, int k, float value)
 {
-    if (!gp_fx_models(b) || k < 0 || k >= meta_of(entry_of(b)).nparams)
+    if (!gp_fx_models(b) || k < 0 || k >= gp_fx_params(b))
         return 0;
     const struct rparam p = param_of(entry_of(b), k);
     value = value < p.min ? p.min : value > p.max ? p.max : value;
-    if (knobs[b][k] == value)
+    if (knobs[b][p.knob] == value)
         return 0;
-    knobs[b][k] = value;
+    knobs[b][p.knob] = value;
     return 1;
 }
 
-void gp_fx_set(int b, int k, float value) { gp_fx_set_knob(b, k, value); }
+/* by the knob's place in the array (what the presets, the scenes and the editors name) */
+int gp_fx_set_knob(int b, int knob, float value)
+{
+    for (int k = 0; k < gp_fx_params(b); k++)
+        if (param_of(entry_of(b), k).knob == knob)
+            return set_param(b, k, value);
+    return 0;
+}
+
+void gp_fx_set(int b, int k, float value) { set_param(b, k, value); }
 
 int gp_fx_turn(int b, int k, int steps)
 {
@@ -608,15 +620,19 @@ int gp_fx_turn(int b, int k, int steps)
         return 0;
     struct gp_param p;
     gp_fx_param(b, k, &p);
-    return gp_fx_set_knob(b, k, p.value + (float)steps * p.step);
+    return set_param(b, k, p.value + (float)steps * p.step);
 }
 
 void gp_fx_knobs(int b, float out[GP_KNOBS]) { memcpy(out, knobs[b], sizeof knobs[b]); }
 
 void gp_fx_set_knobs(int b, const float in[GP_KNOBS])
 {
-    for (int k = 0; k < GP_KNOBS; k++)
-        gp_fx_set_knob(b, k, in[k]);
+    /* a cabinet of a preset made here with no values (its High Cut below the range): the defaults, not silence */
+    const int blank = gp_fx_models(b) && irc_is(entry_of(b)) && in[CABIR_KNOB_HIGH_CUT] < 2000.0f;
+    for (int k = 0; k < gp_fx_params(b); k++) {
+        const struct rparam p = param_of(entry_of(b), k);
+        set_param(b, k, blank ? p.def : in[p.knob]);
+    }
 }
 
 void gp_fx_enable(int b, int on) { enabled[b] = on ? 1 : 0; }
@@ -659,7 +675,7 @@ static void run(uint32_t b, float *io)
         const struct native *n = &natives[native_run[b]];
         float hk[A64_KNOBS] = { 0 };
         for (int k = 0; k < n->rec.meta.nparams; k++)
-            hk[n->idx[k]] = knobs[b][k];
+            hk[n->idx[k]] = knobs[b][n->rec.param[k].knob];
         a64_process(m, io, FX_FRAMES, hk, enabled[b], 60000u / (unsigned)bpm);
     } else if (__atomic_load_n(&captured[b], __ATOMIC_ACQUIRE)) {
         nam_process((int)b, io, knobs[b], enabled[b]);

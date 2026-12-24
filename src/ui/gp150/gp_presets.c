@@ -389,6 +389,17 @@ void gp_app_playing(struct gp_preset_view *v)
     view_end(v, n, seen);
 }
 
+/* a preset's cabinet in this list: its index, but for a user IR of the original's presets (preset-converter.py names
+   User IR k + 1 as 0x101 + k), which is found by its id */
+static int cab_index(const struct preset_slot *s)
+{
+    if (s->id > 0x100 && s->id <= 0x114)
+        for (int i = 0; gp_fx_cab_id(i); i++)
+            if (gp_fx_cab_id(i) == 0x0a100000u + s->id - 0x101)
+                return i;
+    return s->index;
+}
+
 void gp_presets_view(int n, struct gp_preset_view *v)
 {
     if (n == gp_state.preset) {
@@ -416,7 +427,7 @@ void gp_presets_view(int n, struct gp_preset_view *v)
         seen |= 1u << m;
         v->order[at++] = (uint8_t)m;
         v->on[m] = s->on != 0;
-        v->id[m] = m == GP_MENU_CAB ? gp_fx_cab_id(s->index) : s->id;
+        v->id[m] = m == GP_MENU_CAB ? gp_fx_cab_id(cab_index(s)) : s->id;
         memcpy(v->knob[m], s->knobs, sizeof v->knob[m]);
     }
     view_end(v, at, seen);
@@ -426,6 +437,8 @@ void gp_presets_view(int n, struct gp_preset_view *v)
 static int model_of(int b, const struct preset_slot *s)
 {
     int n = gp_fx_models(b);
+    if (gp_fx_menu(b) == GP_MENU_CAB && cab_index(s) < n)
+        return cab_index(s);
     if (s->index >= 0 && s->index < n && gp_fx_model_id(b, s->index) == s->id)
         return s->index;
     for (int i = 0; i < n; i++)
