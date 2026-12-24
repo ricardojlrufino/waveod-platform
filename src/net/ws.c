@@ -11,7 +11,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-#include "platform/linux/ws.h"
+#include "net/ws.h"
 
 #define HEAD_MAX   2048                 /* the client's request */
 #define FRAME_MAX  1024                 /* a packet is 128 bytes at most */

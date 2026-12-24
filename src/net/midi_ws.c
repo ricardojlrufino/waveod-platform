@@ -4,7 +4,7 @@
  * where the last request came from (the page, when both are there and nothing was heard yet).
  */
 #include "usb/usb_midi.h"
-#include "platform/linux/ws.h"
+#include "net/ws.h"
 
 /* link.c's; the host tests (no panel line) leave them out */
 int panel_editor_ready(void) __attribute__((weak));

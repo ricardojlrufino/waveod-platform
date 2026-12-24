@@ -19,7 +19,7 @@
 #include "engine/gp150/box_msgs.h"
 #include "usb/usb_midi.h"
 #include "platform/linux/kmsg.h"
-#include "platform/linux/ws.h"
+#include "net/ws.h"
 #include "platform/safety.h"
 #include "platform/time.h"
 #include "ui/gp150/gp_app.h"

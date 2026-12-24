@@ -1,5 +1,5 @@
 /*
- * The box's editor server as it is in the firmware (engine/gp150/box_msgs.c, editor/link.c and lzo.c, platform/linux/ws.c), with the
+ * The box's editor server as it is in the firmware (engine/gp150/box_msgs.c, editor/link.c and lzo.c, net/ws.c), with the
  * engine behind it replaced by a few stubs that remember what they were told: presets in memory (real records of fw/wv_preset.c),
  * the slots of the VFX. For studio-web's tests (tests/box.e2e.test.ts): harness PORT [ORIGIN]
  */
@@ -13,7 +13,7 @@
 #include "engine/gp150/vfx.h"
 #include "fw/wv_preset.h"
 #include "fw/wv_store.h"
-#include "platform/linux/ws.h"
+#include "net/ws.h"
 #include "platform/time.h"
 #include "ui/gp150/gp_app.h"
 #include "ui/gp150/gp_presets.h"

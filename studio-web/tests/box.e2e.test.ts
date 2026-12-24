@@ -15,7 +15,7 @@ import type { Transport } from '../src/transport/types.ts';
 
 const root = new URL('../../', import.meta.url).pathname;
 const src = (f: string) => join(root, 'src', f);
-const sources = ['engine/gp150/box_msgs.c', 'editor/link.c', 'editor/lzo.c', 'platform/linux/ws.c', 'platform/linux/midi_ws.c', 'fw/preset_format.c',
+const sources = ['engine/gp150/box_msgs.c', 'editor/link.c', 'editor/lzo.c', 'net/ws.c', 'net/midi_ws.c', 'fw/preset_format.c',
   'fw/preset_default.c', 'fw/wv_preset.c', 'fw/crc32.c', 'fw/preset_controls.c'];
 const can = existsSync(src('engine/gp150/box_msgs.c')) && spawnSync('cc', ['--version']).status === 0;
 

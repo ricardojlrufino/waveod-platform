@@ -4,7 +4,7 @@ The box runs the GP-150's engine and effects (`gp_app`, `chain_prog`, `vfx.c`), 
 the group 0xF of `src/editor/wv_msgs.c`, the one waveod Studio uses with the QME-200: SysEx packets with LZO payloads
 (`editor/link.c`), presets in waveod's format (`fw/wv_preset.h`). No Valeton Suite frames are involved.
 
-    page (studio-web)  --WebSocket, one SysEx packet a message-->  platform/linux/ws.c --usb_midi_*--> editor/link.c
+    page (studio-web)  --WebSocket, one SysEx packet a message-->  net/ws.c --usb_midi_*--> editor/link.c
                                                                                                --> engine/gp150/box_msgs.c --> gp_app, vfx.c
 
 `--ws [ADDR:]PORT [--ws-origin ORIGIN]` turns it on (off otherwise; the loopback if no ADDR). There is no password: for any other address give

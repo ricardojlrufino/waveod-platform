@@ -15,7 +15,7 @@ inc="-Isrc -Iconfig/gp150 -I/opt/alsa/include -I.local/ver"
 objs=
 for f in engine/gp150/vfx board/gp150/suite board/gp150/bt_suite ui/gp150/gp_app ui/gp150/gp_presets ui/i18n \
          ui/i18n_msgs fw/preset_format fw/preset_default fw/preset_controls fw/wv_store fw/wv_preset fw/crc32 \
-         platform/linux/flash platform/linux/link platform/linux/ws platform/linux/midi_ws engine/gp150/box_msgs editor/link editor/lzo platform/linux/audio platform/linux/a64_fx platform/linux/a64load platform/linux/ir platform/linux/ir_conv platform/linux/nam_block platform/linux/settings platform/linux/main \
+         platform/linux/flash platform/linux/link net/ws net/midi_ws engine/gp150/box_msgs editor/link editor/lzo platform/linux/audio platform/linux/a64_fx platform/linux/a64load platform/linux/ir platform/linux/ir_conv platform/linux/nam_block platform/linux/settings platform/linux/main \
          model/route model/route_prog engine/chain_prog engine/cabir engine/cabmic engine/cabmic_tables dsp/rfft; do
     o=.local/arm64/obj/$(echo $f | tr / _).o
     $cc -std=gnu11 -O2 -mcpu=cortex-a35 $def $inc -Wall -Wno-unused-function -c src/$f.c -o $o

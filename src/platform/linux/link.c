@@ -298,7 +298,7 @@ void bt_link_say(struct bt_link *b, const uint8_t *packet, int n)
         put(packet, n);
 }
 
-/* the editor's port (usb_midi_* of platform/linux/midi_ws.c): the panel's line, while the panel is up */
+/* the editor's port (usb_midi_* of net/midi_ws.c): the panel's line, while the panel is up */
 int panel_editor_ready(void) { return fd >= 0 && up; }
 
 int panel_editor_read(uint8_t *buf, int max)
