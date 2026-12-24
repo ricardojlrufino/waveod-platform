@@ -18,11 +18,12 @@
 #pragma once
 
 #include <stdint.h>
+#include "platform/audio.h"
 
 #include "dsp/rfft.h"
 
 #define POLYTUNE_STRINGS 6                      /* E2 A2 D3 G3 B3 E4 */
-#define POLYTUNE_RATE    22050.0f               /* the input's rate (the tuner's feed: pairs of 44.1 kHz averaged) */
+#define POLYTUNE_RATE    ((float)AUDIO_RATE * 0.5f)               /* the input's rate (the tuner's feed: pairs of 44.1 kHz averaged) */
 #define POLYTUNE_N       256                    /* samples of a frame, at a tier's rate */
 #define POLYTUNE_HIST    64                     /* frames a reading is the median of (0.74 s) */
 #define POLYTUNE_STAGES  5                      /* half-bands: 22050 -> 689 Hz */

@@ -2,6 +2,7 @@
 #include "dsp/fmath.h"
 #include "dsp/rfft.h"
 #include "engine/cabmic.h"
+#include "platform/audio.h"
 #include "platform/sdram.h"
 #include <string.h>
 
@@ -10,7 +11,7 @@
 #define VOL_SCALE   0.01f
 #define VOL_STEP    0.002f
 #define VOL_PULL    2.2676000e-4f
-#define W_PER_HZ    1.4247585e-4f               /* 2 pi / 44100, as the original rounds it */
+#define W_PER_HZ    (AUDIO_RATE == 48000 ? 1.30899694e-4f : 1.4247585e-4f)   /* 2 pi / fs; 44100 as the original rounds it */
 #define ALPHA_SIN   0.70721358f                 /* 1 / (2 Q) */
 #define CLIP        2.7544100f                  /* 0x40304850: the level is limited to this before the filters */
 
@@ -57,7 +58,7 @@ static void spectra(const float *ir, int block, float *h)
 {
     const struct rfft *f = fft_for(block);
     float frame[2 * CABIR_BLOCK];
-    for (int p = 0; p < CABIR_LEN / block; p++) {
+    for (int p = 0; p < IR_SAMPLES / block; p++) {
         memcpy(frame, ir + p * block, sizeof(float) * (size_t)block);
         memset(frame + block, 0, sizeof(float) * (size_t)block);
         rfft_forward(f, frame, h + p * (block + 1) * 2);
@@ -68,7 +69,7 @@ static void spectra(const float *ir, int block, float *h)
 static void partition(struct cabir *c, int block)
 {
     c->block = block;
-    c->parts = CABIR_LEN / block;
+    c->parts = IR_SAMPLES / block;
     c->head = 0;
     c->pending = c->fading = 0;
     memset(c->in, 0, sizeof c->in);
@@ -121,14 +122,14 @@ static void effective_ir(const struct cabir *c, const float *knobs, float *out)
     cabir_mix(knobs, &ga, &gb);
     cabmic_of(knobs, 0, &m);
     if (!c->ir || ga == 0.0f) {
-        memset(out, 0, sizeof(float) * CABIR_LEN);
+        memset(out, 0, sizeof(float) * (size_t)IR_SAMPLES);
     } else if (cabmic_mic_neutral(&m)) {
-        for (int k = 0; k < CABIR_LEN; k++)
+        for (int k = 0; k < IR_SAMPLES; k++)
             out[k] = (float)c->ir[k] * (IR_SCALE * ga);
     } else {
         cabmic_mic_curve(&m, db);
         cabmic_mic_beta(&m, beta);
-        cabmic_apply_into(c->ir, CABIR_LEN, db, beta, 0.0f, ga, 0, out);
+        cabmic_apply_into(c->ir, IR_SAMPLES, db, beta, 0.0f, ga, 0, out);
     }
     if (gb == 0.0f || !c->ir_b)
         return;
@@ -137,7 +138,7 @@ static void effective_ir(const struct cabir *c, const float *knobs, float *out)
     cabmic_mic_beta(&m, beta);
     float ms = knobs[CABIR_KNOB_B_DELAY];
     ms = ms < 0.0f ? 0.0f : ms > CABIR_MAX_DELAY ? CABIR_MAX_DELAY : ms;
-    cabmic_apply_into(c->ir_b, CABIR_LEN, db, beta, ms * 44.1f, knobs[CABIR_KNOB_B_PHASE] >= 0.5f ? -gb : gb, 1, out);
+    cabmic_apply_into(c->ir_b, IR_SAMPLES, db, beta, ms * (AUDIO_RATE == 48000 ? 48.0f : 44.1f), knobs[CABIR_KNOB_B_PHASE] >= 0.5f ? -gb : gb, 1, out);
 }
 
 static void remember_mic(struct cabir *c, const float *knobs)

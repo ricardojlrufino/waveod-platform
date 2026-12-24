@@ -24,7 +24,8 @@ list(FILTER PORTS EXCLUDE REGEX "^blocks/(gp150|clone)/")
 list(APPEND DESKTOP_SOURCES ${BLOCKS} ${PORTS})
 list(REMOVE_DUPLICATES DESKTOP_SOURCES)
 list(APPEND DESKTOP_SOURCES ui/i18n.c ui/i18n_msgs.c net/ws.c
-    platform/desktop/main.c platform/desktop/audio.c platform/desktop/flash.c platform/desktop/hw.c platform/desktop/vfx.c
+    platform/desktop/main.c platform/desktop/audio.c platform/desktop/flash.c platform/desktop/hw.c platform/desktop/vfx.c platform/desktop/gp150_prst.c
+    platform/desktop/media.c platform/desktop/storage.c
     platform/desktop/audio_settings.c platform/desktop/window.c platform/desktop/web.c platform/desktop/watch.c
     platform/linux/a64load.c)
 list(TRANSFORM DESKTOP_SOURCES PREPEND src/)

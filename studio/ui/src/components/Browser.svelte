@@ -25,6 +25,9 @@
   // original's own entries: no "waveod" tag
   const replaced = (m: number) => m === 12 || m === 13 || m === 14;
   const items = (m: number) => studio.catalogs[m] ?? [];
+  // the tag tells waveod's effects from the original's: in a menu with none of the original's (waveod-desktop's, whose
+  // effects are all loaded by waveod) it would be on every item and say nothing
+  const mixed = (m: number) => items(m).some((i) => i.kind === 'library');
 
   /** the menu's items by type, or the search's matches by menu */
   const groups = $derived.by(() => {
@@ -182,7 +185,9 @@
                         ondragstart={(e) => drag(e, g.menu, item)}
                         onclick={() => studio.choose(g.menu, item.index)}>
                   <span class="name">{item.name}</span>
-                  {#if !special(g.menu) && !replaced(g.menu) && (item.kind === 'builtin' || item.kind === 'module')}
+                  {#if item.kind === 'imported'}
+                    <span class="tag">{t('browser.imported')}</span>
+                  {:else if !special(g.menu) && !replaced(g.menu) && mixed(g.menu) && (item.kind === 'builtin' || item.kind === 'module')}
                     <span class="tag">waveod</span>
                   {/if}
                 </button>

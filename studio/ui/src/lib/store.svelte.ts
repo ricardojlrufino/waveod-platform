@@ -22,7 +22,7 @@ export type Selection =
   | { kind: 'end'; row: number; out: boolean }      // a row's source or destination (lanes)
   | null;
 
-export type Screen = 'grid' | 'presets' | 'drums' | 'pedal' | 'effects' | 'nam' | 'global' | 'irs' | 'perf';
+export type Screen = 'grid' | 'presets' | 'drums' | 'pedal' | 'effects' | 'nam' | 'global' | 'irs' | 'vfx' | 'perf';
 
 /** a question in the middle of the window; the answer is the id of the action chosen, null for none */
 export interface DialogSpec {

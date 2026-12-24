@@ -1,3 +1,4 @@
+#include "platform/audio.h"
 #include "engine/drums.h"
 #include "platform/sdram.h"
 #include <string.h>
@@ -236,7 +237,7 @@ static void sequence(int frames)
         dr.clock.beat = 0;
         return;
     }
-    float tick = 44100.0f * 60.0f / ((float)dr.bpm * TICKS);
+    float tick = (float)AUDIO_RATE * 60.0f / ((float)dr.bpm * TICKS);
     dr.wait -= (float)frames;
     for (int guard = 0; dr.wait <= 0.0f && guard < GUARD; guard++) {
         if (dr.event >= dr.count) {

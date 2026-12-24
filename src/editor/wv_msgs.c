@@ -155,6 +155,10 @@
 #include "platform/sdram.h"
 #include "ui/ui.h"
 #include <string.h>
+#ifdef WAVEOD_DESKTOP
+#include "platform/desktop/storage.h"
+#include <stdio.h>
+#endif
 #include "platform/sdram_code.h"           /* main-loop code: SDRAM, not ITCM */
 
 #ifndef WAVEOD_VERSION
@@ -257,7 +261,7 @@ static void meters_msg(const struct msg *m)
 {
     float v[6];
     engine_meters_take(&v[0], &v[1], &v[2]);
-    v[3] = 1000.0f * AUDIO_FRAMES / 44100.0f;      /* as the top bar's DSP load (top_bar_dsp_percent) */
+    v[3] = 1000.0f * AUDIO_FRAMES / (float)AUDIO_RATE;      /* as the top bar's DSP load (top_bar_dsp_percent) */
     int t = sysmon_get()->temp;                     /* GLOBAL > SYSTEM's */
     v[4] = t == PLAT_TEMP_NONE ? __builtin_nanf("") : (float)t / 10.0f;
     v[5] = (float)plat_core_hz() / 1e6f;
@@ -715,6 +719,21 @@ static void move_or_copy(const struct msg *m, int move)
     answer(m->cmd, 3, (uint32_t)from, (uint32_t)to, err);
 }
 
+#ifdef WAVEOD_DESKTOP
+/* 0x1F00002B vfx import {u32 total, u32 offset, u32 n, bytes} -> {u32 offset, i32 error, why (text)} */
+static void vfx_import(const struct msg *m)
+{
+    uint32_t total = msg_word(m, 2), offset = msg_word(m, 3), n = msg_word(m, 4);
+    const char *why = m->len >= 20 && n <= m->len - 20 ? storage_vfx_part(total, offset, m->data + 20, n) : "a short message";
+    uint8_t out[168] = { 0 };
+    int32_t err = why ? -1 : 0;
+    memcpy(out, &offset, 4);
+    memcpy(out + 4, &err, 4);
+    snprintf((char *)out + 8, sizeof out - 8, "%s", why ? why : "");
+    reply(m->cmd, out, 8 + (uint32_t)strlen((char *)out + 8) + 1);
+}
+#endif
+
 static void erase(const struct msg *m)
 {
     struct rig *r = srv.rig;
@@ -784,6 +803,9 @@ void msg_waveod(const struct msg *m){
     case CMD_WV_FLASH_STATUS: flash_status_msg(m); break;
     case CMD_WV_CLOCKS: clocks_msg(m); break;
     case CMD_WV_METERS: meters_msg(m); break;
+#ifdef WAVEOD_DESKTOP
+    case 0x1F00002Bu: vfx_import(m); break;
+#endif
 #ifdef WAVEOD_LOCK_TEST
     case CMD_WV_LOCK_TEST: lock_test(m); break;
 #endif

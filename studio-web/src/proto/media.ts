@@ -2,7 +2,7 @@
  * The files a page reads into what the slots hold, as waveod Studio does in Python: a .wav into a user IR
  * (studio/waveod_studio/irs.py) and a .nam into a Clone slot's A2-Lite capture (nam.py, src/nam/capture.h).
  */
-import { RATE, SAMPLES, FULL, NAME_MAX } from './irs.ts';
+import { RATE, SAMPLES, RATE_48, SAMPLES_48, FULL, NAME_MAX } from './irs.ts';
 
 export class MediaError extends Error {}
 
@@ -77,8 +77,9 @@ export function resample(x: Float64Array, src: number, dst = RATE, nOut = 0): Fl
   return out;
 }
 
-/** a .wav as a user IR slot holds it: 1024 samples at 44.1 kHz, and what was done to get them */
-export function convertIr(data: Uint8Array, normalize = false) {
+/** a .wav as a user IR slot holds it: 1024 samples at 44.1 kHz (2048 at 48 kHz: `at48`), and what was done to get them */
+export function convertIr(data: Uint8Array, normalize = false, at48 = false) {
+  const rate = at48 ? RATE_48 : RATE, n = at48 ? SAMPLES_48 : SAMPLES;
   const w = readWav(data);
   const src = w.samples;
   let peakIn = 0, total = 0;
@@ -87,18 +88,18 @@ export function convertIr(data: Uint8Array, normalize = false) {
     total += x * x;
   }
   if (peakIn <= 0) throw new MediaError('the WAV is silent');
-  const keep = Math.round(SAMPLES * w.rate / RATE);
-  const r = resample(src, w.rate, RATE, SAMPLES + 1);
-  const cut = r.length > SAMPLES;
-  const x = new Float64Array(SAMPLES);
-  x.set(r.subarray(0, SAMPLES));
-  if (cut) for (let k = 0; k < FADE; k++) x[SAMPLES - FADE + k] *= 0.5 + 0.5 * Math.cos(Math.PI * (k + 1) / FADE);
+  const keep = Math.round(n * w.rate / rate);
+  const r = resample(src, w.rate, rate, n + 1);
+  const cut = r.length > n;
+  const x = new Float64Array(n);
+  x.set(r.subarray(0, n));
+  if (cut) for (let k = 0; k < FADE; k++) x[n - FADE + k] *= 0.5 + 0.5 * Math.cos(Math.PI * (k + 1) / FADE);
   let peak = 0;
   for (const v of x) peak = Math.max(peak, Math.abs(v));
   if (peak <= 0) throw new MediaError('the start of the IR is silent');
   const gain = normalize ? FACTORY_PEAK / FULL / peak : 1;
   let clipped = 0, kept = 0;
-  for (let k = 0; k < SAMPLES; k++) {
+  for (let k = 0; k < n; k++) {
     x[k] *= gain;
     if (Math.abs(x[k]) >= 1) clipped++;
   }
@@ -107,7 +108,7 @@ export function convertIr(data: Uint8Array, normalize = false) {
     samples: Array.from(x),
     rate: w.rate, channels: w.channels, bits: w.bits, fmt: w.fmt, frames: w.frames,
     ms: (w.frames * 1000) / w.rate, peak_db: 20 * Math.log10(peakIn), kept: total > 0 ? kept / total : 0,
-    resampled: w.rate !== RATE, cut, normalized: normalize, gain_db: 20 * Math.log10(gain), clipped,
+    resampled: w.rate !== rate, cut, normalized: normalize, gain_db: 20 * Math.log10(gain), clipped,
   };
 }
 

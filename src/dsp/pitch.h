@@ -4,8 +4,10 @@
  */
 #pragma once
 
+#include "platform/audio.h"
+
 #ifndef PITCH_RATE                          /* a board with another decimated rate gives its own */
-#define PITCH_RATE   22050.0f
+#define PITCH_RATE   ((float)AUDIO_RATE * 0.5f)
 #endif
 #define PITCH_N      1024                   /* samples analysed per estimate (46 ms) */
 

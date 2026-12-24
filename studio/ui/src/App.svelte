@@ -27,6 +27,7 @@
   import NamScreen from './components/NamScreen.svelte';
   import GlobalScreen from './components/GlobalScreen.svelte';
   import IrsScreen from './components/IrsScreen.svelte';
+  import VfxScreen from './components/VfxScreen.svelte';
   import PerfScreen from './components/PerfScreen.svelte';
   import FirmwareSheet from './components/FirmwareSheet.svelte';
   import PackImport from './components/PackImport.svelte';
@@ -114,6 +115,8 @@
       <GlobalScreen />
     {:else if studio.screen === 'irs'}
       <IrsScreen />
+    {:else if studio.screen === 'vfx'}
+      <VfxScreen />
     {:else if studio.screen === 'perf'}
       <PerfScreen />
     {:else}

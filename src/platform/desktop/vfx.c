@@ -11,13 +11,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include "desktop.h"
 #include "fw/bytes.h"
 #include "fw/crc32.h"
+#include "json.h"
 #include "platform/linux/a64load.h"
 #include "sdk/wvfx.h"
 
-#define EFFECTS     64
+#define EFFECTS     256
 #define INSTANCES   4
 #define SLOTS       12
 #define FILE_MAX_BYTES  (32u << 20)
@@ -31,8 +33,10 @@ static struct effect {
     const uint8_t *record;
     uint32_t len;
     char unit[WVFX_MAX_PARAMS][24];
+    uint8_t imported;                   /* from the folder's imported/ */
 } effects[EFFECTS];
 static int neffects;
+static uint32_t tried;                  /* the id of the last one add() read */
 
 static struct { struct a64_module *m[INSTANCES]; int next; } held[SLOTS];
 struct state { struct a64_module *m; };
@@ -58,82 +62,37 @@ static void process(void *state, const struct wvfx_io *io)
 }
 
 /* a block's init is not told which block it is: one function for each place */
-#define F(n) static int init_##n(void *s, void *b, const struct wvfx_env *e, const float *k) { return load(n, s, e, k); }
-#define TEN(t) F(t##0) F(t##1) F(t##2) F(t##3) F(t##4) F(t##5) F(t##6) F(t##7) F(t##8) F(t##9)
-F(0) F(1) F(2) F(3) F(4) F(5) F(6) F(7) F(8) F(9)
-TEN(1) TEN(2) TEN(3) TEN(4) TEN(5)
-F(60) F(61) F(62) F(63)
+#define F(n) static int init_##n(void *s, void *b, const struct wvfx_env *e, const float *k) { return load(0x##n, s, e, k); }
+#define ROW(h) F(h##0) F(h##1) F(h##2) F(h##3) F(h##4) F(h##5) F(h##6) F(h##7) \
+               F(h##8) F(h##9) F(h##a) F(h##b) F(h##c) F(h##d) F(h##e) F(h##f)
+#define ALL ROW(0) ROW(1) ROW(2) ROW(3) ROW(4) ROW(5) ROW(6) ROW(7) ROW(8) ROW(9) ROW(a) ROW(b) ROW(c) ROW(d) ROW(e) ROW(f)
+ALL
 #undef F
 #define F(n) init_##n,
-static int (*const inits[EFFECTS])(void *, void *, const struct wvfx_env *, const float *) = {
-    F(0) F(1) F(2) F(3) F(4) F(5) F(6) F(7) F(8) F(9)
-    TEN(1) TEN(2) TEN(3) TEN(4) TEN(5)
-    F(60) F(61) F(62) F(63)
-};
+static int (*const inits[])(void *, void *, const struct wvfx_env *, const float *) = { ALL };
 #undef F
-#undef TEN
+#undef ROW
+#undef ALL
+_Static_assert(sizeof inits / sizeof inits[0] == EFFECTS, "a function for each place");
+
+uint32_t desktop_vfx_id(int menu, uint32_t id)
+{
+    return WVFX_ID(menu, 0x8000u | ((id ^ id >> 15) & 0x7fffu));       /* past waveod's numbers */
+}
 
 int desktop_vfx_count(void) { return neffects; }
+
+int desktop_vfx_imported(uint32_t id)
+{
+    for (int i = 0; i < neffects; i++)
+        if (effects[i].desc.id == id)
+            return effects[i].imported;
+    return 0;
+}
 
 const struct wvfx_desc *desktop_vfx_block(int i) { return i >= 0 && i < neffects ? &effects[i].desc : 0; }
 
 /* ---------------------------------------------------------------- the file */
-
-static const char *space(const char *p)
-{
-    while (*p == ' ' || *p == '\n' || *p == '\r' || *p == '\t')
-        p++;
-    return p;
-}
-
-/* past the JSON value at p, or 0 */
-static const char *skip(const char *p)
-{
-    int depth = 0;
-    p = space(p);
-    do {
-        if (*p == '"') {
-            for (p++; *p && *p != '"'; p++)
-                if (*p == '\\' && p[1])
-                    p++;
-            if (!*p++)
-                return 0;
-        } else if (*p == '{' || *p == '[') {
-            depth++, p++;
-        } else if (*p == '}' || *p == ']') {
-            depth--, p++;
-        } else if (!*p) {
-            return 0;
-        } else if (depth) {
-            p++;
-        } else {
-            while (*p && !strchr(",}] \n\r\t", *p))
-                p++;
-        }
-    } while (depth > 0);
-    return p;
-}
-
-/* the value of `key` in the object at p, or 0 */
-static const char *member(const char *p, const char *key)
-{
-    size_t n = strlen(key);
-    p = space(p);
-    if (*p++ != '{')
-        return 0;
-    for (;;) {
-        p = space(p);
-        const char *k = p, *end = *p == '"' ? skip(p) : 0;
-        if (!end || *(p = space(end)) != ':')
-            return 0;
-        p = space(p + 1);
-        if ((size_t)(end - k) == n + 2 && !memcmp(k + 1, key, n))
-            return p;
-        if (!(p = skip(p)) || *(p = space(p)) != ',')
-            return 0;
-        p++;
-    }
-}
 
 /* the base64 string at p decoded in place of `out` (room for 3/4 of it); the length */
 static uint32_t base64(const char *p, uint8_t *out)
@@ -155,19 +114,19 @@ static uint32_t base64(const char *p, uint8_t *out)
 /* the container of the x86-64 build in the .vfx text, or 0 */
 static uint8_t *container(const char *json, uint32_t *len)
 {
-    const char *p = member(json, "builds");
+    const char *p = json_member(json, "builds");
     if (!p || *p++ != '[')
         return 0;
-    while (*(p = space(p)) == '{') {
-        const char *target = member(p, "target"), *binary = member(p, "binary");
-        const char *data = binary ? member(binary, "data") : 0;
+    while (*(p = json_space(p)) == '{') {
+        const char *target = json_member(p, "target"), *binary = json_member(p, "binary");
+        const char *data = binary ? json_member(binary, "data") : 0;
         if (target && data && *data == '"' && !strncmp(target, "\"vfx-x86_64\"", 12)) {
             uint8_t *out = malloc(strlen(data) * 3 / 4 + 4);
             if (out)
                 *len = base64(data, out);
             return out;
         }
-        if (!(p = skip(p)) || *(p = space(p)) != ',')
+        if (!(p = json_skip(p)) || *(p = json_space(p)) != ',')
             break;
         p++;
     }
@@ -196,7 +155,7 @@ static const char *add(uint8_t *c, uint32_t n)
     if (e->info.block >= sizeof menus)
         return "of a block this program has not";
     uint8_t menu = menus[e->info.block];
-    uint32_t id = WVFX_ID(menu, 0x8000u | ((e->info.id ^ e->info.id >> 15) & 0x7fffu));    /* past waveod's numbers */
+    uint32_t id = tried = desktop_vfx_id(menu, e->info.id);
     for (int i = 0; i < neffects; i++)
         if (effects[i].desc.id == id)
             return "already there";
@@ -225,13 +184,51 @@ static const char *add(uint8_t *c, uint32_t n)
     return 0;
 }
 
+const char *desktop_vfx_try(const char *text, uint32_t *id)
+{
+    uint32_t len = 0;
+    uint8_t *c = container(text, &len);
+    if (!c)
+        return "no build for vfx-x86_64";
+    if (neffects >= EFFECTS) {
+        free(c);
+        return "no room for more effects";
+    }
+    tried = 0;
+    const char *why = add(c, len);          /* read into the next place, and taken out again */
+    if (!why)
+        neffects--;
+    memset(&effects[neffects], 0, sizeof effects[0]);
+    free(c);
+    *id = tried;
+    if (tried)                              /* read to the end: only another may have its id */
+        why = 0;
+    for (int i = 0; !why && i < neffects; i++)
+        if (effects[i].desc.id == tried && !effects[i].imported)
+            why = "one of the effects already there, not imported, has its id";
+    return why;
+}
+
 static int is_vfx(const struct dirent *d)
 {
     size_t n = strlen(d->d_name);
     return n > 4 && !strcmp(d->d_name + n - 4, ".vfx");
 }
 
-void desktop_vfx_scan(const char *dir)
+void desktop_vfx_clear(void)
+{
+    for (int i = 0; i < SLOTS; i++)
+        for (int k = 0; k < INSTANCES; k++) {
+            a64_free(held[i].m[k]);
+            held[i].m[k] = 0;
+        }
+    for (int i = 0; i < neffects; i++)
+        free(effects[i].file);
+    memset(effects, 0, sizeof effects);
+    neffects = 0;
+}
+
+static void scan(const char *dir, int imported)
 {
     struct dirent **list;
     int n = scandir(dir, &list, is_vfx, alphasort);     /* a fixed order: the menus' */
@@ -253,6 +250,8 @@ void desktop_vfx_scan(const char *dir)
             c = container(text, &len);
         }
         const char *why = c ? add(c, len) : "no build for vfx-x86_64";
+        if (!why)
+            effects[neffects - 1].imported = (uint8_t)imported;
         if (why) {
             fprintf(stderr, "vfx: %s: %s\n", path, why);
             free(c);
@@ -262,5 +261,15 @@ void desktop_vfx_scan(const char *dir)
             fclose(f);
     }
     free(list);
-    printf("vfx: %d effects from %s\n", neffects, dir);
+}
+
+void desktop_vfx_scan(const char *dir)
+{
+    char imported[1024];
+    scan(dir, 0);
+    int own = neffects;                 /* first: an imported one cannot take the place of one of these */
+    snprintf(imported, sizeof imported, "%s/imported", dir);
+    if (!access(imported, R_OK))
+        scan(imported, 1);
+    printf("vfx: %d effects from %s, %d of them imported\n", neffects, dir, neffects - own);
 }

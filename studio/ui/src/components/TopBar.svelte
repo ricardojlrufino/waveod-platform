@@ -17,13 +17,14 @@
     { id: 'effects', label: 'tab.effects', ready: true },
     { id: 'nam', label: 'tab.nam', ready: true },
     { id: 'irs', label: 'tab.irs', ready: true },
+    { id: 'vfx', label: 'tab.vfx', ready: true },
     { id: 'drums', label: 'tab.drums', ready: true },
     { id: 'global', label: 'tab.global', ready: true },
     { id: 'perf', label: 'tab.perf', ready: true },
     { id: 'pedal', label: 'tab.pedal', ready: true },
   ];
-  const DESKTOP: Screen[] = ['grid', 'presets', 'nam', 'irs'];
-  const tabs = $derived(studio.limited ? TABS.filter((tab) => DESKTOP.includes(tab.id)) : TABS);
+  const DESKTOP: Screen[] = ['grid', 'presets', 'nam', 'irs', 'vfx'];
+  const tabs = $derived(studio.limited ? TABS.filter((tab) => DESKTOP.includes(tab.id)) : TABS.filter((tab) => tab.id !== 'vfx'));       // VFX files: waveod-desktop's
   const sysName = $derived(LANGUAGES.find((x) => x.code === systemLang())?.name ?? '');
   /** the language in two letters (pt-BR -> PT) */
   const short = $derived(i18n.lang.split('-')[0].toUpperCase());

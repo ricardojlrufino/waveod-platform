@@ -10,7 +10,13 @@
 
 #include <stdint.h>
 
+/* waveod-desktop runs at 48 kHz (the GP-150's effects) or 44.1 kHz (the Matribox's), as its store was made (flash.c) */
+#ifdef WAVEOD_DESKTOP
+extern int desktop_rate;
+#define AUDIO_RATE        desktop_rate
+#else
 #define AUDIO_RATE        44100
+#endif
 #define AUDIO_FRAMES      64
 #define AUDIO_IN_WORDS    6
 #define AUDIO_OUT_WORDS   4

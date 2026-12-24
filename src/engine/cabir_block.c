@@ -16,7 +16,7 @@
 
 #define MIC_TYPES "Original\0" "57 Dynamic\0" "421 Dynamic\0" "121 Ribbon\0" "160 Ribbon\0" "414 Cond\0"
 #define SOURCES_MAX (CABIR_B_FIRST + 96)
-#define IR_BYTES (CABIR_LEN * 4u)
+#define IR_BYTES ((uint32_t)IR_SAMPLES * 4u)
 
 /* "Off", "Same Cab", the factory cabs, the user IRs ("IR: " and its name), packed (until cabir_sources the list
    is the first two); in the OCRAM's .bss, the SDRAM's image being full up to the looper */

@@ -25,8 +25,9 @@
 #pragma once
 
 #include <stdint.h>
+#include "fw/ir_store.h"
 
-#define CABIR_LEN       1024                    /* IR samples */
+#define CABIR_LEN       IR_SAMPLES_MAX          /* room for an IR; the samples used are IR_SAMPLES */
 #define CABIR_BLOCK     64                      /* largest block (= partition) */
 #define CABIR_MIN_BLOCK 16
 #define CABIR_SPEC      (CABIR_LEN / CABIR_MIN_BLOCK * (CABIR_MIN_BLOCK + 1) * 2)   /* floats of all partitions */

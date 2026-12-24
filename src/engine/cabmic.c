@@ -1,19 +1,22 @@
 #include "engine/cabmic.h"
 #include "dsp/fmath.h"
+#include "fw/ir_store.h"
 #include "dsp/rfft.h"
+#include "platform/audio.h"
 #include "platform/sdram.h"
 #include <string.h>
 
-#define N           2048                        /* FFT of the filter design and the convolution */
-#define FS          44100.0f
+#define N           (IR_SAMPLES * 2)            /* FFT of the filter design and the convolution */
+#define N_MAX       (IR_SAMPLES_MAX * 2)
+#define FS          ((float)AUDIO_RATE)
 #define IR_SCALE    1.1920928955078125e-07f
 #define LN10_20     0.11512925f                 /* ln(10) / 20: dB -> natural log of the magnitude */
 #define FADE        64                          /* samples faded out at the end of the new IR */
 #define MAX_DB      18.0f
 
 static struct rfft fft;
-static uint32_t fft_mem[RFFT_MEM_WORDS(N)] SDRAM_BSS;
-static float a[N + 2] SDRAM_BSS, b[N + 2] SDRAM_BSS, c[N + 2] SDRAM_BSS;
+static uint32_t fft_mem[RFFT_MEM_WORDS(N_MAX)] SDRAM_BSS;
+static float a[N_MAX + 2] SDRAM_BSS, b[N_MAX + 2] SDRAM_BSS, c[N_MAX + 2] SDRAM_BSS;
 static int ready;
 
 float cabmic_step(float knob, int steps)

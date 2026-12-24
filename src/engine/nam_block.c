@@ -35,6 +35,7 @@
 #include "nam/a2.h"
 #include "nam/capture.h"
 #include "nam/rs48.h"
+#include "platform/audio.h"
 #include "platform/sdram.h"
 #include "sdk/wvfx.h"
 
@@ -67,8 +68,8 @@ struct nam_block {
 };
 
 /* cos and sin of 2 pi f / 44100 for 100 Hz, 700 Hz, 3 kHz */
-static const float eq_cos[3] = {0.99989850f, 0.99503078f, 0.91003511f};
-static const float eq_sin[3] = {0.01424710f, 0.09956785f, 0.41453118f};
+static const float eq_cos[2][3] = {{0.99989850f, 0.99503078f, 0.91003511f}, {0.99991433f, 0.99580493f, 0.92387953f}};
+static const float eq_sin[2][3] = {{0.01424710f, 0.09956785f, 0.41453118f}, {0.01308960f, 0.09150162f, 0.38268343f}};
 
 static float knob_db(float k, float scale)
 {
@@ -89,7 +90,7 @@ static inline float sqrt_f(float x)
 /* RBJ: low shelf (band 0) and high shelf (2) with S = 1, peak with Q = 0.7 (1) */
 static void eq_design(struct eq_band *q, int i, float db)
 {
-    const float A = wvfx_db(db * 0.5f), c = eq_cos[i], s = eq_sin[i];
+    const float A = wvfx_db(db * 0.5f), c = eq_cos[AUDIO_RATE == 48000][i], s = eq_sin[AUDIO_RATE == 48000][i];
     float b0, b1, b2, a0, a1, a2;
     if (i == 1) {
         const float al = s / (2.0f * 0.7f);
@@ -164,7 +165,7 @@ SDRAM_FUNC static int init(void *state, void *buffer, const struct wvfx_env *env
     if (!(loud > -60.0f && loud < 20.0f))
         loud = -18.0f;
     s->norm = wvfx_db(-18.0f - loud);
-    s->at48 = nam_capture_resampled(h) && env->max_frames == RS_FRAMES;
+    s->at48 = AUDIO_RATE != 48000 && nam_capture_resampled(h) && env->max_frames == RS_FRAMES;
     if (s->at48) {
         rs48_init(&s->rs);
         for (int i = 0; i < 4; i++)

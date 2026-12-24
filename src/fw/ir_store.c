@@ -122,7 +122,7 @@ static uint32_t fs_data(const struct small_fs *fs, int n)
         return 0;
     uint32_t sector = rd16(h0 + 4);
     uint32_t off = fs->block_size_at ? rd16(h0 + fs->block_size_at) * (uint32_t)rd16(e + 2) + sector * FS_DIR_SECTORS
-                                     : sector * (uint32_t)rd16(e + 2);
+                                     : ir_user_block_at(sector, rd16(h0 + 0x08), rd16(e + 2));
     return off < fs->size ? fs->base + off : 0;
 }
 

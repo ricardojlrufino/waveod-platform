@@ -3,7 +3,7 @@
 
 import type { RowEnd } from './route';
 
-export type ItemKind = 'library' | 'builtin' | 'module' | 'missing';
+export type ItemKind = 'library' | 'builtin' | 'module' | 'missing' | 'imported';
 
 export interface Block {
   slot: number;         // 0..11, storage index (not the chain position)

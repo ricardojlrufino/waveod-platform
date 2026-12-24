@@ -1,5 +1,6 @@
 #include "engine/looper.h"
 #include "engine/drums.h"
+#include "platform/audio.h"
 #include "platform/sdram.h"
 #include <string.h>
 
@@ -12,7 +13,7 @@
 #define MERGE_PER_CALL 16                       /* merged per audio block besides the part being played */
 #define WAVE_SHIFT     9                        /* the waveform: one peak per 512 samples of the buffer */
 #define WAVE_BINS      (LOOPER_SAMPLES >> WAVE_SHIFT)
-#define RATE           44100.0f
+#define RATE           ((float)AUDIO_RATE)
 #define Q              16                       /* playback position: frame + Q16 fraction (half speed) */
 #define ONE            (1u << Q)
 #define PREROLL        8192u                    /* frames of input kept while empty and synced */
@@ -574,7 +575,7 @@ static void clock(int frames)
         lp.since = dc.beat ? 0 : lp.since < 0x40000000u ? lp.since + (uint32_t)frames : lp.since;
     } else {
         lp.drums = 0;
-        lp.beat = 44100.0 * 60.0 / (double)(lp.bpm ? lp.bpm : 120);
+        lp.beat = (double)AUDIO_RATE * 60.0 / (double)(lp.bpm ? lp.bpm : 120);
         lp.since = 0x40000000u;
     }
 }

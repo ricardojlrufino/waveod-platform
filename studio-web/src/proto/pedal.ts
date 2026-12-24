@@ -41,7 +41,7 @@ export const EDIT_OPS = ['PARAM', 'ON', 'PLACE', 'MOVE', 'REMOVE', 'REPLACE', 'R
 export const EDIT_OP = Object.fromEntries(EDIT_OPS.map((n, i) => [n, i])) as Record<(typeof EDIT_OPS)[number], number>;
 
 export const EDITED = 0xffff;
-const ITEM_KINDS = ['library', 'builtin', 'module', 'missing', 'missing'];
+const ITEM_KINDS = ['library', 'builtin', 'module', 'missing', 'missing', 'imported'];
 const P_SYNCED = 1, P_SCENE = 2;
 
 export const SETTING_IDS: Record<string, number> = {
@@ -125,6 +125,7 @@ function lanesOf(r: Reader) {
 }
 
 const VFX_INFO = 0x1F000030, VFX_ABOUT = 0x1F000031, VFX_WRITE = 0x1F000032, VFX_RELOAD = 0x1F000033;
+const VFX_IMPORT = 0x1F00002B;
 
 export class Pedal {
   readonly link: Link;
@@ -163,6 +164,16 @@ export class Pedal {
     const r = await this.request(VFX_WRITE, new Builder().u32(slot).bytes(container).done(), { timeoutMs: 10000 });
     const status = new DataView(r.buffer, r.byteOffset, r.byteLength).getInt32(4, true);
     if (status !== 0) throw new PedalError(`slot ${slot}: ${VFX_STATUS[status] ?? `error ${status}`}`);
+  }
+
+  /** waveod-desktop: a .vfx file into its effects' imported/ folder; the program reads it again by itself */
+  async vfx_import(file: Uint8Array) {
+    const PART = 8192;
+    for (let at = 0; at < file.length; at += PART) {
+      const part = file.subarray(at, at + PART);
+      const r = await this.request(VFX_IMPORT, new Builder().u32(file.length).u32(at).u32(part.length).bytes(part).done(), { timeoutMs: 10000 });
+      if (new DataView(r.buffer, r.byteOffset, r.byteLength).getInt32(4, true) !== 0) throw new PedalError(cstring(r.subarray(8)));
+    }
   }
 
   /** list the effects again: the box does it in place (the sound goes on); a pedal restarts */
@@ -414,10 +425,10 @@ export class Pedal {
   /** what the Clone slots hold, read from the flash: {slot: {name, data} or null} */
   clone_data(wanted?: number[]) { return irs.clone_slots((off, n) => this.dump(irs.CLONE_FS_BASE + off, n), wanted); }
 
-  /** store `data` (4096 bytes: irs.pack) in user IR slot `slot` (0..19) under `name`; the pedal rebuilds the chain */
+  /** store `data` (irs.pack: 4096 bytes, 8192 for waveod-desktop at 48 kHz) in user IR slot `slot` (0..19) under `name`; the pedal rebuilds the chain */
   async write_ir(slot: number, name: string, data: Uint8Array) {
     if (!(slot >= 0 && slot < irs.SLOTS)) throw new PedalError(`there is no user IR slot ${slot}`);
-    if (data.length !== irs.DATA_SIZE) throw new PedalError(`an IR is ${irs.DATA_SIZE} bytes, not ${data.length}`);
+    if (data.length !== irs.DATA_SIZE && data.length !== irs.DATA_SIZE_48) throw new PedalError(`an IR is ${irs.DATA_SIZE} bytes, not ${data.length}`);
     if (!(await this.slotWrite(IR_DATA, IR_ACK, slot, name, irs.NAME_MAX, data))) throw new PedalError(`IR slot ${slot + 1} was not written`);
   }
 

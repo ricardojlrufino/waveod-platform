@@ -1,26 +1,76 @@
 # waveod-desktop: waveOD as a PC program
 
-waveOD running on a PC, without the original firmware (its effects play as their C ports): the same **rig** as the pedal (presets, series / parallel / dual,
-lanes, scenes, controls, modulators), **waveOD's own blocks**, **NAM**, **user IRs** and **VFX**, edited by a page over a
-WebSocket with waveOD's editor protocol. x86-64 Linux only for now. How it relates to the other targets:
-[targets.md](targets.md).
+waveOD running on a PC: the same **rig** as the pedal (presets, series / parallel / dual, lanes, scenes, controls,
+modulators), edited by a page over a WebSocket with waveOD's editor protocol. x86-64 Linux only for now. How it relates to
+the other targets: [targets.md](targets.md).
+
+## Two sample rates
+
+The engine runs at one rate, decided by the store when it is created (`--rate`), and each rate has its own effects. An
+effect of the other rate is not in the menus, and a preset that names it shows it as missing and passes the signal.
+
+| | 48000 Hz (new stores) | 44100 Hz (`--rate 44100`) |
+|---|---|---|
+| Effects | the GP-150's `.vfx` (`--vfx`) | the Matribox's C ports and waveOD's own blocks |
+| Cabinets | the GP-150's (`CAB/` in the effects' folder), 2048 samples | the Matribox's (`--factory`), 1024 samples |
+| User IRs | 2048 samples | 1024 samples |
+| Presets brought in | GP-150 `.prst` (`--import`) | the Matribox's factory presets (`--factory`) |
+| Both | NAM, user IRs, Volume, FX loop blocks | |
+
+A store keeps its rate: another rate takes another store. A store made before this choice is a 44100 Hz one. At
+48 kHz the converters' input / output filters of the pedal are left out, and a 48 kHz NAM capture runs without resampling.
 
     cmake --preset desktop && cmake --build --preset desktop          # needs libasound2-dev libgtk-3-dev
     (cd studio/ui && npm ci && npm run build:desktop)                  # the web editor, into build/desktop/web
-    build/desktop/waveod-desktop --store presets.bin [--vfx DIR] [--card NAME]
+    build/desktop/waveod-desktop                                        # everything else is chosen in the window
 
-- `--factory FILE` copies the 120 factory presets and the factory cabinets out of the original pedal's firmware file (an
+No option is needed: the files are chosen in the window's **Storage** page, the sound devices in its **Audio** page. The
+options below set the same things from a terminal and win over what was kept.
+
+## Files
+
+What the Storage page chooses is kept in `~/.config/waveod-desktop/storage` (the sound devices in `audio`, beside it):
+
+- **Store** (`--store`; `~/.local/share/waveod-desktop/waveod.bin` if none was chosen): presets, settings and the user IR
+  and NAM slots the editor writes. Open one, or make a new one at 48 or 44.1 kHz. The program then starts again by itself.
+- **Import GP-150 presets** (48 kHz) and **Import Matribox factory** (44.1 kHz): as `--import` and `--factory` below.
+- **Imported effects**: the web editor's **VFX** page sends a `.vfx` to the program, which checks it and writes it into
+  `imported/`, named by its block id (the same effect again takes its place). A `.vfx` in `imported/` inside the effects' folder is loaded after the others and marked
+  "imported" in the editor. One with the id of an effect already there is left out.
+- **Three folders**, watched: effects (`.vfx`, `--vfx`), IRs (`.wav`, `--irs`) and NAM (`.nam`, `--nam`). By default they
+  are `vfx/`, `irs/` and `nam/` in `~/.local/share/waveod-desktop/` (made at the first start). The cabinets are the `CAB/`
+  folder inside the effects' one, and have no setting of their own. Folders inside them are read too, three deep. A file put in, changed or taken out is
+  noticed within a few seconds, and the chain is built again (a short silence).
+
+The cabinets and the files of the IR and NAM folders are not copied into the store and are not limited to its slots (512 of each):
+they follow the pedal's own items in the Cab, User IR and Clone menus, named after the file. A preset refers to one by its
+path inside the folder, so renaming or moving a file there loses the reference. When the file is missing the block shows as
+missing and passes the signal, and it comes back with the file. A WAV is taken from its first channel, resampled to the
+engine's rate if needed, and cut at 2048 samples (1024 at 44.1 kHz). A cabinet folder may carry a `.tsv` (`number, id,
+name, category, file`, tab-separated) that gives its files their names and ids: with the GP-150's, imported presets find
+their cabinets. Mic B of a Cab or IR block is kept by its position in the list, so it may point elsewhere after files are
+added or removed.
+
+## Options
+
+- `--factory FILE` (44100 Hz) copies the 120 factory presets and the factory cabinets out of the original pedal's firmware file (an
   `FRMW` container, the user's own copy) into the store. Once is enough. The presets show in every place without a preset
   of its own. The original's effect modules are ARM code and do not run here; the blocks ported from them to C
   (`src/blocks/*/`, [stock_port.md](stock_port.md)) play in their place. `tools/gen_stock_ids.py` writes the table that
   says which block is which effect (`src/platform/desktop/stock_blocks.h`); run it after adding a port.
-- `--store` is an 8 MB file laid out like the pedal's flash, created at the first start. It holds presets, settings, IRs
-  and NAM captures. Without `--factory` there are no factory presets: all 240 start empty.
-- `--vfx DIR` loads the `.vfx` files of the folder (their `vfx-x86_64` builds, up to 64) at start. Each shows up in its
-  block's menu, after waveOD's blocks. A preset that uses a VFX which is not in the folder shows it as missing, and the
-  block passes the signal.
-- **NAM and IRs** are sent by the editor, as on the pedal (20 slots of each). NAM runs as **A2-Lite** (the capture made by
-  `studio/waveod_studio/nam.py`); A2 Full does not run here yet. An IR is 1024 samples at 44.1 kHz.
+- `--store` is an 8 MB file laid out like the pedal's flash, created at the first start. Without `--factory` there are no
+  factory presets: all 240 start empty.
+- `--vfx DIR` (48000 Hz) loads the `.vfx` files of the folder (their `vfx-x86_64` builds, up to 256). Each shows up in its
+  block's menu, in the order of the file names. A preset that uses a VFX which is not in the folder shows it as missing,
+  and the block passes the signal.
+- `--irs DIR`, `--nam DIR`: the folders above. The cabinets
+  of the GP-150 play at the level of its CAB (within 0.1%, measured against the original module in emulation).
+- `--import FILE.prst` (48000 Hz, may be repeated) converts a GP-150 preset into the store: the chain in its order, each
+  block with the effect of the same GP-150 id, CAB as a cabinet or a user IR. The number at the start of the file's name is
+  the preset it overwrites; without one, the next after the last imported. Left out, and said at start: SnapTone (the NS
+  block), an effect with no `.vfx`, and a user IR whose slot is empty (the block is imported off).
+- **NAM and IRs** also come from the editor, as on the pedal (20 slots of each, kept in the store). NAM runs as **A2-Lite** (the capture made by
+  `studio/waveod_studio/nam.py`); A2 Full does not run here yet. An IR is 1024 samples at 44.1 kHz, or 2048 at 48 kHz.
 - `--card` is the ALSA name (`cat /proc/asound/cards`), opened directly as `hw:`, `pcm:DEVICE` (`pcm:default` goes
   through the system's sound server) or `pulse:NAME` (a sound server's sink or source, `pactl list short sinks` /
   `sources`). It sets the input and the output; `--out-card` chooses another output. Without it there is no sound.
@@ -29,7 +79,7 @@ WebSocket with waveOD's editor protocol. x86-64 Linux only for now. How it relat
   offers every channel it has. **Shared, sound server** goes through PipeWire / PulseAudio with the other programs, with
   more delay, a conversion to the server's rate and two channels only. Two different cards run on two clocks: expect a
   late block now and then.
-- Audio runs at 44.1 kHz in blocks of 64 frames. For real-time priority the user needs `rtprio` in
+- Audio runs at the store's rate in blocks of 64 frames. For real-time priority the user needs `rtprio` in
   `/etc/security/limits.conf`; without it the program says so and the audio may drop out under load.
 - Least CPU: x86-64-v3 (AVX2). For another one, `-DWAVEOD_DESKTOP_ARCH=x86-64-v2`.
 
@@ -40,7 +90,7 @@ with both sides mixed), the buffer, input and output
 gain, the two levels, the load and the late blocks. Cards plugged in or out show in the lists by themselves. When a device in use is pulled out the window says so, and
 it plays again when the device is back. **Stop** closes the sound devices, leaving them free for other programs, while the editor keeps working; **Start** opens
 them again (also the way to retry a device that was busy). A change applies at once, without restarting, and is kept in
-`<store>.audio`; options given on the command line win over it. Closing the window ends the program. Without a display,
+`~/.config/waveod-desktop/audio` (at first taken from `<store>.audio`, where it used to be); options given on the command line win over it. Closing the window ends the program. Without a display,
 or with `--no-window`, it runs without one.
 
 **Open editor** opens the web editor in the browser: the one the program serves, or the address typed in the window (or
@@ -58,7 +108,7 @@ the address. It has:
   (`studio-web/src/proto/media.ts`).
 
 Not there yet: the controls editor, global settings, favorites and the block clipboard, preset comparison, backup and
-restore, packs (`.wvpack`), installing VFX from the page (they are files in `--vfx`), TONE3000. The server takes one page
+restore, packs (`.wvpack`), installing VFX from the page (they are files in the effects' folder), TONE3000. The server takes one page
 at a time: a second tab takes it over.
 
 A page that is not served by this computer also needs `--ws-origin`.
@@ -71,11 +121,14 @@ stack, over a platform layer of its own in `src/platform/desktop/`:
 | File | What |
 |---|---|
 | `main.c` | start-up and main loop (in the place of `app/app.c`) |
-| `flash.c` | the flash in a file, with a minimal effect library and an IR directory without cabinets, both generated there |
+| `flash.c` | the flash in a file, with a minimal effect library and an IR directory, both generated there |
+| `storage.c` | the files chosen: kept, watched, read again |
+| `media.c` | the folders' cabinets, IRs and NAM captures, in memory |
 | `audio.c` | ALSA; a thread in the place of the DMA interrupt |
 | `window.c`, `audio_settings.c` | the window; the cards there are and the settings file |
 | `watch.c` | cards plugged in and out |
 | `web.c` | the web editor's files over HTTP |
+| `gp150_prst.c` | a GP-150 `.prst` into the store |
 | `vfx.c` | each `.vfx` as a block (`sdk/wvfx.h`), loaded by `platform/linux/a64load.c` |
 | `hw.c` | clock, MIDI/USB (the WebSocket) and what a PC does not have |
 

@@ -15,10 +15,11 @@
 #pragma once
 
 #include <stdint.h>
+#include "fw/ir_store.h"
 
 enum irfs_kind { IRFS_USER, IRFS_CLONE };
 
-#define IRFS_USER_DATA    0x1000u           /* bytes of one user IR (4096 / 3 = 1365 samples of 24 bits) */
+#define IRFS_USER_DATA    ((uint32_t)IR_SAMPLES * 4u)   /* bytes of one user IR: int32 samples of 24 bits */
 #define IRFS_CLONE_DATA   0x2000u
 
 void irfs_mount(void);

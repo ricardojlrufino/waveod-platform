@@ -95,6 +95,8 @@ export interface Backend {
   // user IRs
   irs(): Promise<IrSlot[]>;
   pickIr(): Promise<IrFile | null>;
+  /** waveod-desktop only: a .vfx file chosen and sent; its name, or null when none was chosen */
+  importVfx?(): Promise<string | null>;
   irPreview(path: string, normalize: boolean): Promise<IrFile>;
   writeIr(slot: number, path: string, name: string, normalize: boolean): Promise<IrSlot[]>;
   renameIr(slot: number, name: string): Promise<string[]>;

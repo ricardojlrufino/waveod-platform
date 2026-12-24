@@ -11,7 +11,9 @@
 #include <sched.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 #include "desktop.h"
+#include "storage.h"
 #include "platform/audio.h"
 
 #define REFRESH_MS  100
@@ -24,6 +26,9 @@ static GtkWidget *window, *card, *input, *out_card, *output, *buffer, *in_gain, 
 /* the two device lists: [0] records, [1] plays */
 static struct desktop_card cards[2][DESKTOP_CARDS_MAX];
 static int ncards[2], inputs, outputs;          /* inputs, outputs: the channels listed */
+static void storage_refresh(void);
+static GtkWidget *storage_page(void);
+static GtkWidget *wrapped(void);
 static const char *kept, *served;   /* served: the address of the page this program serves, "" = none */
 static int closed, filling;     /* filling: the widgets are being set by the program */
 static char open_error[200];    /* why the browser did not start */
@@ -172,6 +177,196 @@ static double level_of(float x)
     return db > 0 ? 1.0 : 1.0 - db / FLOOR_DB;
 }
 
+/* ---------------------------------------------------------------- the Storage page */
+
+static GtkWidget *store_path, *folders[3], *found, *import_button, *factory_button, *import_note;
+
+static char *folder_of(struct desktop_storage *s, int i)
+{
+    return i == 0 ? s->vfx : i == 1 ? s->irs : s->nam;
+}
+
+/* a file dialog; the path chosen into `out`; 0 = cancelled */
+static int choose(const char *title, GtkFileChooserAction action, const char *accept, const char *pattern, char *out)
+{
+    GtkWidget *d = gtk_file_chooser_dialog_new(title, GTK_WINDOW(window), action, "Cancel", GTK_RESPONSE_CANCEL, accept,
+                                               GTK_RESPONSE_ACCEPT, NULL);
+    if (pattern) {
+        GtkFileFilter *filter = gtk_file_filter_new();
+        gtk_file_filter_add_pattern(filter, pattern);
+        gtk_file_chooser_set_filter(GTK_FILE_CHOOSER(d), filter);
+    }
+    if (action == GTK_FILE_CHOOSER_ACTION_SAVE)
+        gtk_file_chooser_set_current_name(GTK_FILE_CHOOSER(d), "waveod.bin");
+    else if (out[0])
+        gtk_file_chooser_set_filename(GTK_FILE_CHOOSER(d), out);
+    int ok = gtk_dialog_run(GTK_DIALOG(d)) == GTK_RESPONSE_ACCEPT;
+    if (ok) {
+        char *path = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(d));
+        snprintf(out, STORAGE_PATH, "%s", path);
+        g_free(path);
+    }
+    gtk_widget_destroy(d);
+    return ok;
+}
+
+static void storage_refresh(void)
+{
+    struct desktop_storage s = *storage_now();
+    gtk_entry_set_text(GTK_ENTRY(store_path), s.store);
+    for (int i = 0; i < 3; i++) {
+        const char *path = folder_of(&s, i);
+        gtk_entry_set_text(GTK_ENTRY(folders[i]), path);
+    }
+    char text[200];
+    storage_status(text, sizeof text);
+    gtk_label_set_text(GTK_LABEL(found), text);
+    gtk_widget_set_sensitive(import_button, AUDIO_RATE == 48000);
+    gtk_widget_set_sensitive(factory_button, AUDIO_RATE == 44100);
+}
+
+static void pick_folder(GtkWidget *what, gpointer which)
+{
+    int i = GPOINTER_TO_INT(which);
+    struct desktop_storage s = *storage_now();
+    if (choose("Folder", GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER, "Choose", 0, folder_of(&s, i)))
+        storage_folders(&s);
+}
+
+static void clear_folder(GtkWidget *what, gpointer which)
+{
+    struct desktop_storage s = *storage_now();
+    folder_of(&s, GPOINTER_TO_INT(which))[0] = 0;
+    storage_folders(&s);
+}
+
+static void open_store(GtkWidget *what, gpointer unused)
+{
+    struct desktop_storage s = *storage_now();
+    if (choose("Open a store", GTK_FILE_CHOOSER_ACTION_OPEN, "Open", "*.bin", s.store) &&
+        strcmp(s.store, storage_now()->store))
+        storage_restart(&s, 0);
+}
+
+static void new_store(GtkWidget *what, gpointer rate)
+{
+    struct desktop_storage s = *storage_now();
+    char path[STORAGE_PATH] = "";
+    if (!choose("New store", GTK_FILE_CHOOSER_ACTION_SAVE, "Create", 0, path))
+        return;
+    if (!access(path, F_OK)) {
+        snprintf(open_error, sizeof open_error, "%.150s exists: open it, or give another name", path);
+        return;
+    }
+    snprintf(s.store, sizeof s.store, "%s", path);
+    s.rate = GPOINTER_TO_INT(rate);
+    storage_restart(&s, 0);
+}
+
+static void import_presets(GtkWidget *what, gpointer unused)
+{
+    GtkWidget *d = gtk_file_chooser_dialog_new("GP-150 presets to import", GTK_WINDOW(window), GTK_FILE_CHOOSER_ACTION_OPEN,
+                                               "Cancel", GTK_RESPONSE_CANCEL, "Import", GTK_RESPONSE_ACCEPT, NULL);
+    GtkFileFilter *filter = gtk_file_filter_new();
+    gtk_file_filter_add_pattern(filter, "*.prst");
+    gtk_file_chooser_set_filter(GTK_FILE_CHOOSER(d), filter);
+    gtk_file_chooser_set_select_multiple(GTK_FILE_CHOOSER(d), TRUE);
+    int done = 0, failed = 0;
+    if (gtk_dialog_run(GTK_DIALOG(d)) == GTK_RESPONSE_ACCEPT) {
+        GSList *list = gtk_file_chooser_get_filenames(GTK_FILE_CHOOSER(d));
+        list = g_slist_sort(list, (GCompareFunc)strcmp);
+        for (GSList *l = list; l; l = l->next)
+            storage_import(l->data) ? failed++ : done++;
+        g_slist_free_full(list, g_free);
+        char text[160];
+        snprintf(text, sizeof text, "%d presets imported, %d not (the program's output says why).", done, failed);
+        gtk_label_set_text(GTK_LABEL(import_note), text);
+    }
+    gtk_widget_destroy(d);
+}
+
+static void import_factory(GtkWidget *what, gpointer unused)
+{
+    char path[STORAGE_PATH] = "";
+    struct desktop_storage s = *storage_now();
+    if (choose("The Matribox's firmware file", GTK_FILE_CHOOSER_ACTION_OPEN, "Import", "*.bin", path))
+        storage_restart(&s, path);
+}
+
+static GtkWidget *button(const char *name, GCallback what, int arg)
+{
+    GtkWidget *b = gtk_button_new_with_label(name);
+    g_signal_connect(b, "clicked", what, GINT_TO_POINTER(arg));
+    return b;
+}
+
+static GtkWidget *path_entry(void)
+{
+    GtkWidget *e = gtk_entry_new();
+    gtk_editable_set_editable(GTK_EDITABLE(e), FALSE);
+    gtk_widget_set_hexpand(e, TRUE);
+    return e;
+}
+
+static GtkWidget *heading(GtkWidget *grid, int at, const char *text)
+{
+    GtkWidget *label = gtk_label_new(text);
+    gtk_widget_set_halign(label, GTK_ALIGN_START);
+    gtk_grid_attach(GTK_GRID(grid), label, 0, at, 3, 1);
+    return label;
+}
+
+static GtkWidget *storage_page(void)
+{
+    static const char *const names[3] = { "Effects (.vfx), and the cabinets in CAB inside it", "IRs (.wav)", "NAM (.nam)" };
+    GtkWidget *grid = gtk_grid_new();
+    gtk_grid_set_row_spacing(GTK_GRID(grid), 8);
+    gtk_grid_set_column_spacing(GTK_GRID(grid), 8);
+    gtk_container_set_border_width(GTK_CONTAINER(grid), 12);
+
+    heading(grid, 0, "Store: the presets and settings. Another one starts the program again.");
+    store_path = path_entry();
+    gtk_grid_attach(GTK_GRID(grid), store_path, 0, 1, 3, 1);
+    GtkWidget *stores = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_box_pack_start(GTK_BOX(stores), button("Open...", G_CALLBACK(open_store), 0), TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(stores), button("New (48 kHz)...", G_CALLBACK(new_store), 48000), TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(stores), button("New (44.1 kHz)...", G_CALLBACK(new_store), 44100), TRUE, TRUE, 0);
+    gtk_grid_attach(GTK_GRID(grid), stores, 0, 2, 3, 1);
+    import_button = button("Import GP-150 presets...", G_CALLBACK(import_presets), 0);
+    factory_button = button("Import Matribox factory...", G_CALLBACK(import_factory), 0);
+    GtkWidget *imports = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_box_pack_start(GTK_BOX(imports), import_button, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(imports), factory_button, TRUE, TRUE, 0);
+    gtk_grid_attach(GTK_GRID(grid), imports, 0, 3, 3, 1);
+    import_note = wrapped();
+    gtk_grid_attach(GTK_GRID(grid), import_note, 0, 4, 3, 1);
+    gtk_grid_attach(GTK_GRID(grid), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL), 0, 5, 3, 1);
+
+    heading(grid, 6, "Folders, watched: files put in or taken out show in the effects' menus.");
+    for (int i = 0; i < 3; i++) {
+        heading(grid, 7 + 2 * i, names[i]);
+        folders[i] = path_entry();
+        gtk_grid_attach(GTK_GRID(grid), folders[i], 0, 8 + 2 * i, 1, 1);
+        gtk_grid_attach(GTK_GRID(grid), button("Choose...", G_CALLBACK(pick_folder), i), 1, 8 + 2 * i, 1, 1);
+        gtk_grid_attach(GTK_GRID(grid), button("Clear", G_CALLBACK(clear_folder), i), 2, 8 + 2 * i, 1, 1);
+    }
+    gtk_entry_set_placeholder_text(GTK_ENTRY(folders[0]), "none (48 kHz only)");
+    gtk_entry_set_placeholder_text(GTK_ENTRY(folders[1]), "none");
+    gtk_entry_set_placeholder_text(GTK_ENTRY(folders[2]), "none (A2-Lite captures)");
+    found = wrapped();
+    gtk_grid_attach(GTK_GRID(grid), found, 0, 13, 3, 1);
+    return grid;
+}
+
+void desktop_window_fail(const char *text)
+{
+    if (!gtk_init_check(0, 0))
+        return;
+    GtkWidget *d = gtk_message_dialog_new(0, 0, GTK_MESSAGE_ERROR, GTK_BUTTONS_CLOSE, "%s", text);
+    gtk_dialog_run(GTK_DIALOG(d));
+    gtk_widget_destroy(d);
+}
+
 static gboolean refresh(gpointer unused)
 {
     static unsigned listed;
@@ -217,6 +412,7 @@ static gboolean refresh(gpointer unused)
     }
     gtk_widget_set_sensitive(start_button, chosen && !playing);
     gtk_widget_set_sensitive(stop_button, playing);
+    storage_refresh();
     gtk_label_set_text(GTK_LABEL(state), text);
     gtk_label_set_text(GTK_LABEL(error), desktop_audio_error()[0] ? desktop_audio_error() : open_error);
     return G_SOURCE_CONTINUE;
@@ -282,13 +478,17 @@ int desktop_window_open(const char *file, const char *url, const char *page)
     window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
     gtk_window_set_title(GTK_WINDOW(window), "waveOD");
     gtk_window_set_default_size(GTK_WINDOW(window), 460, -1);
-    gtk_container_set_border_width(GTK_CONTAINER(window), 14);
+    gtk_container_set_border_width(GTK_CONTAINER(window), 8);
     g_signal_connect(window, "destroy", G_CALLBACK(destroyed), 0);
     g_signal_connect(window, "focus-in-event", G_CALLBACK(focused), 0);
     GtkWidget *grid = gtk_grid_new();
     gtk_grid_set_row_spacing(GTK_GRID(grid), 8);
     gtk_grid_set_column_spacing(GTK_GRID(grid), 12);
-    gtk_container_add(GTK_CONTAINER(window), grid);
+    gtk_container_set_border_width(GTK_CONTAINER(grid), 12);
+    GtkWidget *pages = gtk_notebook_new();
+    gtk_notebook_append_page(GTK_NOTEBOOK(pages), grid, gtk_label_new("Audio"));
+    gtk_notebook_append_page(GTK_NOTEBOOK(pages), storage_page(), gtk_label_new("Storage"));
+    gtk_container_add(GTK_CONTAINER(window), pages);
 
     card = row(grid, 0, "Input device", gtk_combo_box_text_new());
     input = row(grid, 1, "Input channel", gtk_combo_box_text_new());

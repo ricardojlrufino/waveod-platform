@@ -19,6 +19,16 @@
 #define IR_CLONE_COUNT  10                      /* the directory's Clone entries: the original's slots */
 #define IR_NAME_LEN     16
 
+/* Samples of a cabinet or user IR: the original's 1024, and the GP-150's 2048 on waveod-desktop at 48 kHz */
+#ifdef WAVEOD_DESKTOP
+extern int desktop_rate;
+#define IR_SAMPLES      (desktop_rate == 48000 ? 2048 : 1024)
+#define IR_SAMPLES_MAX  2048
+#else
+#define IR_SAMPLES      1024
+#define IR_SAMPLES_MAX  1024
+#endif
+
 /*
  * waveod's Clone slots: the original's 10, then 10 more in the same file system, entries 10..19 of its first
  * directory part. The original keeps them as they are (its mount marks their blocks used, its writes and renames
@@ -27,6 +37,13 @@
  */
 #define IR_CLONE_SLOTS  20
 #define IR_CLONE_ID(n)  (0x0F000000u + (uint32_t)(n))
+
+/* Where block `blk` of the user IRs' file system starts, from its base. A block is a sector; one of a 48 kHz IR
+   (8 KB) is two, counted from the three directory sectors: 20 slots and the spare one fill the area exactly. */
+static inline uint32_t ir_user_block_at(uint32_t sector, uint32_t block, uint32_t blk)
+{
+    return block > sector && blk >= 3 ? sector * 3 + block * (blk - 3) : sector * blk;
+}
 
 struct ir_dir {
     const uint8_t *base;

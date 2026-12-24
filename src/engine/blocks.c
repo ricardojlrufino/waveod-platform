@@ -97,6 +97,18 @@ static const struct wvfx_desc *const builtins[] = {
 #define BUILTINS ((int)(sizeof builtins / sizeof builtins[0]))
 
 #ifdef WAVEOD_DESKTOP
+/* the ones that do not count on 44.1 kHz: at 48 kHz the others are not there, and a preset shows them missing */
+static const struct wvfx_desc *const at48[] = {
+    &cabir_block, &nam_block, &fx_loop_block, &fx_send_block, &fx_return_block, &vol_volume_block,
+};
+static const struct wvfx_desc *const *own(void) { return desktop_rate == 48000 ? at48 : builtins; }
+static int nown(void) { return desktop_rate == 48000 ? (int)(sizeof at48 / sizeof at48[0]) : BUILTINS; }
+#else
+static const struct wvfx_desc *const *own(void) { return builtins; }
+static int nown(void) { return BUILTINS; }
+#endif
+
+#ifdef WAVEOD_DESKTOP
 uint32_t desktop_stock_id(uint32_t id)
 {
     static const struct { uint32_t id; const struct wvfx_desc *block; } stock[] = {
@@ -115,19 +127,19 @@ uint32_t desktop_stock_id(uint32_t id)
 int blocks_builtin_count(void)
 {
 #ifdef WAVEOD_DESKTOP
-    return BUILTINS + desktop_vfx_count();
+    return nown() + desktop_vfx_count();
 #else
-    return BUILTINS;
+    return nown();
 #endif
 }
 
 const struct wvfx_desc *blocks_builtin(int i)
 {
 #ifdef WAVEOD_DESKTOP
-    if (i >= BUILTINS)
-        return desktop_vfx_block(i - BUILTINS);
+    if (i >= nown())
+        return desktop_vfx_block(i - nown());
 #endif
-    return i >= 0 && i < BUILTINS ? builtins[i] : 0;
+    return i >= 0 && i < nown() ? own()[i] : 0;
 }
 
 static int listed(const struct wvfx_desc *d, int menu)
@@ -173,9 +185,9 @@ const struct wvfx_desc *blocks_engine(int menu, int any)
 
 const struct wvfx_desc *blocks_replacement(int menu)
 {
-    for (int k = 0; k < BUILTINS; k++)
-        if (builtins[k]->menu == menu && (builtins[k]->flags & WVFX_REPLACE))
-            return builtins[k];
+    for (int k = 0; k < nown(); k++)
+        if (own()[k]->menu == menu && (own()[k]->flags & WVFX_REPLACE))
+            return own()[k];
     return 0;
 }
 

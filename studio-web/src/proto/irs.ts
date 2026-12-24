@@ -4,6 +4,8 @@
 import { latin1 } from './pack.ts';
 
 export const RATE = 44100, SAMPLES = 1024, DATA_SIZE = SAMPLES * 4;
+/** waveod-desktop at 48 kHz holds the GP-150's: 2048 samples, two sectors a slot (src/fw/ir_store.h) */
+export const RATE_48 = 48000, SAMPLES_48 = 2048, DATA_SIZE_48 = SAMPLES_48 * 4;
 export const SLOTS = 20, NAME_MAX = 16;
 export const FULL = 1 << 23;
 export const FS_BASE = 0x753000, FS_SIZE = 0x2d000, FS_MAGIC = 0x5afa;
@@ -12,10 +14,11 @@ export const CLONE_FS_BASE = 0x40a000, CLONE_FS_SIZE = 0x36000, CLONE_SLOTS = 20
 export interface FsSlot { name: string; data: Uint8Array }
 export type Read = (offset: number, n: number) => Promise<Uint8Array> | Uint8Array;
 
-/** 1024 floats -> the slot's 4096 bytes (int32, 24-bit values) */
+/** 1024 (or, at 48 kHz, 2048) floats -> the slot's bytes (int32, 24-bit values) */
 export function pack(samples: ArrayLike<number>): Uint8Array {
-  const out = new Uint8Array(DATA_SIZE), v = new DataView(out.buffer);
-  for (let i = 0; i < SAMPLES; i++) {
+  const n = samples.length === SAMPLES_48 ? SAMPLES_48 : SAMPLES;
+  const out = new Uint8Array(n * 4), v = new DataView(out.buffer);
+  for (let i = 0; i < n; i++) {
     const x = Math.max(-FULL, Math.min(FULL - 1, pyRound(samples[i] * FULL)));
     v.setInt32(4 * i, x, true);
   }
@@ -24,7 +27,7 @@ export function pack(samples: ArrayLike<number>): Uint8Array {
 
 export function unpack(data: Uint8Array): number[] {
   const v = new DataView(data.buffer, data.byteOffset, data.byteLength);
-  return Array.from({ length: SAMPLES }, (_, i) => v.getInt32(4 * i, true) / FULL);
+  return Array.from({ length: data.byteLength / 4 }, (_, i) => v.getInt32(4 * i, true) / FULL);
 }
 
 /** Python's round(): halves go to the even number */
@@ -52,6 +55,7 @@ export async function user_slots(read: Read): Promise<(FsSlot | null)[]> {
   const hv = new DataView(head.buffer, head.byteOffset, head.byteLength);
   if (head.length < 0x10 || hv.getUint16(0, true) >> 7 !== FS_MAGIC >> 7) return out;
   const sector = hv.getUint16(4, true), esize = head[0x0d], cap = head[0x0c];
+  const size = hv.getUint16(8, true) === DATA_SIZE_48 ? DATA_SIZE_48 : DATA_SIZE;
   if (!sector || sector * 3 > FS_SIZE || !esize || ((sector - 0x10) / esize | 0) === 0) return out;
   const per = ((sector - 0x10) / esize) | 0;
   const area = await read(0, 3 * sector);
@@ -67,9 +71,9 @@ export async function user_slots(read: Read): Promise<(FsSlot | null)[]> {
     const e = h + 0x10 + (n % per) * esize;
     if (e + esize > area.length || area[e] !== 0x5a) continue;
     const block = av.getUint16(e + 2, true);
-    const off = sector * block;
-    if (!block || off + DATA_SIZE > FS_SIZE) continue;
-    out[n] = { name: entryName(area, e + 8), data: Uint8Array.from(await read(off, DATA_SIZE)) };
+    const off = size > sector && block >= 3 ? sector * 3 + size * (block - 3) : sector * block;
+    if (!block || off + size > FS_SIZE) continue;
+    out[n] = { name: entryName(area, e + 8), data: Uint8Array.from(await read(off, size)) };
   }
   return out;
 }

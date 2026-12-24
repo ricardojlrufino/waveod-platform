@@ -130,7 +130,7 @@ static uint32_t data_at(const struct fs *f, unsigned blk)
 {
     if (f->kind == IRFS_CLONE)
         return f->base + (uint32_t)f->sector * f->dir_sectors + (uint32_t)f->block * blk;
-    return f->base + (uint32_t)f->sector * blk;
+    return f->base + ir_user_block_at(f->sector, f->block, blk);
 }
 
 static void read_bytes(uint32_t at, uint8_t *dst, uint32_t n)       /* to RAM: never program from XIP */
@@ -199,7 +199,7 @@ static int format(struct fs *f)
         put16le(h + 4, FLASH_SECTOR_SIZE);
         if (f->kind == IRFS_USER) {
             put16le(h + 6, (uint16_t)(f->size / FLASH_SECTOR_SIZE));
-            put16le(h + 8, 0x1000);
+            put16le(h + 8, (uint16_t)IRFS_USER_DATA);
             h[0x0a] = 3;
             h[0x0b] = (uint8_t)s;
             h[0x0c] = f->default_capacity;
@@ -300,7 +300,7 @@ int irfs_write(enum irfs_kind kind, int slot, const char *name, const uint8_t *d
     uint32_t at = data_at(f, (unsigned)blk), cap = f->block;
     if (at + cap > f->base + f->size)
         return -1;
-    for (uint32_t s = 0; s < (f->kind == IRFS_CLONE ? f->block / FLASH_SECTOR_SIZE : 1u); s++)
+    for (uint32_t s = 0; s < f->block / FLASH_SECTOR_SIZE; s++)
         if (flash_erase_sector(at + s * FLASH_SECTOR_SIZE))
             return -1;
     if (data && len && flash_program(at, data, len < cap ? len : cap))

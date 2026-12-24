@@ -46,8 +46,12 @@
 #include "platform/sdram.h"
 #include <string.h>
 #include "platform/sdram_code.h"           /* main-loop code: SDRAM, not ITCM */
+#ifdef WAVEOD_DESKTOP
+#include "platform/desktop/desktop.h"
+#include "sdk/wvfx.h"
+#endif
 
-enum item_kind { KIND_LIBRARY, KIND_BUILTIN, KIND_MODULE, KIND_MISSING };     /* 4 was the old routing modules */
+enum item_kind { KIND_LIBRARY, KIND_BUILTIN, KIND_MODULE, KIND_MISSING, KIND_IMPORTED = 5 };     /* 4 was the old routing modules */
 
 enum edit_op {
     EDIT_PARAM,         /* slot a, parameter b (library order) = v */
@@ -138,6 +142,10 @@ static int kind_of(const struct catalog_item *item, int index)
 {
     if (index == CATALOG_MISSING)
         return KIND_MISSING;
+#ifdef WAVEOD_DESKTOP
+    if (item->block && desktop_vfx_imported(item->block->id))
+        return KIND_IMPORTED;
+#endif
     if (item->block)
         return KIND_BUILTIN;
     return item->engine.wv ? KIND_MODULE : KIND_LIBRARY;

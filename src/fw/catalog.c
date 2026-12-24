@@ -8,6 +8,10 @@
 #include "ui/i18n.h"
 #include "platform/flash.h"
 #include <string.h>
+#ifdef WAVEOD_DESKTOP
+#include "platform/audio.h"
+#include "platform/desktop/media.h"
+#endif
 
 int catalog_open(struct catalog *c)
 {
@@ -43,8 +47,13 @@ static int dir_index(const struct catalog *c, int menu, int index)
 
 /* id and directory name of item `index` of a special menu: its IR directory entry, or for a Clone slot past the
    directory's (fw/ir_store.h IR_CLONE_SLOTS) the Clone entries' ids and names continued ("Clone 11" ...) */
+static int own_count(const struct catalog *c, int menu);
 static int special_entry(const struct catalog *c, int menu, int index, uint32_t *id, char name[IR_NAME_LEN + 1])
 {
+#ifdef WAVEOD_DESKTOP
+    if (index >= own_count(c, menu))
+        return media_item(menu, index - own_count(c, menu), id, name, IR_NAME_LEN + 1);
+#endif
     if (menu != MENU_CLONE || index < IR_CLONE_COUNT)
         return ir_dir_entry(&c->irs, dir_index(c, menu, index), id, name);
     if (index >= IR_CLONE_SLOTS)
@@ -91,6 +100,12 @@ static int wv_index(const struct catalog *c, int menu, int i)
     return -1;
 }
 
+/* the pedal's own items of a special menu; the folders' (waveod-desktop) come after them */
+static int own_count(const struct catalog *c, int menu)
+{
+    return menu == MENU_CAB ? ir_cab_count(&c->irs) : menu == MENU_IR ? IR_USER_COUNT : IR_CLONE_SLOTS;
+}
+
 int catalog_count(const struct catalog *c, int menu)
 {
     if (!catalog_is_special(menu))
@@ -98,11 +113,11 @@ int catalog_count(const struct catalog *c, int menu)
                lib_count(&c->lib, menu) + blocks_count(menu) + wv_listed(c, menu) : 0;
     if (lib_count(&c->lib, menu) < 1 || !c->irs.base)
         return 0;
-    switch (menu) {
-    case MENU_CAB: return ir_cab_count(&c->irs);
-    case MENU_IR:  return IR_USER_COUNT;
-    default:       return IR_CLONE_SLOTS;
-    }
+#ifdef WAVEOD_DESKTOP
+    return own_count(c, menu) + media_count(menu);
+#else
+    return own_count(c, menu);
+#endif
 }
 
 int catalog_item(const struct catalog *c, int menu, int index, struct catalog_item *out)
@@ -221,6 +236,13 @@ enum resolve_result catalog_resolve(const struct catalog *c, int *menu_io, uint3
         *index = CATALOG_MISSING;
         return RESOLVE_MISSING;
     }
+#ifdef WAVEOD_DESKTOP
+    /* a cabinet, IR or capture whose file is gone: kept and passing the signal, never another in its place */
+    if (catalog_is_special(menu) && (desktop_rate == 48000 || WVFX_IS_ID(id))) {
+        *index = CATALOG_MISSING;
+        return RESOLVE_MISSING;
+    }
+#endif
     if (catalog_count(c, menu) < 1)
         return RESOLVE_INVALID;
     *index = 0;
@@ -238,6 +260,10 @@ enum clone_kind catalog_clone_kind(const struct catalog *c, int index)
 
 uint32_t catalog_data(const struct catalog *c, int menu, int index)
 {
+#ifdef WAVEOD_DESKTOP
+    if (catalog_is_special(menu) && index >= own_count(c, menu))
+        return media_offset(menu, index - own_count(c, menu));
+#endif
     switch (menu) {
     case MENU_CAB:   return ir_cab_data(&c->irs, index);
     case MENU_IR:    return ir_user_data(index);

@@ -3,6 +3,12 @@
 export const LANGUAGES = [{"code": "en", "name": "English"}, {"code": "pt-BR", "name": "Português (Brasil)"}, {"code": "es", "name": "Español"}, {"code": "de", "name": "Deutsch"}, {"code": "it", "name": "Italiano"}] as const;
 export type Lang = 'en' | 'pt-BR' | 'es' | 'de' | 'it';
 export type MsgKey =
+  | "tab.vfx"
+  | "vfx.sub"
+  | "vfx.import"
+  | "vfx.none"
+  | "vfx.done"
+  | "browser.imported"
   | 'shared.curve.linear'
   | 'shared.curve.slow'
   | 'shared.curve.fast'
@@ -2007,6 +2013,12 @@ export const STRINGS: Record<Lang, Record<MsgKey, string>> = {
     "py.lat_clipped": "clipped",
     "py.origin_user": "user",
     "py.origin_factory": "factory",
+    "tab.vfx": "VFX",
+    "vfx.sub": "Effects imported from .vfx files",
+    "vfx.import": "Import VFX…",
+    "vfx.none": "No effect imported yet.",
+    "vfx.done": "{name} imported.",
+    "browser.imported": "importado",
     "py.place_waveod": "waveod",
     "py.place_original": "original",
     "py.err_position": "invalid position",
@@ -3882,6 +3894,12 @@ export const STRINGS: Record<Lang, Record<MsgKey, string>> = {
     "py.lat_clipped": "saturou",
     "py.origin_user": "usuário",
     "py.origin_factory": "fábrica",
+    "tab.vfx": "VFX",
+    "vfx.sub": "Efeitos importados de arquivos .vfx",
+    "vfx.import": "Importar VFX…",
+    "vfx.none": "Nenhum efeito importado ainda.",
+    "vfx.done": "{name} importado.",
+    "browser.imported": "imported",
     "py.place_waveod": "waveod",
     "py.place_original": "original",
     "py.err_position": "posição inválida",
@@ -5757,6 +5775,12 @@ export const STRINGS: Record<Lang, Record<MsgKey, string>> = {
     "py.lat_clipped": "saturó",
     "py.origin_user": "usuario",
     "py.origin_factory": "fábrica",
+    "tab.vfx": "VFX",
+    "vfx.sub": "Efectos importados de archivos .vfx",
+    "vfx.import": "Importar VFX…",
+    "vfx.none": "Todavía no hay efectos importados.",
+    "vfx.done": "{name} importado.",
+    "browser.imported": "importado",
     "py.place_waveod": "waveod",
     "py.place_original": "original",
     "py.err_position": "posición no válida",
@@ -7632,6 +7656,12 @@ export const STRINGS: Record<Lang, Record<MsgKey, string>> = {
     "py.lat_clipped": "übersteuert",
     "py.origin_user": "Benutzer",
     "py.origin_factory": "Werk",
+    "tab.vfx": "VFX",
+    "vfx.sub": "Aus .vfx-Dateien importierte Effekte",
+    "vfx.import": "VFX importieren…",
+    "vfx.none": "Noch kein Effekt importiert.",
+    "vfx.done": "{name} importiert.",
+    "browser.imported": "importé",
     "py.place_waveod": "waveod",
     "py.place_original": "original",
     "py.err_position": "ungültige Position",
@@ -9507,6 +9537,12 @@ export const STRINGS: Record<Lang, Record<MsgKey, string>> = {
     "py.lat_clipped": "in saturazione",
     "py.origin_user": "utente",
     "py.origin_factory": "fabbrica",
+    "tab.vfx": "VFX",
+    "vfx.sub": "Effetti importati da file .vfx",
+    "vfx.import": "Importa VFX…",
+    "vfx.none": "Ancora nessun effetto importato.",
+    "vfx.done": "{name} importato.",
+    "browser.imported": "importiert",
     "py.place_waveod": "waveod",
     "py.place_original": "originale",
     "py.err_position": "posizione non valida",

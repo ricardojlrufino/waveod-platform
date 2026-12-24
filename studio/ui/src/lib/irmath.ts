@@ -1,7 +1,6 @@
 // An IR's magnitude response for drawing (Matribox Studio's irwav.response): a 4096-point FFT of the 1024 samples,
 // averaged over 1/6 octave around each of `points` log-spaced frequencies.
 
-const RATE = 44100;
 
 function fft(re: Float64Array, im: Float64Array) {
   const n = re.length;
@@ -37,7 +36,7 @@ export function response(samples: number[], points = 160, smooth = 1 / 6, nfft =
   const half = nfft / 2 + 1;
   const cum = new Float64Array(half + 1);
   for (let k = 0; k < half; k++) cum[k + 1] = cum[k] + re[k] * re[k] + im[k] * im[k];
-  const df = RATE / nfft, out: [number, number][] = [];
+  const df = (samples.length === 2048 ? 48000 : 44100) / nfft, out: [number, number][] = [];
   for (let i = 0; i < points; i++) {
     const f = 20 * Math.pow(1000, i / (points - 1));
     const k1 = Math.max(0, Math.floor((f * Math.pow(2, -smooth / 2)) / df));

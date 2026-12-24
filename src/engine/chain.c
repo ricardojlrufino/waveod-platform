@@ -18,7 +18,7 @@ static uint32_t no_data_addr(void)
 }
 
 
-#define IR_BYTES (1024u * 4u)                   /* what a Cab / User IR item's data is (CABIR_LEN int32) */
+#define IR_BYTES ((uint32_t)IR_SAMPLES * 4u)    /* what a Cab / User IR item's data is (int32) */
 #define CLONE_BYTES 0x2000u                     /* a Clone item's (fw/ir_fs.h IRFS_CLONE_DATA) */
 
 /* pool memory for a block: device address -> pointer, 0 when the pool is full */

@@ -190,16 +190,24 @@ class DesktopBackend {
     return Array.from({ length: IR_SLOTS }, (_, i) => ({
       slot: i, name: slots[i]?.name || names[i], used: !!slots[i], samples: slots[i] ? unpack(slots[i]!.data) : null }));
   }
+  /** whether the program runs at 48 kHz: its block of 64 samples lasts 1.33 ms, not 1.45 */
+  private async at48() { return (await this.p.meters()).period_ms < 1.4; }
   async irPreview(path: string, normalize: boolean): Promise<IrFile> {
     const file = path.slice(path.indexOf('/') + 1);
-    return { ...convertIr(this.kept(path), normalize), path, file, name: slotName(file) };
+    return { ...convertIr(this.kept(path), normalize, await this.at48()), path, file, name: slotName(file) };
+  }
+  async importVfx() {
+    const f = await this.pick('.vfx');
+    if (!f) return null;
+    await this.p.vfx_import(f.data);
+    return f.file;
   }
   async pickIr() {
     const f = await this.pick('.wav');
     return f ? this.irPreview(f.path, false) : null;
   }
   async writeIr(slot: number, path: string, name: string, normalize: boolean) {
-    const { samples } = convertIr(this.kept(path), normalize);
+    const { samples } = convertIr(this.kept(path), normalize, await this.at48());
     await this.p.write_ir(slot, name.trim() || slotName(path), pack(samples));
     return this.irs();
   }

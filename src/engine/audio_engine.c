@@ -424,7 +424,8 @@ static float read_inputs(const int32_t *in, int frames)
         aux_row[2 * f + 1] = (float)-w5 * IN_SCALE;
     }
     mark(ESEC_CONVERT);
-    biquad_stereo(eng.in_state, &io_filter_in, pair, frames);
+    if (AUDIO_RATE != 48000)
+        biquad_stereo(eng.in_state, &io_filter_in, pair, frames);
     mark(ESEC_IN_FILTER);
     usb_audio_play(eng.usb_play, frames);
     mark(ESEC_USB_PLAY);
@@ -614,6 +615,7 @@ static void send_filter(int frames)
     for (int i = 0; i < 2 * frames && !any; i += 4)
         any = (x[i] | x[i + 1] | x[i + 2] | x[i + 3]) << 1;
     if (any) {
+        if (AUDIO_RATE != 48000)
         biquad_stereo(eng.send_state, &io_filter_out, eng.fx_send, frames);
         return;
     }
@@ -693,7 +695,8 @@ static void post_chain(int frames, int spill)
     }
     usb_audio_record(rec, frames);
     mark(ESEC_MIX);
-    biquad_stereo(eng.out_state, &io_filter_out, io, frames);
+    if (AUDIO_RATE != 48000)
+        biquad_stereo(eng.out_state, &io_filter_out, io, frames);
     mark(ESEC_OUT_FILTER);
     send_filter(frames);
     mark(ESEC_SEND_FILTER);

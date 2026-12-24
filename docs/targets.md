@@ -13,7 +13,7 @@ waveOD family (the "rig")            GP-150 family (the "gp150" engine)
 | | 1. Matribox | 4. Desktop | 3. GP-150 | 2. Wavebox |
 |---|---|---|---|---|
 | Hardware | Cortex-M7, firmware | x86-64 Linux PC | Cortex-M7, firmware | aarch64 Linux box |
-| Audio | 44.1 kHz | 44.1 kHz | 44.1 kHz | 48 kHz |
+| Audio | 44.1 kHz | 48 kHz (GP-150 effects) or 44.1 kHz, per store | 48 kHz | 48 kHz |
 | Chain | `engine/chain.c` | `engine/chain.c` | `engine/gp150/fx.c` | `engine/gp150/fx.c` (32-bit) or `platform/linux/a64_fx.c` (64-bit) |
 | Presets | `model/rig.c` | `model/rig.c` | `ui/gp150/gp_presets.c` | `ui/gp150/gp_presets.c` |
 | Editor | waveOD protocol (USB) | waveOD protocol (WebSocket) | the Valeton Suite's protocol (USB) | waveOD group 0xF with the box's own messages (`docs/wavebox/editor.md`) |
@@ -28,11 +28,11 @@ them translated to aarch64).
 
 | | 1. Matribox | 4. Desktop | 3. GP-150 | 2. `wavebox-x32` | 2. `wavebox` |
 |---|---|---|---|---|---|
-| Factory effects | ARM modules in flash | their C ports (`blocks/*/`) | GP-150 modules in flash | the same modules, plus C ports (`blocks/gp150`) | the modules translated to aarch64 |
-| waveOD's blocks | 9 built in, the rest as modules | all built in | no | no | no |
-| `.vfx` effects | no | `vfx-x86_64` builds | `gp150` builds | `gp150` builds | `vfx-arm64` builds (converts `gp150` ones) |
+| Factory effects | ARM modules in flash | 44.1 kHz: their C ports (`blocks/*/`) | GP-150 modules in flash | the same modules, plus C ports (`blocks/gp150`) | the modules translated to aarch64 |
+| waveOD's blocks | 9 built in, the rest as modules | 44.1 kHz: all built in | no | no | no |
+| `.vfx` effects | no | 48 kHz: `vfx-x86_64` builds | `gp150` builds | `gp150` builds | `vfx-arm64` builds (converts `gp150` ones) |
 | NAM | A2-Lite, sent by the editor | A2-Lite, sent by the editor | no | `.nam` files, Lite and Full | `.nam` files, Lite and Full |
-| IR | sent by the editor | sent by the editor, factory cabinets (`--factory`) | factory cabinets | `.wav` files | `.wav` files |
+| IR | sent by the editor | sent by the editor, factory cabinets of the Matribox (44.1 kHz) or of the GP-150 (48 kHz) | factory cabinets | `.wav` files | `.wav` files |
 
 A `.vfx` file is built per target of the `tonefx-vfx-effects-sdk`; a build for one CPU does not run on another.
 

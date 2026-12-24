@@ -11,6 +11,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include "desktop.h"
+#include "media.h"
 #include "engine/cabir.h"
 #include "fw/flash_map.h"
 #include "fw/ir_store.h"
@@ -18,6 +19,8 @@
 #include "platform/flash.h"
 
 #define IR_AREA (FLASH_USER_IR_FS - FLASH_IR_LIBRARY)   /* the factory's cabinets and their directory */
+
+int desktop_rate = 48000;
 
 static uint8_t image[FLASH_SIZE];
 static int fd = -1;
@@ -87,11 +90,14 @@ static void library(uint8_t *lib)
 }
 
 /* fw/ir_store.c: the header, then the 20 user IRs' and the 10 Clone slots' entries (no factory cabinet before them) */
+static uint32_t block_size(void) { return (uint32_t)IR_SAMPLES * 4u < 0x1000u ? 0x1000u : (uint32_t)IR_SAMPLES * 4u; }
+
+/* the block size also says which rate the store is of: 0x2000 = 48 kHz */
 static void ir_directory(uint8_t *d)
 {
     memset(d, 0, 0x10 + 0x48 * (IR_USER_COUNT + IR_CLONE_COUNT));
     put16(d, 0x5AA5);
-    put16(d + 4, 0x1000);
+    put16(d + 4, block_size());
     d[0x0a] = IR_USER_COUNT + IR_CLONE_COUNT;
     for (int i = 0; i < IR_USER_COUNT + IR_CLONE_COUNT; i++) {
         uint8_t *e = d + 0x10 + 0x48 * i;
@@ -102,7 +108,9 @@ static void ir_directory(uint8_t *d)
     }
 }
 
-int desktop_flash_open(const char *path)
+static int keep(uint32_t offset, uint32_t len);
+
+int desktop_flash_open(const char *path, int rate)
 {
     struct stat st;
     fd = open(path, O_RDWR | O_CREAT, 0644);
@@ -121,14 +129,24 @@ int desktop_flash_open(const char *path)
         return -1;
     }
     library(image + FLASH_LIBRARY);
-    /* the directory of the original's cabinets, once imported, stays */
     const uint8_t *d = image + FLASH_IR_LIBRARY;
-    if (d[0] != 0xA5 || d[1] != 0x5A || d[0x0a] <= IR_USER_COUNT + IR_CLONE_COUNT)
+    int made = d[0] == 0xA5 && d[1] == 0x5A;
+    int of = st.st_size == 0 ? (rate ? rate : 48000) : made && d[4] == 0x00 && d[5] == 0x20 ? 48000 : 44100;
+    if (rate && rate != of) {
+        fprintf(stderr, "%s: a store of %d Hz; another rate takes another --store\n", path, of);
+        return -1;
+    }
+    desktop_rate = of;
+    /* the directory of the Matribox's cabinets, once imported, stays (44.1 kHz); at 48 kHz the cabinets are a
+       folder's (media.c), and a store that once held them lets them go */
+    if (!made || d[0x0a] <= IR_USER_COUNT + IR_CLONE_COUNT || (of == 48000 && d[0x0a] != IR_USER_COUNT + IR_CLONE_COUNT)) {
         ir_directory(image + FLASH_IR_LIBRARY);
+        /* kept, for the next start to know the rate */
+        if (of == 48000 && keep(FLASH_IR_LIBRARY, 0x10 + 0x48 * (IR_USER_COUNT + IR_CLONE_COUNT)))
+            return -1;
+    }
     return 0;
 }
-
-static int keep(uint32_t offset, uint32_t len);
 
 static uint32_t le32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
 
@@ -150,6 +168,10 @@ static uint32_t section(FILE *f, int n, uint8_t *to, uint32_t room)
 int desktop_flash_factory(const char *path)
 {
     static uint8_t bank[FLASH_LIBRARY - FLASH_FACTORY_BANK], cabs[IR_AREA];
+    if (desktop_rate != 44100) {
+        fprintf(stderr, "--factory: the Matribox's presets take a store of 44100 Hz (--rate 44100, a new --store)\n");
+        return -1;
+    }
     FILE *f = fopen(path, "rb");
     if (!f) {
         perror(path);
@@ -170,6 +192,8 @@ int desktop_flash_factory(const char *path)
 
 const uint8_t *flash_ptr(uint32_t offset, uint32_t len)
 {
+    if (offset >= MEDIA_BASE)                   /* a file of the folders (media.c) */
+        return media_ptr(offset, len);
     return offset > FLASH_SIZE || len > FLASH_SIZE - offset ? 0 : image + offset;
 }
 
