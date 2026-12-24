@@ -199,13 +199,6 @@ static int add_native(const uint8_t *file, uint32_t len, int menu)
     return 1;
 }
 
-#ifdef WAVEOD_DESKTOP                /* nothing to convert: vfx.c takes no container of the GP-150 */
-int vfx_native_convert(const uint8_t *c, uint32_t len, uint8_t *out, uint32_t room)
-{
-    (void)c, (void)len, (void)out, (void)room;
-    return 0;
-}
-#else
 /* a container of the target gp150 as the container of vfx-arm64, by tools/wavebox/a64convert.py (python3-capstone and binutils on
    the box: 1 to 3 s). The result is kept in a64cache/ by the container's CRC and size, so only a new effect is converted */
 static int cache_read(const char *path, uint8_t *out, uint32_t room)
@@ -265,11 +258,8 @@ int vfx_native_convert(const uint8_t *c, uint32_t len, uint8_t *out, uint32_t ro
     return n;
 }
 
-#endif
-
 static int by_name(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
 
-#ifndef WAVEOD_DESKTOP
 /* the records (*.va64) in a folder: WAVEOD_VFX_DIR, else "vfx-a64" beside the program. They are not in the store's slots, so
    they are not limited by them (tools/wavebox/a64pack.py makes them) */
 static void load_native_dir(void)
@@ -315,8 +305,6 @@ static void load_native_dir(void)
         printf("vfx: %d effects from %s\n", added, dir);
 }
 
-#endif
-
 /* the installed effects, read from the slots (vfx_init) and from the folder: an entry for each, in the list of its menu */
 static void make_natives(void)
 {
@@ -326,9 +314,7 @@ static void make_natives(void)
         if (!add_native(file, rd32(file + 8), menu))
             fprintf(stderr, "vfx: an installed effect is not loadable or already listed, left out\n");
     }
-#ifndef WAVEOD_DESKTOP
     load_native_dir();
-#endif
     if (nnative)
         printf("vfx: %d installed effects\n", nnative);
     if (nnative && getenv("WAVEOD_VFX_BENCH"))
@@ -507,22 +493,17 @@ int gp_fx_model(int b) { return model[b]; }
 const char *gp_fx_model_name(int b, int i)
 {
     const uint8_t *e = entry_at(menu_of[b], i);
-    return e ? text_at(e, meta_of(e).name) : "";
+    return text_at(e, meta_of(e).name);
 }
 const char *gp_fx_model_type(int b, int i)
 {
     const uint8_t *e = entry_at(menu_of[b], i);
-    return e ? text_at(e, meta_of(e).type) : "";
+    return text_at(e, meta_of(e).type);
 }
-int gp_fx_model_cost(int b, int i)
-{
-    const uint8_t *e = entry_at(menu_of[b], i);
-    return e ? meta_of(e).cost : 0;
-}
+int gp_fx_model_cost(int b, int i) { return meta_of(entry_at(menu_of[b], i)).cost; }
 uint32_t gp_fx_model_id(int b, int i)
 {
-    const uint8_t *e = entry_at(menu_of[b], i);
-    return menu_of[b] == GP_MENU_CAB ? (uint32_t)i : e ? meta_of(e).id : 0;
+    return menu_of[b] == GP_MENU_CAB ? (uint32_t)i : meta_of(entry_at(menu_of[b], i)).id;
 }
 uint32_t gp_fx_cab_id(int i)
 {
@@ -709,8 +690,6 @@ static void flush_to_zero(void)
 {
 #ifdef __aarch64__
     __builtin_aarch64_set_fpcr(__builtin_aarch64_get_fpcr() | 1u << 24);
-#elif defined(__x86_64__)
-    __builtin_ia32_ldmxcsr(__builtin_ia32_stmxcsr() | 0x8040u);      /* flush to zero, denormals are zero */
 #endif
 }
 

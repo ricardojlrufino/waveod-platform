@@ -1,6 +1,9 @@
 #include "engine/blocks.h"
 #include "engine/cabir.h"
 #include "nam/capture.h"
+#ifdef WAVEOD_DESKTOP
+#include "platform/desktop/desktop.h"    /* the VFX installed, blocks too */
+#endif
 
 _Static_assert(WVFX_VOL == MENU_VOL && WVFX_CAB == MENU_CAB && WVFX_IR == MENU_IR && WVFX_DLY == MENU_DLY,
                "sdk/wvfx.h menus follow fw/library.h");
@@ -15,6 +18,35 @@ extern const struct wvfx_desc nam_block;            /* engine/nam_block.c */
 extern const struct wvfx_desc fx_loop_block;        /* blocks/fx_loop.c */
 extern const struct wvfx_desc fx_send_block;
 extern const struct wvfx_desc fx_return_block;
+#ifdef WAVEOD_DESKTOP
+/* the blocks the pedal takes as modules of waveod's library (blocks/{name}.c built for its ARM): a PC cannot run
+   those, so waveod-desktop has them built in */
+extern const struct wvfx_desc dark_muff_block;
+extern const struct wvfx_desc dark_muff_lite_block;
+extern const struct wvfx_desc green_drive_block;
+extern const struct wvfx_desc rodent_dist_block;
+extern const struct wvfx_desc round_fuzz_block;
+extern const struct wvfx_desc treble_boost_block;
+extern const struct wvfx_desc chorus_block;
+extern const struct wvfx_desc flanger_block;
+extern const struct wvfx_desc phaser_block;
+extern const struct wvfx_desc rotary_block;
+extern const struct wvfx_desc vibe_block;
+extern const struct wvfx_desc tremolo_block;
+extern const struct wvfx_desc delay_block;
+extern const struct wvfx_desc reverb_block;
+extern const struct wvfx_desc plate_block;
+extern const struct wvfx_desc spring_block;
+extern const struct wvfx_desc synth_block;
+extern const struct wvfx_desc pitch_pedal_block;
+extern const struct wvfx_desc scale_harmony_block;
+extern const struct wvfx_desc poly_shift_block;
+extern const struct wvfx_desc poly_octave_block;
+extern const struct wvfx_desc poly_harmony_block;
+extern const struct wvfx_desc poly_organ_block;
+extern const struct wvfx_desc poly_synth_block;
+extern const struct wvfx_desc vol_volume_block;
+#endif
 
 static const struct wvfx_desc *const builtins[] = {
     &cabir_block,
@@ -26,17 +58,52 @@ static const struct wvfx_desc *const builtins[] = {
     &fx_loop_block,
     &fx_send_block,
     &fx_return_block,
+#ifdef WAVEOD_DESKTOP
+    &dark_muff_block,
+    &dark_muff_lite_block,
+    &green_drive_block,
+    &rodent_dist_block,
+    &round_fuzz_block,
+    &treble_boost_block,
+    &chorus_block,
+    &flanger_block,
+    &phaser_block,
+    &rotary_block,
+    &vibe_block,
+    &tremolo_block,
+    &delay_block,
+    &reverb_block,
+    &plate_block,
+    &spring_block,
+    &synth_block,
+    &pitch_pedal_block,
+    &scale_harmony_block,
+    &poly_shift_block,
+    &poly_octave_block,
+    &poly_harmony_block,
+    &poly_organ_block,
+    &poly_synth_block,
+    &vol_volume_block,
+#endif
 };
 
 #define BUILTINS ((int)(sizeof builtins / sizeof builtins[0]))
 
 int blocks_builtin_count(void)
 {
+#ifdef WAVEOD_DESKTOP
+    return BUILTINS + desktop_vfx_count();
+#else
     return BUILTINS;
+#endif
 }
 
 const struct wvfx_desc *blocks_builtin(int i)
 {
+#ifdef WAVEOD_DESKTOP
+    if (i >= BUILTINS)
+        return desktop_vfx_block(i - BUILTINS);
+#endif
     return i >= 0 && i < BUILTINS ? builtins[i] : 0;
 }
 
@@ -48,26 +115,26 @@ static int listed(const struct wvfx_desc *d, int menu)
 int blocks_count(int menu)
 {
     int n = 0;
-    for (int i = 0; i < BUILTINS; i++)
-        n += listed(builtins[i], menu);
+    for (int i = 0; i < blocks_builtin_count(); i++)
+        n += listed(blocks_builtin(i), menu);
     return n;
 }
 
 const struct wvfx_desc *blocks_at(int menu, int i)
 {
-    for (int k = 0; k < BUILTINS; k++)
-        if (listed(builtins[k], menu) && i-- == 0)
-            return builtins[k];
+    for (int k = 0; k < blocks_builtin_count(); k++)
+        if (listed(blocks_builtin(k), menu) && i-- == 0)
+            return blocks_builtin(k);
     return 0;
 }
 
 int blocks_find(int menu, uint32_t id)
 {
     int n = 0;
-    for (int k = 0; k < BUILTINS; k++) {
-        if (!listed(builtins[k], menu))
+    for (int k = 0; k < blocks_builtin_count(); k++) {
+        if (!listed(blocks_builtin(k), menu))
             continue;
-        if (builtins[k]->id == id)
+        if (blocks_builtin(k)->id == id)
             return n;
         n++;
     }

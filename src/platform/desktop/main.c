@@ -1,7 +1,7 @@
 /*
- * waveod-desktop: the engine as a program of a PC (x86-64 Linux), with no factory effects: the VFX installed in the store
- * (target vfx-x86_64), the NAM captures and the user IRs, edited by a page over a WebSocket (net/ws.h). The wavebox's
- * main loop (platform/linux/main.c) without the box: no serial panel, no settings screen, no real-time set-up of its own.
+ * waveod-desktop: waveod as a program of a PC (x86-64 Linux), without the factory's effects: the built-in blocks, the NAM
+ * captures and the user IRs, run by the pedal's own rig (model/rig.c) and edited by a page over a WebSocket (net/ws.h)
+ * with the pedal's protocol. app/app.c without the screen, the panel and the USB.
  */
 #define _GNU_SOURCE
 #include <getopt.h>
@@ -9,58 +9,48 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 #include <unistd.h>
-#include "board/gp150/board.h"
-#include "engine/gp150/box_msgs.h"
+#include "desktop.h"
+#include "editor/editor.h"
+#include "engine/audio_engine.h"
+#include "engine/drums.h"
+#include "engine/latency.h"
+#include "engine/looper.h"
+#include "engine/pools.h"
+#include "midi/midi.h"
+#include "model/drum_user.h"
+#include "model/globals.h"
+#include "model/modulation.h"
+#include "model/rig.h"
+#include "model/settings.h"
+#include "model/sysmon.h"
 #include "net/ws.h"
-#include "platform/linux/linux.h"
-#include "platform/safety.h"
+#include "platform/audio.h"
+#include "platform/platform.h"
 #include "platform/time.h"
-#include "ui/gp150/gp_app.h"
-#include "ui/gp150/gp_presets.h"
-#include "usb/usb_midi.h"
 
-#define POLL_US   2000
-#define METER_MS  50
-#define PORT      8765
+#define POLL_US     2000
+#define REPORT_MS   10000
+#define PORT        8765
 
+static struct rig rig;
+static struct settings settings;
+static struct globals globals;
 static volatile sig_atomic_t quit;
 
-uint32_t time_ms(void)
-{
-    struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    return (uint32_t)(t.tv_sec * 1000u + t.tv_nsec / 1000000u);
-}
+static void program_change(int preset) { rig_load(&rig, preset); }
+static void control_change(int cc, int value) {}
+static void midi_tempo(int bpm) {}
 
-void time_delay_ms(uint32_t ms) { usleep(ms * 1000u); }
-
-void safety_feed(void) {}
-
-void panel_log(const char *text) { (void)text; }        /* kmsg.h: there is no panel here */
-
-void gp_fx_mute(int on)
-{
-    if (on)
-        audio_mute(1);
-    time_delay_ms(10);              /* faded out before the change, settled after it */
-    if (!on)
-        audio_mute(0);
-}
-
-static void stop(int sig)
-{
-    (void)sig;
-    quit = 1;
-}
+static void stop(int sig) { quit = 1; }
 
 static void usage(void)
 {
     fprintf(stderr,
-            "waveod-desktop --store FILE [--nam DIR] [--ir DIR]\n"
-            "  --card NAME            the ALSA card (cat /proc/asound/cards); none = no sound card (the default)\n"
-            "  [--in 1] [--out 1,2] [--periods 3] [--in-gain 1] [--out-gain 1]\n"
+            "waveod-desktop --store FILE [--vfx DIR]\n"
+            "  --vfx DIR              the .vfx effects in this folder (their builds for vfx-x86_64)\n"
+            "  --card NAME            the ALSA card (cat /proc/asound/cards) or pcm:DEVICE; none = no sound card (the default)\n"
+            "  [--in 1] [--periods 3] [--in-gain 1] [--out-gain 1]\n"
             "  --ws [ADDR:]PORT       the editor's WebSocket, 127.0.0.1:%d if not given\n"
             "  --ws-origin ORIGIN     the only page let in; if not given, the pages of this computer (localhost)\n",
             PORT);
@@ -70,26 +60,19 @@ static void usage(void)
 int main(int argc, char **argv)
 {
     static const struct option options[] = {
-        { "store", 1, 0, 's' }, { "nam", 1, 0, 'n' }, { "ir", 1, 0, 'r' }, { "card", 1, 0, 'c' },
-        { "in", 1, 0, 'i' }, { "out", 1, 0, 'o' }, { "periods", 1, 0, 'p' }, { "in-gain", 1, 0, 'I' },
-        { "out-gain", 1, 0, 'O' }, { "ws", 1, 0, 'w' }, { "ws-origin", 1, 0, 'W' }, { 0, 0, 0, 0 } };
-    struct audio_options audio = { .in = 0, .out_l = 0, .out_r = 1, .periods = 3, .cpu = 0, .rt = 80,
-                                   .in_gain = 1.0f, .out_gain = 1.0f, .outfill = 192, .av_gain = 1.0f };
-    const char *store = 0, *nam = 0, *ir = 0, *wsaddr = 0, *wsorigin = WS_LOCAL_PAGES;
+        { "store", 1, 0, 's' }, { "vfx", 1, 0, 'v' }, { "card", 1, 0, 'c' }, { "in", 1, 0, 'i' }, { "periods", 1, 0, 'p' },
+        { "in-gain", 1, 0, 'I' }, { "out-gain", 1, 0, 'O' }, { "ws", 1, 0, 'w' }, { "ws-origin", 1, 0, 'W' },
+        { 0, 0, 0, 0 } };
+    struct desktop_audio audio = { 0, 0, 3, 1.0f, 1.0f };
+    const char *store = 0, *vfx = 0, *wsaddr = 0, *wsorigin = WS_LOCAL_PAGES;
     int wsport = PORT, c;
     while ((c = getopt_long(argc, argv, "", options, 0)) != -1)
         switch (c) {
         case 's': store = optarg; break;
-        case 'n': nam = optarg; break;
-        case 'r': ir = optarg; break;
+        case 'v': vfx = optarg; break;
         case 'c': audio.card = strcmp(optarg, "none") ? optarg : 0; break;
-        case 'i': audio.in = atoi(optarg) - 1; break;
-        case 'o':
-            if (sscanf(optarg, "%d,%d", &audio.out_l, &audio.out_r) != 2)
-                usage();
-            audio.out_l--, audio.out_r--;
-            break;
-        case 'p': audio.periods = atoi(optarg); break;
+        case 'i': audio.in = atoi(optarg) == 2; break;
+        case 'p': audio.periods = atoi(optarg) < 2 ? 2 : atoi(optarg); break;
         case 'I': audio.in_gain = (float)atof(optarg); break;
         case 'O': audio.out_gain = (float)atof(optarg); break;
         case 'w': {
@@ -111,54 +94,63 @@ int main(int argc, char **argv)
     setvbuf(stdout, 0, _IOLBF, 0);
     signal(SIGINT, stop);
     signal(SIGTERM, stop);
-    flash_open(store);
-    if (nam)
-        nam_scan(nam);
-    if (ir)
-        ir_scan(ir);
-    fx_setup(1);
-    audio_open(&audio);
-    audio_begin();
-    gp_app_init();
-    if (ws_open(wsaddr, wsport, wsorigin))
-        return 1;               /* without the editor there is nothing to do with it */
-    box_msgs_init();
-    gp_status.volume = 255;
-    gp_status.audio_running = 1;
-    printf("ready: preset %d\n", (int)gp_state.preset + 1);
+    if (desktop_flash_open(store))
+        return 1;
+    desktop_audio_options(&audio);
+    if (vfx)
+        desktop_vfx_scan(vfx);                  /* before the rig: its menus list them */
 
-    uint32_t meters_at = 0, report_at = time_ms();
+    static const struct midi_handlers midi_handlers = { program_change, control_change, midi_tempo, editor_feed };
+    pools_init();
+    engine_init(&rig.chain, plat_core_hz());
+    looper_init();
+    drums_init(plat_drum_pack());
+    rig.globals = &globals;
+    if (rig_init(&rig, RIG_AVOID_NONE) < 0) {
+        fprintf(stderr, "no effect library\n");
+        return 1;
+    }
+    settings_load(&settings, &rig.src);
+    settings.cab_original = 0;                  /* there is no original engine here */
+    settings_apply(&settings);
+    globals_load(&globals, &rig.src);
+    midi_init(&midi_handlers);
+    rig_set_global_tempo(&rig, globals.tempo_mode ? globals.bpm : 0);
+    engine_set_master(1.0f);
+    if (audio_start(engine_audio))
+        return 1;
+    globals_apply(&globals);
+    drum_user_init(&settings, &globals);
+    editor_init(&rig, &globals, &settings);
+    editor_set_master(1.0f);
+    if (ws_open(wsaddr, wsport, wsorigin)) {
+        desktop_audio_end();
+        return 1;                               /* without the editor there is nothing to do with it */
+    }
+    printf("ready: preset %d\n", rig.index + 1);
+
+    uint32_t report_at = time_ms();
     while (!quit) {
         uint32_t now = time_ms();
-        uint8_t sysex[512];
         ws_poll(now);
-        for (int n; (n = usb_midi_read(sysex, sizeof sysex)) > 0;)
-            box_msgs_feed(sysex, n);
-        box_msgs_poll();
+        midi_set_tempo(rig_tempo(&rig));
+        midi_poll();
+        editor_poll();
+        globals_poll(&globals, &rig.src);
+        settings_poll(&settings, &rig.src);
+        latency_poll();
+        chain_poll(&rig.chain);
+        modulation_poll(&rig);
+        sysmon_poll();
         ws_poll(now);
-        gp_app_keys(0, 0, 0, 0, now);       /* what goes by time: the preset in use kept for the next start */
-        if (box_msgs_reload()) {            /* to list the effects installed: in place, the audio keeps going */
-            fx_reload();
-            box_msgs_reloaded();
-        }
-        if (now - meters_at >= METER_MS) {
-            float in, out;
-            meters_at = now;
-            audio_peaks(&in, &out);
-            gp_app_meters(in, out);
-            gp_status.dsp = fx_load_percent();
-        }
-        audio_late();
-        if (now - report_at >= 10000) {
+        if (now - report_at >= REPORT_MS) {
             report_at = now;
-            audio_report();
+            printf("audio: %u blocks, %u late\n", (unsigned)audio_blocks(), (unsigned)audio_late_blocks());
         }
         usleep(POLL_US);
     }
-    gp_presets_settings_save();
-    audio_mute(1);
-    time_delay_ms(20);
-    audio_end();
-    audio_report();
+    engine_suspend();
+    desktop_audio_end();
+    printf("audio: %u blocks, %u late\n", (unsigned)audio_blocks(), (unsigned)audio_late_blocks());
     return 0;
 }

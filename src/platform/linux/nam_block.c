@@ -287,9 +287,7 @@ void nam_scan(const char *dir)
             strcpy(found[n++], f->d_name);
     }
     closedir(d);
-#if defined(WAVEOD_DESKTOP)          /* Full runs in the chain: a PC has the time, and its cores are not ours to pin */
-    (void)n;
-#elif defined(WAVEOD_A64)
+#ifdef WAVEOD_A64
     if (n)
         pipes_start();
 #else
@@ -443,12 +441,8 @@ void nam_process(int b, float *io, const float *knobs, int enabled)
     float mono[FRAMES], in[FRAMES], gain = gain_of(knobs[0]), out = gain_of(knobs[1]) * running[b].out;
     for (int f = 0; f < FRAMES; f++)
         in[f] = io[2 * f] * gain;
-#ifdef WAVEOD_DESKTOP                /* no core of its own for Full: the big model runs here, with no block of delay */
-    nam_run(full ? running[b].big : running[b].net, in, mono, FRAMES);
-#else
     if (!(full && pipe_process(b, running[b].big, in, mono)))
         nam_run(running[b].net, in, mono, FRAMES);
-#endif
     for (int f = 0; f < FRAMES; f++) {
         float v = mono[f] * out;
         io[2 * f] = io[2 * f + 1] = isfinite(v) ? v : 0.0f;
