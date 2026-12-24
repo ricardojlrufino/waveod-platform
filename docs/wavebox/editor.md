@@ -13,8 +13,12 @@ the group 0xF of `src/editor/wv_msgs.c`, the one waveod Studio uses with the QME
 ## Messages
 
 Those of `wv_msgs.c`, with the same bytes, that the engine can answer: `0x1F000001` info, `02` list, `03` get, `04` put, `05` load, `06` move,
-`07` copy, `08` describe, `29` erase.
+`07` copy, `08` describe, `29` erase, and the live chain: `15` rig, `16` block, `17` catalog, `18` edit.
 
+- **rig / block / catalog / edit** (`0x1F000015..18`) are those of `editor/wv_rig_msgs.c` on the GP engine: a slot is one of its 12 blocks,
+  a cell one of its 12 places, a menu one of its 12 kinds, and a catalog item a model of it. There are no scenes, lanes or preset volume (told as
+  nothing), and a parameter's default is not told by block (its minimum is sent). After its items, the catalog answer carries each one's cost and
+  parameters, for the GP-150's panel.
 - **move** shifts the places between `from` and `to` by one (records of the store, one by one; an empty place stays empty, a factory preset is
   stored where it lands), and the preset in play keeps being the same one, edits included. **copy** of the preset in play takes its edits.
 - **erase** leaves nothing stored in the place: the first places show the factory's preset again, the others are empty.

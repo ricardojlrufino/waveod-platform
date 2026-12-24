@@ -67,6 +67,13 @@ bloco ligado põe a box no lugar da guitarra; desligado, só a pedaleira toca. N
 `direct` (entrada 2, saídas 1/2) soma a box depois da cadeia da pedaleira: medido em 2026-12-16, a cadeia fica muda
 só com o bloco USB Loop ligado, e o som chega à mistura final ~12 dB abaixo do enviado.
 
+## Cópia dos presets de uma pedaleira
+
+    python3 tools/gp150/backup_presets.py DIR [--from 1 --to 12]     # no PC, com a GP-150 (firmware de fábrica) na USB
+
+Um `.prst` por preset em `DIR` (que não pode existir), no formato que o `preset-converter.py` lê. Nada é gravado na pedaleira, mas ler
+um preset o seleciona: edições não salvas nela se perdem. Só Linux.
+
 ## IRs de usuário no CAB
 
 `--ir DIR`: cada `NN-nome.wav` (48 kHz) é um modelo do CAB, tocado pelo motor de IR da fábrica; `NN` (1..20) é o
@@ -161,8 +168,16 @@ os módulos da GP-150 traduzidos para AArch64 (`tools/wavebox/a64pack.py`, carre
 
     panelcli - -- ./wavebox --store data/vfx-arm64-store --card none < tools/wavebox/vfx-arm64.test     # na box
 
-Ainda faltam: NAM e IRs do usuário; no painel, esconder o catálogo de fábrica que ele traz embutido e dar nome à caixa e ao volume em uso. O Cab (16 parâmetros) e o EQ
-paramétrico (18) ficam com os últimos no valor padrão: os presets guardam 15.
+Os modelos NAM (`--nam DIR`) e os IRs do usuário (`--ir DIR`) entram nas listas de AMP e CAB. O CAB não é um módulo traduzido: é o
+motor `engine/cabir` (1024 amostras, Volume, Low Cut e High Cut). O EQ paramétrico (18 parâmetros) fica com os últimos no valor padrão:
+os presets guardam 15.
+
+### Gabinetes de fábrica
+
+    python3 tools/gp150/export_cabs.py "GP-150 Firmware V1.1.1.bin" SAIDA     # 35 WAVs e cabs.tsv; SAIDA não pode existir
+
+Copie o conteúdo de `SAIDA` para `irs/factory/` na box (o `install-box.sh` não faz isso) e reinicie. Entram os 35 ou nenhum, antes dos
+IRs do usuário, na ordem em que os presets os citam. Saem do firmware de fábrica: uso local, sem redistribuir.
 
 Na box, o `waveboxctl` sobe o `wavebox` (64 bits) com os presets em `data/vfx-arm64-store`. O `wavebox-x32` (32 bits, presets em `data/store`)
 não tem mais escolha no `wavebox.conf`: roda-se à mão, por `run-box.sh`.
