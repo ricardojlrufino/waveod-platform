@@ -3,6 +3,15 @@
 export const LANGUAGES = [{"code": "en", "name": "English"}, {"code": "pt-BR", "name": "Português (Brasil)"}, {"code": "es", "name": "Español"}, {"code": "de", "name": "Deutsch"}, {"code": "it", "name": "Italiano"}] as const;
 export type Lang = 'en' | 'pt-BR' | 'es' | 'de' | 'it';
 export type MsgKey =
+  | "vfx.by"
+  | "market.no_answer"
+  | "market.no_build"
+  | "market.failed"
+  | "vfx.browse"
+  | "vfx.popup"
+  | "t3k.pick_hint_folder"
+  | "t3k.saved"
+  | "t3k.which"
   | "tab.vfx"
   | "vfx.sub"
   | "vfx.import"
@@ -2017,8 +2026,17 @@ export const STRINGS: Record<Lang, Record<MsgKey, string>> = {
     "vfx.sub": "Effects imported from .vfx files",
     "vfx.import": "Import VFX…",
     "vfx.none": "No effect imported yet.",
+    "market.no_answer": "The marketplace did not answer.",
+    "market.no_build": "This effect has no build for this computer.",
+    "market.failed": "Marketplace: {error}",
+    "vfx.browse": "Browse marketplace",
+    "vfx.popup": "Allow pop-ups for this page to open the marketplace.",
+    "vfx.by": "by {author}",
     "vfx.done": "{name} imported.",
-    "browser.imported": "importado",
+    "t3k.pick_hint_folder": "Pick one: it is downloaded into your folder and shows in the effects’ menu.",
+    "t3k.saved": "Saved. It is in the effects’ menu.",
+    "t3k.which": "What do you want to look for?",
+    "browser.imported": "imported",
     "py.place_waveod": "waveod",
     "py.place_original": "original",
     "py.err_position": "invalid position",
@@ -3898,8 +3916,17 @@ export const STRINGS: Record<Lang, Record<MsgKey, string>> = {
     "vfx.sub": "Efeitos importados de arquivos .vfx",
     "vfx.import": "Importar VFX…",
     "vfx.none": "Nenhum efeito importado ainda.",
+    "market.no_answer": "O marketplace não respondeu.",
+    "market.no_build": "Este efeito não tem build para este computador.",
+    "market.failed": "Marketplace: {error}",
+    "vfx.browse": "Explorar marketplace",
+    "vfx.popup": "Libere pop-ups para esta página para abrir o marketplace.",
+    "vfx.by": "por {author}",
     "vfx.done": "{name} importado.",
-    "browser.imported": "imported",
+    "t3k.pick_hint_folder": "Escolha um: ele é baixado para a sua pasta e aparece no menu de efeitos.",
+    "t3k.saved": "Salvo. Já está no menu de efeitos.",
+    "t3k.which": "O que você quer procurar?",
+    "browser.imported": "importado",
     "py.place_waveod": "waveod",
     "py.place_original": "original",
     "py.err_position": "posição inválida",
@@ -5779,7 +5806,16 @@ export const STRINGS: Record<Lang, Record<MsgKey, string>> = {
     "vfx.sub": "Efectos importados de archivos .vfx",
     "vfx.import": "Importar VFX…",
     "vfx.none": "Todavía no hay efectos importados.",
+    "market.no_answer": "El marketplace no respondió.",
+    "market.no_build": "Este efecto no tiene build para este ordenador.",
+    "market.failed": "Marketplace: {error}",
+    "vfx.browse": "Explorar marketplace",
+    "vfx.popup": "Permite ventanas emergentes para abrir el marketplace.",
+    "vfx.by": "por {author}",
     "vfx.done": "{name} importado.",
+    "t3k.pick_hint_folder": "Elige uno: se descarga en tu carpeta y aparece en el menú de efectos.",
+    "t3k.saved": "Guardado. Ya está en el menú de efectos.",
+    "t3k.which": "¿Qué quieres buscar?",
     "browser.imported": "importado",
     "py.place_waveod": "waveod",
     "py.place_original": "original",
@@ -7660,8 +7696,17 @@ export const STRINGS: Record<Lang, Record<MsgKey, string>> = {
     "vfx.sub": "Aus .vfx-Dateien importierte Effekte",
     "vfx.import": "VFX importieren…",
     "vfx.none": "Noch kein Effekt importiert.",
+    "market.no_answer": "Der Marketplace hat nicht geantwortet.",
+    "market.no_build": "Dieser Effekt hat keinen Build für diesen Computer.",
+    "market.failed": "Marketplace: {error}",
+    "vfx.browse": "Marketplace durchsuchen",
+    "vfx.popup": "Erlaube Pop-ups, um den Marketplace zu öffnen.",
+    "vfx.by": "von {author}",
     "vfx.done": "{name} importiert.",
-    "browser.imported": "importé",
+    "t3k.pick_hint_folder": "Wähle eines: es wird in deinen Ordner geladen und steht im Effektmenü.",
+    "t3k.saved": "Gespeichert. Es steht im Effektmenü.",
+    "t3k.which": "Was möchtest du suchen?",
+    "browser.imported": "importiert",
     "py.place_waveod": "waveod",
     "py.place_original": "original",
     "py.err_position": "ungültige Position",
@@ -9541,8 +9586,17 @@ export const STRINGS: Record<Lang, Record<MsgKey, string>> = {
     "vfx.sub": "Effetti importati da file .vfx",
     "vfx.import": "Importa VFX…",
     "vfx.none": "Ancora nessun effetto importato.",
+    "market.no_answer": "Il marketplace non ha risposto.",
+    "market.no_build": "Questo effetto non ha una build per questo computer.",
+    "market.failed": "Marketplace: {error}",
+    "vfx.browse": "Esplora il marketplace",
+    "vfx.popup": "Consenti i pop-up per aprire il marketplace.",
+    "vfx.by": "di {author}",
     "vfx.done": "{name} importato.",
-    "browser.imported": "importiert",
+    "t3k.pick_hint_folder": "Scegline uno: viene scaricato nella tua cartella e compare nel menu degli effetti.",
+    "t3k.saved": "Salvato. È nel menu degli effetti.",
+    "t3k.which": "Che cosa vuoi cercare?",
+    "browser.imported": "importato",
     "py.place_waveod": "waveod",
     "py.place_original": "originale",
     "py.err_position": "posizione non valida",

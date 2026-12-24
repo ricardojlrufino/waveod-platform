@@ -32,6 +32,9 @@ export const ICONS = {
   scene: 'M12 4l9 5-9 5-9-5zM3 14.5l9 5 9-5',
   grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
   presets: 'M12 4l9 5-9 5-9-5zM3 14.5l9 5 9-5',
+  // the screens' rail: a chain of two points, a response in bars
+  chain: 'M4 17.5a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0M15 6.5a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0M9 17c6 0 0-10 6-10.5',
+  bars: 'M4 10v4M8 6v12M12 3v18M16 8v8M20 11v2',
   chip: 'M7 7h10v10H7zM9 3v4M15 3v4M9 17v4M15 17v4M3 9h4M3 15h4M17 9h4M17 15h4',
   nam: 'M3 12h3l2-6 3 12 3-9 2 3h5',
   drum: 'M4 9c0-2 3.6-3.5 8-3.5s8 1.5 8 3.5-3.6 3.5-8 3.5S4 11 4 9zM4 9v6c0 2 3.6 3.5 8 3.5s8-1.5 8-3.5V9',

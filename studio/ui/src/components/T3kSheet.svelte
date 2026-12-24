@@ -7,6 +7,7 @@
   import Icon from './Icon.svelte';
   import logo from '../assets/tone3000/tone3000-logo.svg';
   import { SITE, t3k } from '../lib/t3k.svelte';
+  import { studio } from '../lib/store.svelte';
   import { t, tn } from '../lib/i18n.svelte';
   import type { MsgKey } from '../lib/i18n.svelte';
 
@@ -81,7 +82,7 @@
             </button>
           {/each}
         </div>
-        <p class="hint">{nam ? t('t3k.pick_hint_nam') : t('t3k.pick_hint_ir')}</p>
+        <p class="hint">{studio.limited ? t('t3k.pick_hint_folder') : nam ? t('t3k.pick_hint_nam') : t('t3k.pick_hint_ir')}</p>
       {:else}
         <p class="hint">{nam ? t('t3k.no_models_nam') : t('t3k.no_models_ir')}</p>
       {/if}

@@ -13,6 +13,8 @@
 #include <unistd.h>
 #include "desktop.h"
 #include "storage.h"
+#include "t3k.h"
+#include "market.h"
 #include "editor/editor.h"
 #include "engine/audio_engine.h"
 #include "engine/drums.h"
@@ -272,6 +274,8 @@ int main(int argc, char **argv)
         modulation_poll(&rig);
         sysmon_poll();
         desktop_watch(now);
+        t3k_poll();
+        market_poll();
         storage_poll(now);
         if (storage_restart_wanted())
             quit = 1;
@@ -303,6 +307,8 @@ int main(int argc, char **argv)
     }
     engine_suspend();
     desktop_audio_end();
+    t3k_cancel();
+    market_stop();
     printf("audio: %u blocks, %u late\n", (unsigned)audio_blocks(), (unsigned)audio_late_blocks());
     if (storage_restart_wanted())
         storage_exec(argc, argv);

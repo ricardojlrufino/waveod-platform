@@ -1,6 +1,7 @@
 /* waveod-desktop: what its platform files share. */
 #pragma once
 
+#include <stddef.h>
 #include <stdint.h>
 
 /* the flash (flash.c): an 8 MB file laid out like the pedal's; 0 = ok. A new store is made for `rate` (44100 or
@@ -76,9 +77,9 @@ void desktop_window_fail(const char *text);     /* said in a dialog, closed by t
 struct wvfx_desc;
 void desktop_vfx_scan(const char *dir);        /* and its imported/ */
 int desktop_vfx_imported(uint32_t id);
-/* a .vfx text as it would load, without loading it: 0 and its block id, or why not. One with the id of an imported
+/* a .vfx file (0 after it) as it would load, without loading it: 0 and its block id, or why not. One with the id of an imported
    effect is that effect again */
-const char *desktop_vfx_try(const char *text, uint32_t *id);
+const char *desktop_vfx_try(const char *file, size_t size, uint32_t *id);
 void desktop_vfx_clear(void);                   /* unloaded: the engine must not be running */
 /* the block's id of the effect with the GP-150's id `id` in rig menu `menu` */
 uint32_t desktop_vfx_id(int menu, uint32_t id);

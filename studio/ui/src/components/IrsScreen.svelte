@@ -123,11 +123,9 @@
             <button class={s.used ? 'warn' : 'primary'} onclick={() => irs.choose()}>
               <Icon name="upload" size={16} stroke={2.1} /> {s.used ? t('irs.replace_wav') : t('irs.write_wav')}
             </button>
-            {#if !studio.limited}
               <button onclick={() => t3k.begin('ir', (f) => irs.offer(f as IrFile))}>
                 <img class="t3k" src={t3kMark} alt="" /> {t('t3k.browse')}
               </button>
-            {/if}
           </div>
         </section>
       {/if}

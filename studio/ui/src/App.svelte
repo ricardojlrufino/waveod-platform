@@ -96,6 +96,7 @@
 
 <div class="app">
   <TopBar />
+  <div class="side">
   <div class="body">
     {#if !studio.everConnected}
       <ConnectScreen />
@@ -129,6 +130,7 @@
     {/if}
   </div>
   <StatusBar />
+  </div>
   {#if level.open}<LevelDialog />{/if}
   {#if studio.comparing !== null}<CompareSheet />{/if}
   {#if reamp.open}<ReampPanel />{/if}
@@ -141,7 +143,8 @@
 </div>
 
 <style>
-  .app { display: flex; flex-direction: column; height: 100%; min-width: 1100px; }
+  .app { display: flex; height: 100%; min-width: 1100px; }
+  .side { flex: 1; min-width: 0; display: flex; flex-direction: column; padding-top: 12px; }
   .body { flex: 1; display: flex; min-height: 0; }
   main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 </style>

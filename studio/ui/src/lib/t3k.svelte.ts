@@ -4,6 +4,7 @@
 
 import { errorText } from './api';
 import { studio } from './store.svelte';
+import { t } from './i18n.svelte';
 import type { IrFile, NamFile, T3kKind, T3kState } from './types';
 
 export const SITE = 'https://www.tone3000.com';
@@ -83,7 +84,11 @@ class T3k {
       const f = await studio.direct((b) => b.t3kFetch(id));
       const take = this.onfile;
       this.close();
-      take?.(f);
+      if (f) take?.(f);
+      else {                                    // saved into the desktop's folder: it is in the effects' menus
+        await studio.reloadCatalogs([this.kind === 'nam' ? 11 : 6]);
+        studio.say(t('t3k.saved'));
+      }
     } catch (e) {
       studio.say(errorText(e), 'error');
     } finally {

@@ -173,6 +173,8 @@ void storage_poll(uint32_t now_ms)
     rig_library_changed(rig);                   /* the preset's effects found again by their ids, the chain rebuilt */
 }
 
+void storage_changed(void) { chosen = 1; }
+
 void storage_status(char *out, unsigned size)
 {
     int n = snprintf(out, size, "Found: %d effects, %d cabinets, %d user IRs, %d NAM captures.", desktop_vfx_count(),
@@ -220,7 +222,7 @@ const char *storage_vfx_part(uint32_t total, uint32_t offset, const uint8_t *dat
         return 0;
     text[want] = 0;
     uint32_t id = 0;
-    const char *why = desktop_vfx_try(text, &id);
+    const char *why = desktop_vfx_try(text, want, &id);
     if (!why) {                                 /* named by the effect's id: the same one again takes its place */
         char path[STORAGE_PATH + 40], part[STORAGE_PATH + 48];
         snprintf(path, sizeof path, "%s/imported", now.vfx);

@@ -8,6 +8,7 @@
  */
 #define _GNU_SOURCE
 #include <dirent.h>
+#include <glib.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -133,6 +134,66 @@ static uint8_t *container(const char *json, uint32_t *len)
     return 0;
 }
 
+/* a file sealed to this computer (market_helper.py): opened into a new buffer, or 0 (another computer's, or damaged) */
+static uint8_t *unseal(const uint8_t *file, size_t size, uint32_t *len)
+{
+    enum { HEAD = 4 + 16, TAG = 32 };
+    gchar *id = 0;
+    gsize id_len = 0, got = 32;
+    uint8_t key[32], sum[32], block[32];
+    if (size <= HEAD + TAG || (!g_file_get_contents("/etc/machine-id", &id, &id_len, 0) &&
+                               !g_file_get_contents("/var/lib/dbus/machine-id", &id, &id_len, 0)))
+        return 0;
+    g_strchomp(id);
+    GHmac *h = g_hmac_new(G_CHECKSUM_SHA256, (const guchar *)id, strlen(id));
+    g_hmac_update(h, (const guchar *)"waveod-vfx-1", -1);
+    g_hmac_get_digest(h, key, &got);
+    g_hmac_unref(h);
+    g_free(id);
+    const uint8_t *nonce = file + 4, *body = file + HEAD;
+    const size_t n = size - HEAD - TAG;
+    h = g_hmac_new(G_CHECKSUM_SHA256, key, sizeof key);
+    g_hmac_update(h, (const guchar *)"tag", 3);
+    g_hmac_update(h, nonce, 16);
+    g_hmac_update(h, body, (gssize)n);
+    got = 32;
+    g_hmac_get_digest(h, sum, &got);
+    g_hmac_unref(h);
+    if (memcmp(sum, body + n, TAG))
+        return 0;
+    uint8_t *out = malloc(n);
+    for (size_t i = 0; out && i < n; i++) {
+        if (!(i & 31)) {
+            const uint32_t at = (uint32_t)(i / 32);
+            h = g_hmac_new(G_CHECKSUM_SHA256, key, sizeof key);
+            g_hmac_update(h, nonce, 16);
+            g_hmac_update(h, (const guchar *)&at, 4);
+            got = 32;
+            g_hmac_get_digest(h, block, &got);
+            g_hmac_unref(h);
+        }
+        out[i] = body[i] ^ block[i & 31];
+    }
+    if (out)
+        *len = (uint32_t)n;
+    return out;
+}
+
+/* the container of a .vfx file: the file itself (the marketplace's, one build each), or the x86-64 build of a JSON one */
+static uint8_t *container_of(const char *file, size_t size, uint32_t *len)
+{
+    if (size >= 4 && !memcmp(file, "WVS1", 4))
+        return unseal((const uint8_t *)file, size, len);
+    if (size < 4 || memcmp(file, "VFX", 4))
+        return container(file, len);
+    uint8_t *out = malloc(size);
+    if (out) {
+        memcpy(out, file, size);
+        *len = (uint32_t)size;
+    }
+    return out;
+}
+
 /* 0 = added, else why not */
 static const char *add(uint8_t *c, uint32_t n)
 {
@@ -184,10 +245,10 @@ static const char *add(uint8_t *c, uint32_t n)
     return 0;
 }
 
-const char *desktop_vfx_try(const char *text, uint32_t *id)
+const char *desktop_vfx_try(const char *text, size_t size, uint32_t *id)
 {
     uint32_t len = 0;
-    uint8_t *c = container(text, &len);
+    uint8_t *c = container_of(text, size, &len);
     if (!c)
         return "no build for vfx-x86_64";
     if (neffects >= EFFECTS) {
@@ -247,7 +308,7 @@ static void scan(const char *dir, int imported)
         uint8_t *c = 0;
         if (text) {
             text[got] = 0;
-            c = container(text, &len);
+            c = container_of(text, got, &len);
         }
         const char *why = c ? add(c, len) : "no build for vfx-x86_64";
         if (!why)

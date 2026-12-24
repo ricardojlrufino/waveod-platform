@@ -125,7 +125,8 @@ function lanesOf(r: Reader) {
 }
 
 const VFX_INFO = 0x1F000030, VFX_ABOUT = 0x1F000031, VFX_WRITE = 0x1F000032, VFX_RELOAD = 0x1F000033;
-const VFX_IMPORT = 0x1F00002B;
+const VFX_IMPORT = 0x1F00002B, TONE3000 = 0x1F00002C, MARKET = 0x1F00002D;
+export const T3K_OP = { STATE: 0, BEGIN: 1, FETCH: 2, CANCEL: 3 };
 
 export class Pedal {
   readonly link: Link;
@@ -174,6 +175,43 @@ export class Pedal {
       const r = await this.request(VFX_IMPORT, new Builder().u32(file.length).u32(at).u32(part.length).bytes(part).done(), { timeoutMs: 10000 });
       if (new DataView(r.buffer, r.byteOffset, r.byteLength).getInt32(4, true) !== 0) throw new PedalError(cstring(r.subarray(8)));
     }
+  }
+
+  /** waveod-desktop's TONE3000 (T3K_OP): the state is a line of JSON, '' while there is none */
+  async t3k(op: number, arg = 0): Promise<string> {
+    const parts: Uint8Array[] = [];
+    for (let at = 0;;) {
+      const r = await this.request(TONE3000, new Builder().u32(op).u32(arg).u32(at).done(), { timeoutMs: 10000 });
+      const v = new DataView(r.buffer, r.byteOffset, r.byteLength);
+      const part = r.subarray(16);
+      if (v.getInt32(4, true) !== 0) throw new PedalError(new TextDecoder().decode(part));
+      parts.push(part.slice());
+      at += part.length;
+      if (!part.length || at >= v.getUint32(8, true)) break;
+    }
+    const all = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+    parts.reduce((at, p) => (all.set(p, at), at + p.length), 0);
+    return new TextDecoder().decode(all);
+  }
+
+  /** waveod-desktop's marketplace: a command, answered later by the state that carries its number */
+  async market_command(command: string, seq: number) {
+    const text = new TextEncoder().encode(command);
+    const r = await this.request(MARKET, new Builder().u32(1).u32(seq).u32(0).u32(text.length).bytes(text).done(), { timeoutMs: 10000 });
+    if (new DataView(r.buffer, r.byteOffset, r.byteLength).getInt32(4, true) !== 0) throw new PedalError(new TextDecoder().decode(r.subarray(16)));
+  }
+  async market_state(): Promise<string> {
+    const parts: Uint8Array[] = [];
+    for (let at = 0;;) {
+      const r = await this.request(MARKET, new Builder().u32(0).u32(0).u32(at).u32(0).done(), { timeoutMs: 10000 });
+      const part = r.subarray(16);
+      parts.push(part.slice());
+      at += part.length;
+      if (!part.length || at >= new DataView(r.buffer, r.byteOffset, r.byteLength).getUint32(8, true)) break;
+    }
+    const all = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+    parts.reduce((at, p) => (all.set(p, at), at + p.length), 0);
+    return new TextDecoder().decode(all);
   }
 
   /** list the effects again: the box does it in place (the sound goes on); a pedal restarts */

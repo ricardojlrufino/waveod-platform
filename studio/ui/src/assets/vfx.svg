@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="104 246 1040 796" aria-hidden="true">
+  <g fill="none" stroke="#00C5E9" stroke-width="49">
+    <path d="M329 493v-19a96 96 0 0 1 96-96h408a96 96 0 0 1 96 96v19"/>
+    <path d="M329 803v14a91 91 0 0 0 91 91h418a91 91 0 0 0 91-91v-14"/>
+    <path stroke-linecap="round" d="M486 378V270 M627 378V270 M767 378V270 M486 908v110 M627 908v110 M767 908v110"/>
+  </g>
+  <g fill="currentColor"> <!-- white in the drawing; the text's colour, to show on the Light theme too -->
+    <path d="M128 503h89l81 198 150-198h90L335 758c-14 19-28 28-49 28h-11c-22 0-37-10-47-32Z"/>
+    <path d="M420 785 507 570c18-45 53-67 111-67h137c10 0 15 8 11 17l-19 45H626c-18 0-29 9-35 25l-10 24h149l-26 61H556l-46 110Z"/>
+  </g>
+  <path fill="#00BFE8" d="M777 503h85l104 127-180 155h-88l165-156Z"/>
+  <g fill="#FF9D00">
+    <path d="M1012 503h108L974 637l-37-46Z"/>
+    <path d="m976 652 106 133H972l-63-81Z"/>
+  </g>
+</svg>

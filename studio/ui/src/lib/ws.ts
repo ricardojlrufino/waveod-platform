@@ -3,12 +3,15 @@
 // What this backend does not answer is not offered by the screens (store.svelte.ts `limited`).
 
 import type { Backend } from './api';
-import type { CloneSlot, IrFile, IrSlot, LinkStatus, NamFile, PresetDetail, PresetFile } from './types';
+import type { MarketAnswer } from './api';
+import type { CloneSlot, IrFile, IrSlot, LinkStatus, NamFile, PresetDetail, PresetFile , T3kKind, T3kState } from './types';
 import { openWebSocket } from '../../../../studio-web/src/transport/websocket.ts';
 import { Link } from '../../../../studio-web/src/proto/link.ts';
 import { Pedal } from '../../../../studio-web/src/proto/pedal.ts';
 import { Preset, ROUTE, SCENES, CONTROLS, SLOTS, preset_label } from '../../../../studio-web/src/proto/wvpreset.ts';
 import { SLOTS as IR_SLOTS, pack, unpack } from '../../../../studio-web/src/proto/irs.ts';
+import { T3K_OP } from '../../../../studio-web/src/proto/pedal.ts';
+import { t } from './i18n.svelte';
 import { convertIr, findLite, namCapture, slotName } from '../../../../studio-web/src/proto/media.ts';
 
 const RETRY_MS = 1000;
@@ -196,6 +199,63 @@ class DesktopBackend {
     const file = path.slice(path.indexOf('/') + 1);
     return { ...convertIr(this.kept(path), normalize, await this.at48()), path, file, name: slotName(file) };
   }
+  // TONE3000: the flow runs in the program (platform/desktop/t3k.c); here its sign-in window and its states
+  private popup: Window | null = null;
+  private async t3kRead() {
+    const line = await this.p.t3k(T3K_OP.STATE);
+    return (line ? JSON.parse(line) : { state: 'loading' }) as { state: string; url?: string; error?: string; name?: string };
+  }
+  private t3kDrop() { this.popup?.close(); this.popup = null; }
+  async t3kBegin(kind: T3kKind) {
+    this.t3kDrop();
+    this.popup = window.open('', 'tone3000', 'width=520,height=780');      // at once: still the user's click
+    try {
+      await this.p.t3k(T3K_OP.BEGIN, kind === 'ir' ? 1 : 0);
+      for (let k = 0; k < 40; k++) {
+        const s = await this.t3kRead();
+        if (s.state === 'error') throw new Error(t3kError(s.error));
+        if (s.url) {
+          if (this.popup) { this.popup.opener = null; this.popup.location.href = s.url; }
+          else window.open(s.url, '_blank', 'noopener');
+          return { window: !!this.popup };
+        }
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      throw new Error(t3kError('no_answer'));
+    } catch (e) {
+      this.t3kDrop();
+      throw e;
+    }
+  }
+  async t3kState() {
+    const s = await this.t3kRead();
+    if (s.state === 'waiting' && this.popup?.closed) return { state: 'canceled' } as T3kState;
+    if (s.state === 'tone' || s.state === 'error' || s.state === 'canceled') this.t3kDrop();
+    return (s.state === 'error' ? { state: 'error', error: t3kError(s.error) } : s) as T3kState;
+  }
+  async t3kCancel() { this.t3kDrop(); await this.p.t3k(T3K_OP.CANCEL); }
+  async t3kShow() { this.popup?.focus(); }
+  async t3kOpen(url: string) {
+    if (url.startsWith('https://www.tone3000.com')) window.open(url, '_blank', 'noopener');
+  }
+  async t3kFetch(modelId: number) {
+    await this.p.t3k(T3K_OP.FETCH, modelId);
+    for (let k = 0; k < 600; k++) {
+      const s = await this.t3kRead();
+      if (s.state === 'fetch_error' || s.state === 'error') throw new Error(t3kError(s.error));
+      if (s.state === 'fetched') {
+        await new Promise((r) => setTimeout(r, 400));                  // the program reads its folders again
+        return null;
+      }
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    throw new Error(t3kError('no_answer'));
+  }
+  async marketCommand(command: string, seq: number) { await this.p.market_command(command, seq); }
+  async marketState() {
+    const line = await this.p.market_state();
+    return line ? (JSON.parse(line) as MarketAnswer) : null;
+  }
   async importVfx() {
     const f = await this.pick('.vfx');
     if (!f) return null;
@@ -253,4 +313,12 @@ export function desktopBackend(url: string): Backend {
       return async () => { throw new Error(`${String(name)}: not available on the desktop`); };
     },
   }) as unknown as Backend;
+}
+
+/** a flow's error code in words (webapp.Api._t3k_text) */
+function t3kError(code = '') {
+  const known = { access_denied: 'py.t3k_denied', state_mismatch: 'py.t3k_state', http_429: 'py.t3k_busy',
+                  file_too_large: 'py.t3k_too_large', invalid_grant: 'py.t3k_expired', session_expired: 'py.t3k_expired',
+                  http_403: 'py.t3k_private', http_404: 'py.t3k_gone' } as const;
+  return code in known ? t(known[code as keyof typeof known]) : t('py.t3k_failed', { error: code });
 }

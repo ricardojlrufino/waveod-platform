@@ -157,6 +157,8 @@
 #include <string.h>
 #ifdef WAVEOD_DESKTOP
 #include "platform/desktop/storage.h"
+#include "platform/desktop/t3k.h"
+#include "platform/desktop/market.h"
 #include <stdio.h>
 #endif
 #include "platform/sdram_code.h"           /* main-loop code: SDRAM, not ITCM */
@@ -732,6 +734,67 @@ static void vfx_import(const struct msg *m)
     snprintf((char *)out + 8, sizeof out - 8, "%s", why ? why : "");
     reply(m->cmd, out, 8 + (uint32_t)strlen((char *)out + 8) + 1);
 }
+/* 0x1F00002C tone3000 {u32 op, u32 arg, u32 offset} -> {u32 op, i32 error, u32 total, u32 offset, bytes}. op 0: the
+   state (a line of JSON, from `offset`), 1: begin (arg: 1 = IRs), 2: fetch model `arg`, 3: cancel. A refused one
+   carries why in the bytes */
+static void tone3000(const struct msg *m)
+{
+    static uint8_t out[16 + 4096];
+    uint32_t op = msg_word(m, 2), arg = msg_word(m, 3), offset = msg_word(m, 4), total = 0, n = 0;
+    const char *why = 0, *from = 0;
+    if (op == 1)
+        why = t3k_begin(arg != 0);
+    else if (op == 2)
+        why = t3k_fetch(arg);
+    else if (op == 3)
+        t3k_cancel();
+    else
+        from = t3k_state(&total);
+    if (why)
+        from = why, total = (uint32_t)strlen(why), offset = 0;
+    if (from && offset < total)
+        n = total - offset < 4096 ? total - offset : 4096;
+    int32_t err = why ? -1 : 0;
+    memcpy(out, &op, 4);
+    memcpy(out + 4, &err, 4);
+    memcpy(out + 8, &total, 4);
+    memcpy(out + 12, &offset, 4);
+    if (n)
+        memcpy(out + 16, from + offset, n);
+    reply(m->cmd, out, 16 + n);
+}
+/* 0x1F00002D marketplace {u32 op, u32 seq, u32 offset, u32 n, command} -> as 0x1F00002C. op 0: the last answer, 1: a
+   command (market.h) */
+static void marketplace(const struct msg *m)
+{
+    static uint8_t out[16 + 4096];
+    static char command[96];
+    uint32_t op = msg_word(m, 2), seq = msg_word(m, 3), offset = msg_word(m, 4), len = msg_word(m, 5), total = 0, n = 0;
+    const char *why = 0, *from = 0;
+    if (op == 1) {
+        if (m->len < 24 || len >= sizeof command || len > m->len - 24) {
+            why = "a short message";
+        } else {
+            memcpy(command, m->data + 24, len);
+            command[len] = 0;
+            why = market_command(command, seq);
+        }
+    } else {
+        from = market_state(&total);
+    }
+    if (why)
+        from = why, total = (uint32_t)strlen(why), offset = 0;
+    if (from && offset < total)
+        n = total - offset < 4096 ? total - offset : 4096;
+    int32_t err = why ? -1 : 0;
+    memcpy(out, &op, 4);
+    memcpy(out + 4, &err, 4);
+    memcpy(out + 8, &total, 4);
+    memcpy(out + 12, &offset, 4);
+    if (n)
+        memcpy(out + 16, from + offset, n);
+    reply(m->cmd, out, 16 + n);
+}
 #endif
 
 static void erase(const struct msg *m)
@@ -805,6 +868,8 @@ void msg_waveod(const struct msg *m){
     case CMD_WV_METERS: meters_msg(m); break;
 #ifdef WAVEOD_DESKTOP
     case 0x1F00002Bu: vfx_import(m); break;
+    case 0x1F00002Cu: tone3000(m); break;
+    case 0x1F00002Du: marketplace(m); break;
 #endif
 #ifdef WAVEOD_LOCK_TEST
     case CMD_WV_LOCK_TEST: lock_test(m); break;

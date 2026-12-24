@@ -25,7 +25,7 @@ list(APPEND DESKTOP_SOURCES ${BLOCKS} ${PORTS})
 list(REMOVE_DUPLICATES DESKTOP_SOURCES)
 list(APPEND DESKTOP_SOURCES ui/i18n.c ui/i18n_msgs.c net/ws.c
     platform/desktop/main.c platform/desktop/audio.c platform/desktop/flash.c platform/desktop/hw.c platform/desktop/vfx.c platform/desktop/gp150_prst.c
-    platform/desktop/media.c platform/desktop/storage.c
+    platform/desktop/media.c platform/desktop/storage.c platform/desktop/t3k.c platform/desktop/child.c platform/desktop/market.c
     platform/desktop/audio_settings.c platform/desktop/window.c platform/desktop/web.c platform/desktop/watch.c
     platform/linux/a64load.c)
 list(TRANSFORM DESKTOP_SOURCES PREPEND src/)
@@ -52,3 +52,8 @@ target_compile_options(waveod-desktop PRIVATE -march=${WAVEOD_DESKTOP_ARCH} -O2 
     -fno-strict-aliasing -ffp-contract=off
     -Wno-unknown-pragmas -Wno-enum-compare)     # clang pragmas and menu enums of the sources, which gcc remarks
 target_link_libraries(waveod-desktop PRIVATE PkgConfig::GTK3 ALSA::ALSA Threads::Threads m)
+
+# TONE3000's flow, run by the program as a child (platform/desktop/t3k.c): the Studio's own code and its helper
+configure_file(studio/waveod_studio/tone3000.py t3k/tone3000.py COPYONLY)
+configure_file(src/platform/desktop/t3k_helper.py t3k/t3k_helper.py COPYONLY)
+configure_file(src/platform/desktop/market_helper.py t3k/market_helper.py COPYONLY)

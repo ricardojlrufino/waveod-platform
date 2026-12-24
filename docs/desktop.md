@@ -34,6 +34,17 @@ What the Storage page chooses is kept in `~/.config/waveod-desktop/storage` (the
 - **Store** (`--store`; `~/.local/share/waveod-desktop/waveod.bin` if none was chosen): presets, settings and the user IR
   and NAM slots the editor writes. Open one, or make a new one at 48 or 44.1 kHz. The program then starts again by itself.
 - **Import GP-150 presets** (48 kHz) and **Import Matribox factory** (44.1 kHz): as `--import` and `--factory` below.
+- **Marketplace** (**Browse marketplace** on the VFX page): the store itself opens in a tab, as
+  `#/?app=<port>&k=<key>&target=vfx-x86_64`. There the person signs in and buys as always; **Install** downloads in the page
+  (the marketplace's rules decide, as for a pedal by MIDI) and POSTs the file to `t3k/market_helper.py` on 127.0.0.1, which
+  takes it only from the store's origin and with that key. It is written into `imported/`, sealed to this computer: a copy
+  of the file does not load elsewhere. This is an obstacle and not a lock: the program is open source. The program never
+  holds the account. The browser may ask to let the site reach this computer.
+  To try the store's pages without publishing them, put their address in `~/.config/waveod-desktop/market_site`
+  (`http://localhost:5174/marketplace.html`, with `npm run dev:marketplace` running in fx-studio's `frontend/`) and remove
+  the file afterwards.
+- **Cards**: the VFX page shows each imported effect with its cover, author, description and knobs, read by the page from the
+  marketplace's public listings (kept for offline use).
 - **Imported effects**: the web editor's **VFX** page sends a `.vfx` to the program, which checks it and writes it into
   `imported/`, named by its block id (the same effect again takes its place). A `.vfx` in `imported/` inside the effects' folder is loaded after the others and marked
   "imported" in the editor. One with the id of an effect already there is left out.
@@ -107,8 +118,12 @@ the address. It has:
 - **NAM** (`.nam` with an A2-Lite network) and **IRs** (`.wav`): picked and converted in the browser
   (`studio-web/src/proto/media.ts`).
 
+**TONE3000** (the rail's item, or **Browse TONE3000** on the NAM and IRs pages): the flow of [tone3000.md](tone3000.md),
+run by the program with `python3` (`t3k/` beside it: that document's `tone3000.py` and a helper). The sign-in opens in a
+window of the browser, and the model chosen is saved into the NAM or IRs folder, not into a slot.
+
 Not there yet: the controls editor, global settings, favorites and the block clipboard, preset comparison, backup and
-restore, packs (`.wvpack`), installing VFX from the page (they are files in the effects' folder), TONE3000. The server takes one page
+restore, packs (`.wvpack`), installing VFX from the page (they are files in the effects' folder). The server takes one page
 at a time: a second tab takes it over.
 
 A page that is not served by this computer also needs `--ws-origin`.

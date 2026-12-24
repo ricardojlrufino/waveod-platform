@@ -40,6 +40,8 @@ int storage_import(const char *path);                       /* a GP-150 .prst; 0
    imported/ folder, to be read at the next poll. 0 = ok so far, else why not */
 const char *storage_vfx_part(uint32_t total, uint32_t offset, const uint8_t *data, uint32_t n);
 
+void storage_changed(void);                      /* a file was put in a folder: read at the next poll */
+
 /* another store, or the Matribox's factory presets into this one (factory != 0): the program starts again */
 void storage_restart(const struct desktop_storage *s, const char *factory);
 int storage_restart_wanted(void);

@@ -9,6 +9,8 @@ import type {
   ClipModel, Favorite, LevelPlan, LevelResult, LevelUndo, Release, WvlibList, T3kKind, T3kState, CompareResult,
 } from './types';
 
+export interface MarketAnswer { seq: number; n?: number; url?: string; installed_now?: string; name?: string; error?: string }
+
 export interface Backend {
   // the page's own preferences (kept between runs) and its language, for the backend's messages
   prefs(): Promise<Record<string, unknown>>;
@@ -97,6 +99,9 @@ export interface Backend {
   pickIr(): Promise<IrFile | null>;
   /** waveod-desktop only: a .vfx file chosen and sent; its name, or null when none was chosen */
   importVfx?(): Promise<string | null>;
+  /** waveod-desktop only: a marketplace command sent to the program, and its last answer (null: none yet) */
+  marketCommand?(command: string, seq: number): Promise<void>;
+  marketState?(): Promise<MarketAnswer | null>;
   irPreview(path: string, normalize: boolean): Promise<IrFile>;
   writeIr(slot: number, path: string, name: string, normalize: boolean): Promise<IrSlot[]>;
   renameIr(slot: number, name: string): Promise<string[]>;
@@ -105,7 +110,8 @@ export interface Backend {
   t3kState(): Promise<T3kState>;
   t3kCancel(): Promise<void>;
   t3kShow(): Promise<void>;
-  t3kFetch(modelId: number): Promise<NamFile | IrFile>;
+  /** null: waveod-desktop saved it into its folder, there is nothing more to do */
+  t3kFetch(modelId: number): Promise<NamFile | IrFile | null>;
   t3kOpen(url: string): Promise<void>;
   // the GLOBAL screen (protocol 9)
   settings(): Promise<SettingsReply>;
