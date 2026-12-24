@@ -8,7 +8,7 @@ Files from Sonicake, not covered by waveod's MIT licence.
 
 waveod uses it as the base of its update files (`tools/mkfw.py`): the application section is replaced by
 waveod's, and the effect library, the cabinet IRs, the factory presets and the drum machine's sounds and patterns
-come from this file. The same file takes a pedal back to the stock firmware (see the main README).
+come from this file. The same file takes a pedal back to the stock firmware (see [README.waveod.md](../README.waveod.md)).
 
 Copyright Sonicake. It is kept here, unmodified, so that waveod builds and its checks against the original
 (`tools/check_stock.py`, `tools/check_loader.py` and the others that compare with the stock code) work out of

@@ -22,11 +22,61 @@ record it in its stage.
 | Item | What is missing | What to reuse |
 |---|---|---|
 | Global EQ (group 4 of GLOBAL) | waveOD's DSP, ranges and curve at 48 kHz; a new 320×240 screen | "Survey of waveOD", below |
-| USB audio | the GP-150 build has only USB MIDI; descriptors and 48 kHz | `src/usb/usb_audio.c`; [port_notes.md](port_notes.md) (USB) |
+| USB audio | **in the build, untested on the pedal**: 48 kHz, 6 in / 4 out or 8 in / 6 out, with the USB loop (send / return) | `src/usb/usb_audio.c`; [usb_loop.md](usb_loop.md) |
+| USB Audio setting: Dry / Wet for USB L and R | the original firmware lets the owner set each of the left and right USB channels to Dry or Wet; waveOD has no such setting (asked by the owner, 2026-12-16). Screen in GLOBAL, kept with the settings; which of the recording and playback channels it moves is still to be read in the original | the USB audio and loop (`src/board/gp150/audio.c`, `docs/gp150/usb_loop.md`) |
 | waveOD Studio MIDI protocol (control from the computer) | today only update and preset store (`midi_in.c`) | `src/editor/`, `studio/` |
 | NAM and SnapTone captures | the NS block does not load (needs a capture); sending from the computer | `src/nam/` |
 | IR upload | user IRs do not show in the CAB list; sending from the computer | `src/fw/ir_store.c`, `ir_fs.c` |
 | Bluetooth and AUX volume | a setting for each input in GLOBAL | [bluetooth.md](bluetooth.md) |
+
+## Order of work (redone 2026-12-17, to be confirmed by the owner)
+
+The drum machine is out. OpenGP150 (GPL-3.0; waveod is MIT) is only a hardware reference: no code is copied from it.
+This replaces the earlier exclusion of the EXP / FS jack; MIDI over BLE beyond what already receives stays out.
+
+| # | Item | Contents | Starts from |
+|---|---|---|---|
+| 1 | USB audio | merge `feature/gp150-usb-loop` (audio and loop, never tried on the pedal); prove enumeration, update over MIDI, audio and load; then the Dry / Wet setting of USB L / R | `usb_loop.md` |
+| 2 | MIDI control with tables | waveod's control table per preset and global (footswitches and CC): CC over USB, then the CONTROLS screens redrawn for 320×240 | `model/control.c`, `ui/midi_control.c`, `docs/controls.md` |
+| 3 | EXP / FS jack | expression pedal, external footswitches, TRS MIDI IN, all as sources of the same table | `model/expression.c`; OpenGP150 for pins and mux |
+| 4 | Battery and charging | read only first (power controller on LPUART5), settings later | OpenGP150 for the protocol, checked against the original |
+| 5 | Global EQ | as in "Survey of waveOD" | `dsp/global_eq.c` |
+| 6 | NAM / SnapTone and IR upload | captures in NS, user IRs in CAB, sent from the computer | `src/nam/`, `fw/ir_store.c` |
+| 7 | Looper | | `engine/looper.c` |
+
+**Done (2026-12-17)**
+
+- **1. USB audio:** branch merged; emulator checks pass; on the pedal the card enumerates (6 out / 8 in, 48 kHz),
+  records, and the next update over MIDI is the proof left for the update path. **To check by ear:** recording, playback,
+  the loop and the DSP load. Dry / Wet: GLOBAL > USB AUDIO sets recording 1 and 2, wet as made, from the original's REC Mode(L) / (R) screens; that
+  those are recording channels 1 / 2 is inferred from the screens, not read in its code.
+- **2. MIDI control:** menu > MIDI (`ui/gp150/gp_midi.c`): links per preset (saved with it) and global (record 3 of the
+  store's map), block on / off (also inverted), parameter with its two ends, function, scene, nothing; learn; program
+  change loads a preset; CC over USB and BLE. Emulator and simulator only; **to check on the pedal** with a controller.
+  The footswitches stay on the CONTROLS screen; long press and momentary links are not offered.
+
+- **3. EXP / FS jack:** GLOBAL > FOOTSWITCHES, E2: FS1 / FS2 (default), EXP, MIDI IN. EXP, FS1 and FS2 are sources of
+  the same link table (LEARN takes them); a footswitch with no link steps the preset; the pedal's ends are learnt as it
+  moves (one sweep calibrates). ADC1 channel 8, GPIO2.22, LPUART1: from OpenGP150 and the pin tables, **emulator only**.
+  To check on the pedal: each mode, the pedal's direction, the TRS type (A / B) of MIDI IN.
+
+- **4. Battery, read only:** ADC1 channel 14 (divider about 1.96) and GPIO1.11 (charger status); percentage in the top
+  bar and GLOBAL > ABOUT. The power controller on LPUART5 is not spoken to, so there are no USB charge settings yet. To
+  check: the voltage against a meter, the charge curve, GPIO1.11 unplugged.
+
+- **5. Global EQ:** GLOBAL > EQ (`ui/gp150/gp_eq.c`, waveod's `dsp/global_eq.c` at 48 kHz), after the chain and not on
+  Bluetooth / AUX / USB playback. Emulator only; to check on the pedal: the sound and the DSP load with all eight bands.
+
+- **6. NAM captures and user IRs:** [user_slots.md](user_slots.md) (`tools/gp150/slots.py`; NAM in the NS block, IRs in
+  CAB). SnapTone captures are not read. Emulator only for the sound.
+
+- **7. Looper:** GLOBAL > LOOPER (`ui/gp150/gp_looper.c`, waveod's `engine/looper.c` at 48 kHz): A records / plays /
+  overdubs, B stops / plays, B held erases; buffer in the SDRAM at `0x82000000` (about 164 s mono), undo, half speed,
+  reverse, auto record, PRE / POST. No drum sync (no drums), levels not kept. To check on the pedal: the sound.
+
+- **Battery indicator:** a panel on the home bar (cell filled to the level, "NN%", "+" and green while charging; colours and
+  rules as OpenGP150: `ui/gp150/gp_battery.h`). The edit bar keeps the text. Its power controller's flags are not
+  read, so a plug is the charger pin; no blinking animation (OpenGP150 has none, only the "+" and the colours).
 
 **waveOD base: v0.5.0** (since `s21`, 2026-12-13; before v0.2.1; the owner saw `s21` work on the pedal). Branch
 `feature/device-gp150-v050` (merge `ec7dba1`); the old branch `feature/device-gp150` (v0.2.1, `37b6c7f`) stays in

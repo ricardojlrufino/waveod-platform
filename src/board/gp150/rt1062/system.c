@@ -14,6 +14,7 @@
  *   R8 0x81F00000    1 MB write-through (frame buffers, read by the LCD controller)
  * and one region of waveod's own:
  *   R9 0x20278000    last 32 KB of OCRAM non-cacheable (USB queue heads, descriptors, buffers: usb_dcd.c)
+ *   R10 0x82000000   16 MB write-back: the SDRAM above the original's map, the looper's
  */
 #include "board/gp150/rt1062/board.h"
 #include "board/qme200/regs.h"
@@ -30,6 +31,7 @@ static const uint32_t mpu_map[][2] = {
     { 0x80000017u, 0x030b0031u },
     { 0x81f00018u, 0x03020027u },
     { 0x20278019u, 0x0308001du },
+    { 0x8200001au, 0x030b002fu },
 };
 
 void system_early_init(void)

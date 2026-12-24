@@ -36,6 +36,16 @@
  *     change it; BACK returns;
  *   tuner: also A and B pressed together and released within 1 s (held 1 s is still the update mode). The output
  *     is muted; E1 moves the A4 reference; BACK, E0 or a footswitch leaves;
+ *   GLOBAL > EQ: E0 goes through the EQ switch, the eight bands and the level, the curve above; a click turns the one
+ *     highlighted on / off; E1 frequency, E2 Q, E3 gain; BACK returns to GLOBAL. Kept in the flash on leaving;
+ *   GLOBAL > LOOPER: footswitch A records, plays and overdubs in turn, B stops / plays, B held erases, both acting
+ *     as they go down; E0 goes through the same as buttons, UNDO, half speed, reverse and auto record; E1 / E2 record
+ *     and play levels, E3 before or after the chain (while empty). The loop plays on after BACK;
+ *   GLOBAL > USB AUDIO: E1 / E2 what the computer records on channel 1 / 2, the effect's output (WET) or the guitar
+ *     (DRY);
+ *   MIDI (menu): the control changes linked, the preset's (P) then the global ones (G), and + to add one; a click opens
+ *     the link: E0 goes through its lines, E1..E3 change the one highlighted (E2 ten at a time); LEARN takes the next
+ *     CC received, DELETE removes it. The preset's are saved with it (SAVE), the global ones on leaving;
  *   CONTROLS: E0 goes through the blocks of the chain; footswitch A / B gives the block to that foot or takes it
  *     away (a click goes through none, A, B, both); SAVE stores it with the preset;
  *   the tempo is the preset's: GLOBAL > TEMPO (E1; a click of E0 on it taps), and in stomp mode a footswitch with no
@@ -70,7 +80,7 @@
 #define GP_KEYS_PER_ROW 13
 
 enum gp_screen { GP_HOME, GP_EDIT, GP_MODELS, GP_LIST, GP_SAVE, GP_NAME, GP_MENU, GP_FULL, GP_CONTROLS, GP_TUNER,
-                 GP_GLOBAL };
+                 GP_GLOBAL, GP_MIDI, GP_LINK, GP_EQ_SCREEN, GP_LOOPER };
 
 /* focus: the highlighted item of the current screen */
 enum { HOME_MENU, HOME_MODE, HOME_PRESET, HOME_SCENE, HOME_FOOT_A, HOME_FOOT_B,     /* the feet: stomp mode */
@@ -80,10 +90,10 @@ enum { HOME_MENU, HOME_MODE, HOME_PRESET, HOME_SCENE, HOME_FOOT_A, HOME_FOOT_B, 
 enum { EDIT_PLACE, EDIT_ON = EDIT_PLACE + GP_PLACES, EDIT_MODEL, EDIT_FULL, EDIT_PREV, EDIT_NEXT, EDIT_MENU,
        EDIT_HOME, EDIT_NAME, EDIT_SCENE, EDIT_ITEMS };
 enum { SAVE_DEST, SAVE_NAME, SAVE_OK, SAVE_ITEMS };
-enum { MENU_CHAIN, MENU_TUNER, MENU_PRESETS, MENU_CONTROLS, MENU_GLOBAL, MENU_ITEMS };
+enum { MENU_CHAIN, MENU_TUNER, MENU_PRESETS, MENU_CONTROLS, MENU_GLOBAL, MENU_MIDI, MENU_ITEMS };
 enum { FULL_ON, FULL_ROW };             /* then FULL_ROW + n: the rows of values */
 enum { GLOBAL_OUTPUT, GLOBAL_TEMPO, GLOBAL_DISPLAY, GLOBAL_FEET, GLOBAL_TUNER, GLOBAL_BT, GLOBAL_ABOUT, GLOBAL_RESET, GLOBAL_UPDATE,
-       GLOBAL_ITEMS };
+       GLOBAL_EQ, GLOBAL_LOOPER, GLOBAL_USB, GLOBAL_ITEMS };
 #define GP_A4_MIN 430
 #define GP_A4_MAX 450
 #define GP_BRIGHTNESS_MIN 10
@@ -129,6 +139,11 @@ struct gp_state {
     /* of the preset: the routing, waveod's (model/route.h). The places are its cells: 0..5 row 1, 6..11 row 2 */
     int32_t route_mode, split, merge;
     int32_t joint[6];                   /* enum route_joint */
+    int32_t link;                       /* link editor: the line of the list being edited (gp_midi.h) */
+    int32_t learning;                   /* link editor: the next CC received becomes the link's */
+    int32_t links_full;                 /* MIDI list: there is no room for another */
+    int32_t usb_dry;                    /* bit 0 = the computer records L dry, bit 1 = R; 0 = wet, as made */
+    int32_t jack;                       /* enum gp_jack; kept with the settings */
 };
 
 struct gp_status {                      /* filled by the platform */
@@ -141,6 +156,8 @@ struct gp_status {                      /* filled by the platform */
     int32_t tuner_valid, tuner_note, tuner_octave;              /* note: 0 = C .. 11 = B */
     int32_t tuner_cents, tuner_hz10;    /* -50..50; tenths of Hz */
     int32_t bt;                         /* 0 off, 1 asked, 2 on, 3 a computer or phone connected */
+    int32_t battery_mv;                 /* 0 = not known */
+    int32_t charging;                   /* the charger's status pin */
 };
 
 extern struct gp_state gp_state;
@@ -160,8 +177,15 @@ void gp_app_preset(int step);                                   /* -1 / +1, arou
 void gp_app_foot_hold(int foot);
 int gp_app_foot_hold_ms(int foot);
 void gp_app_foot_both(void);
-/* a MIDI control change: 43..54 = the 1st..12th block of the chain off (< 64) / on, as in waveod */
+/* a MIDI control change: what its links say (gp_midi.h), else its fixed meaning as in waveod: 24 / 25 preset down /
+   up, 30 scene, 31 footswitches (0 preset, 1 stomp, else the other), 43..54 the 1st..12th block of the chain off
+   (< 64) / on, 58 tuner, 69 tempo (40 + value, the high bits in 68), 70 tap */
 void gp_app_cc(int cc, int value);
+void gp_app_program(int n);             /* a MIDI program change: preset n (from 0) */
+/* The jack's footswitch n (0 = FS1) pressed, and its expression pedal at 0..127 (heel to toe): their links; a
+   footswitch with none steps the preset (FS1 down, FS2 up). */
+void gp_app_ext(int n);
+void gp_app_pedal(int value);
 void gp_app_bt(void);                   /* the BT key */
 void gp_app_global(void);               /* the GLOBAL key: its screen, again to leave */
 int gp_app_led(int foot);               /* 1 = lit, 0 = dark; -1 = the screen has nothing to say with it */
@@ -204,6 +228,7 @@ int gp_app_by_block(void);
 int gp_app_path(uint8_t order[GP_BLOCKS]);                      /* the blocks as the audio runs them */
 void gp_app_remote_add(int block, int menu, int cell, uint32_t id);     /* a free block into an empty place */
 int gp_app_cost(void);                                          /* DSP cost of the chain */
+int gp_app_battery(int mv);                                     /* a battery voltage as charge, 0..100 % */
 int gp_app_ordinal(int block);                                  /* 1.. among several of its menu, 0 if the only */
 int gp_app_fits(int block, int model);                          /* the chain with it stays within the DSP */
 void gp_app_view(int32_t out[GP_PLACES]);                       /* the chain as shown, a picked block moved */

@@ -13,7 +13,8 @@ cc=aarch64-linux-gnu-gcc
 def="-DWAVEOD_LINUX -DWAVEOD_A64 -DVFX_NATIVE -DFLASH_WV_STORE=0xd00000u -DFLASH_WV_STORE_SIZE=0x80000u"
 inc="-Isrc -Iconfig/gp150 -I/opt/alsa/include -I.local/ver"
 objs=
-for f in engine/gp150/vfx board/gp150/suite board/gp150/bt_suite ui/gp150/gp_app ui/gp150/gp_presets ui/i18n \
+for f in engine/gp150/vfx board/gp150/suite board/gp150/bt_suite ui/gp150/gp_app ui/gp150/gp_presets ui/gp150/gp_midi ui/gp150/gp_eq ui/gp150/gp_battery ui/gp150/gp_looper \
+         engine/looper dsp/global_eq dsp/biquad fw/globals_default ui/i18n \
          ui/i18n_msgs fw/preset_format fw/preset_default fw/preset_controls fw/wv_store fw/wv_preset fw/crc32 \
          platform/linux/flash platform/linux/link net/ws net/midi_ws engine/gp150/box_msgs editor/link editor/lzo platform/linux/audio platform/linux/a64_fx platform/linux/a64load platform/linux/ir platform/linux/ir_conv platform/linux/nam_block platform/linux/settings platform/linux/main \
          model/route model/route_prog engine/chain_prog engine/cabir engine/cabmic engine/cabmic_tables dsp/rfft; do

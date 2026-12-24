@@ -14,6 +14,7 @@
  *   A + B held for one second: outputs muted, back to the update mode.
  */
 #include "board/gp150/board.h"
+#include "platform/midi_hw.h"
 #include "board/gp150/rt1062/board.h"
 #include "board/qme200/regs.h"
 #include "model/tuner.h"
@@ -107,6 +108,56 @@ static void draw(void)
     safety_feed();
 }
 
+/*
+ * The EXP / FS jack. GPIO2.22 switches it between the expression input (low) and the two footswitch inputs (high, as
+ * the original leaves it, and where MIDI IN is read too: LPUART1's pin, muxed with the others in pins.c).
+ */
+#define JACK_SETTLE 20                  /* polls after a change of mode before its inputs are believed */
+static int jack_settle;
+
+void gp_jack(int mode)
+{
+    static int uart_on;
+    gpio_write(GPIO2, 22, mode != JACK_EXP);
+    controls_pedal_enable(mode == JACK_EXP);
+    if (mode == JACK_MIDI && !uart_on) {
+        midi_hw_init();
+        uart_on = 1;
+    }
+    jack_settle = JACK_SETTLE;
+}
+
+/* once per poll */
+static void jack_poll(uint32_t keys)
+{
+    static uint32_t last, stable;
+    static int sent = -1;
+    uint32_t ext = keys >> 11 & 3u;
+    if (jack_settle) {
+        jack_settle--;
+        last = stable = ext;            /* what is held down now was not just pressed */
+        sent = -1;
+        return;
+    }
+    if (gp_state.jack == JACK_MIDI) {
+        midi_trs_poll();
+        return;
+    }
+    if (gp_state.jack == JACK_EXP) {
+        int v = controls_pedal();
+        if (v >= 0 && (sent < 0 || v - sent > 1 || sent - v > 1 || ((v == 0 || v == 127) && v != sent)))
+            gp_app_pedal(sent = v);
+        return;
+    }
+    if (ext == last) {                  /* two equal reads debounce */
+        for (int n = 0; n < 2; n++)
+            if (ext >> n & ~stable >> n & 1u)
+                gp_app_ext(n);
+        stable = ext;
+    }
+    last = ext;
+}
+
 int main(void)
 {
     for (int i = 0; i < 8; i++)
@@ -134,6 +185,7 @@ int main(void)
     int failed = audio_start();
     safety_feed();
     gp_app_init();
+    gp_jack((int)gp_state.jack);
     bt_init();
     bt_want((int)gp_state.bt);
     lcd_init();
@@ -168,9 +220,14 @@ int main(void)
         for (int cc, value; bt_cc(&cc, &value);)
             gp_app_cc(cc, value);
 
+        jack_poll(keys);
         int asked = midi_poll();
         if (asked & MIDI_PRESETS)           /* a preset came from the computer */
             redraw_whole = 1;
+        if (asked & MIDI_SLOTS) {           /* a response or a capture came or went */
+            gp_fx_slots_changed();
+            redraw_whole = 1;
+        }
         if (asked & MIDI_UPDATE) {          /* the computer is about to write a new firmware */
             time_delay_ms(50);              /* for the ACK to leave */
             update_mode();
@@ -182,6 +239,15 @@ int main(void)
             usb_stop();
             audio_stop();
             system_restart();
+        }
+
+        static uint32_t power_at;
+        if (time_ms() - power_at >= 2000u) {
+            power_at = time_ms();
+            int mv = controls_battery_mv(), d = mv - (int)gp_status.battery_mv;
+            if (d > 20 || d < -20 || !gp_status.battery_mv)    /* not to redraw at every millivolt */
+                gp_status.battery_mv = mv;
+            gp_status.charging = (int32_t)(R32(GPIO1 + 8) >> 11 & 1u);
         }
 
         uint32_t v = controls_volume();
@@ -230,6 +296,24 @@ int main(void)
             gp_app_foot_hold(held == KEY_FS_B);
             redraw_whole = 1;
             both = 1;                   /* spent: its release does nothing */
+            pressed_for = 0;
+        }
+        /* the looper takes a footswitch as it goes down: its timing is the loop's. B held erases */
+        if (gp_state.screen == GP_LOOPER) {
+            static uint32_t before, b_for;
+            uint32_t down = feet & ~before;
+            before = feet;
+            if (down & KEY_FS_A)
+                gp_app_foot_a();
+            if (down & KEY_FS_B)
+                gp_app_foot_b();
+            b_for = feet == KEY_FS_B ? b_for + POLL_MS : 0;
+            if (b_for >= GP_STOMP_HOLD_MS && b_for < GP_STOMP_HOLD_MS + POLL_MS)
+                gp_app_foot_hold(1);
+            if (down)
+                redraw_whole = 1;
+            if (feet)
+                both = 1;                   /* spent: nothing on release, no tuner, no hold below */
             pressed_for = 0;
         }
         if (lifted && held) {

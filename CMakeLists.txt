@@ -28,7 +28,7 @@ endif()
 
 # the GP-150's screen: the same sources on the pedal and in its simulator
 file(GLOB GP150_UI_SOURCES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/ui/gp150/fonts/*.c")
-list(APPEND GP150_UI_SOURCES src/model/route.c src/model/route_prog.c src/ui/gp150/gp_ui.c src/ui/gp150/gp_app.c src/ui/gp150/gp_presets.c src/ui/images/icons.c
+list(APPEND GP150_UI_SOURCES src/model/route.c src/model/route_prog.c src/ui/gp150/gp_ui.c src/ui/gp150/gp_app.c src/ui/gp150/gp_presets.c src/ui/gp150/gp_midi.c src/ui/gp150/gp_eq.c src/ui/gp150/gp_battery.c src/ui/gp150/gp_looper.c src/engine/looper.c src/dsp/global_eq.c src/dsp/biquad.c src/fw/globals_default.c src/ui/images/icons.c
      src/ui/i18n.c src/ui/i18n_msgs.c
      src/fw/preset_format.c src/fw/preset_default.c src/fw/preset_controls.c
      src/fw/wv_store.c src/fw/wv_preset.c src/fw/crc32.c)
@@ -115,13 +115,16 @@ if(WAVEOD_FW)
         src/board/gp150/flash.c src/board/qme200/flexspi.c src/board/qme200/fmt.c
         src/board/gp150/bt.c src/board/gp150/bt_link.c src/board/gp150/bt_suite.c
         src/engine/chain_prog.c
-        src/board/gp150/usb.c src/board/gp150/midi_in.c src/board/gp150/suite.c src/engine/gp150/vfx.c src/board/qme200/usb_dcd.c src/usb/usb_midi.c
+        src/board/gp150/usb.c src/board/qme200/midi_hw.c src/board/gp150/midi_in.c src/board/gp150/suite.c src/engine/gp150/vfx.c src/board/gp150/nam.c src/nam/a2.c src/ui/gp150/gp_slots.c src/board/qme200/usb_dcd.c src/usb/usb_midi.c
+        src/usb/usb_device.c src/usb/usb_audio.c src/usb/usb_desc.c
         ${GP150_UI_SOURCES} src/model/tuner.c src/dsp/pitch.c src/dsp/polytune.c src/dsp/rfft.c src/board/qme200/libm.c
         src/board/gp150/main.c src/board/gp150/rt1062/system.c src/board/gp150/rt1062/clock.c src/board/gp150/rt1062/time.c
         src/board/gp150/rt1062/safety.c src/board/qme200/i2c_soft.c src/board/qme200/libc.c)
     set_target_properties(gp150-min PROPERTIES OUTPUT_NAME gp150-min.elf LINK_DEPENDS "${GP150_LD}")
     target_include_directories(gp150-min PRIVATE config/gp150 ${APP_INCLUDES} config/freestanding)
-    target_compile_definitions(gp150-min PRIVATE ${GP150_STORE} PITCH_RATE=24000.0f)
+    target_compile_definitions(gp150-min PRIVATE ${GP150_STORE} PITCH_RATE=24000.0f USB_AUDIO_RATE=48000u USB_IDENT_GP150
+                               BIQUAD_INV_FS=2.0833333e-05f LOOPER_RATE=48000.0f
+                               "LOOPER_STATE=__attribute__((section(\".sdram_bss\")))")
     target_compile_options(gp150-min PRIVATE ${FW_OPT} ${COMMON_FLAGS} ${FW_FLAGS})
     target_link_options(gp150-min PRIVATE -T "${GP150_LD}" -Wl,--gc-sections -Wl,--entry=reset_handler
                         -Wl,-Map=${CMAKE_BINARY_DIR}/gp150-min.map)
@@ -162,9 +165,13 @@ else()
 
     add_executable(gp150-sim EXCLUDE_FROM_ALL ${GP150_UI_SOURCES} src/ui/gp150/sim_main.c src/host/png.c)
     target_include_directories(gp150-sim PRIVATE config/gp150 ${APP_INCLUDES})
-    target_compile_definitions(gp150-sim PRIVATE ${GP150_STORE})
+    target_compile_definitions(gp150-sim PRIVATE ${GP150_STORE} BIQUAD_INV_FS=2.0833333e-05f LOOPER_RATE=48000.0f
+                               WAVEOD_HOST)
     target_compile_options(gp150-sim PRIVATE ${HOST_OPT} ${HOST_UB} ${COMMON_FLAGS} ${HOST_FLAGS})
     target_link_libraries(gp150-sim PRIVATE lvgl_gp150_host)
+    if(NOT WIN32)
+        target_link_libraries(gp150-sim PRIVATE m)
+    endif()
     add_dependencies(gp150-sim waveod_version)
     target_include_directories(gp150-sim PRIVATE "${CMAKE_BINARY_DIR}/generated")
 

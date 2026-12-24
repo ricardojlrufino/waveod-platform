@@ -29,6 +29,8 @@
 #define METER_MS    50
 #define RESTART_MS  300             /* for the answer to leave */
 
+void gp_jack(int mode) { (void)mode; }         /* no EXP / FS jack on the box */
+
 static volatile sig_atomic_t quit;
 
 uint32_t time_ms(void)

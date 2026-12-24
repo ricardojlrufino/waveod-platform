@@ -1,5 +1,9 @@
 /* See gp_app.h. */
 #include "ui/gp150/gp_app.h"
+#include "ui/gp150/gp_midi.h"
+#include "ui/gp150/gp_eq.h"
+#include "ui/gp150/gp_battery.h"
+#include "ui/gp150/gp_looper.h"
 #include "ui/i18n.h"
 #include "engine/chain.h"
 #include "model/route.h"
@@ -28,6 +32,8 @@ static struct {
     int kept, seen;                     /* the preset in the settings, and the one last found in use */
     uint32_t seen_at;
     int active;                         /* a control was touched since the last gp_app_keys */
+    int tempo_high;                     /* CC 68 */
+    int pedal_from;                     /* learning: where the pedal was */
     int controls_home, global_home;     /* CONTROLES / GLOBAL were opened from the home screen: BACK goes there */
     uint32_t e0_at, back_at, turned_at[4];
     uint32_t now, tap_at;               /* the last poll; the last tap of the tempo, 0 = none */
@@ -45,6 +51,13 @@ static void type_key(int i);
 static void open_menu(void);
 static void global_click(void);
 static void open_tuner(void);
+static void set_bpm(int bpm);
+static void tap(uint32_t now);
+static void toggle_stomp(void);
+static int typing(void);
+static void settle(void);
+static void settled(void);
+static void link_touched(int was_global);
 static void close_tuner(void);
 static void go_full(void);
 
@@ -101,6 +114,8 @@ int gp_app_ordinal(int block)
     }
     return n > 1 ? at : 0;
 }
+
+int gp_app_battery(int mv) { return gp_battery_soc(mv); }
 
 /* The chain's DSP with `block` on at `cost` (block -1: as it is). wavebox runs the two lanes of a parallel or dual
    routing on two cores: what counts is what both share plus the heavier lane. */
@@ -250,6 +265,14 @@ static int items(void)
     case GP_SAVE:     return SAVE_ITEMS;
     case GP_GLOBAL:   return GLOBAL_ITEMS;
     case GP_EDIT:     return EDIT_ITEMS;
+    case GP_MIDI:     return gp_midi_items();
+    case GP_EQ_SCREEN: return EQ_ITEMS;
+    case GP_LOOPER:   return LOOPER_ITEMS;
+    case GP_LINK: {
+        uint8_t f[LINK_FIELDS];
+        const struct control *l = gp_midi_link(gp_state.link, 0);
+        return l ? gp_midi_fields(l, f) : 1;
+    }
     default:          return 1;
     }
 }
@@ -279,6 +302,11 @@ static void go_home(void)
         return;
     if (gp_state.screen == GP_GLOBAL || gp_state.screen == GP_TUNER)
         gp_presets_settings_save();
+    if (gp_state.screen == GP_MIDI || gp_state.screen == GP_LINK)
+        gp_presets_midi_save();
+    gp_state.learning = 0;
+    if (gp_state.screen == GP_EQ_SCREEN)
+        gp_presets_eq_save();
     gp_state.screen = GP_HOME;
     gp_state.done = 0;
     gp_state.focus = s.home_focus;
@@ -410,6 +438,7 @@ static void add(int place)
     gp_state.sel = b;
     for (int f = 0; f < 2; f++)
         gp_state.stomp_blocks[f] &= ~(1 << b);
+    gp_midi_forget(b);
     if (!place_from(menu, 1, GP_MENUS) && !place_from(0, 1, GP_MENUS)) {
         cancel_new();
         gp_state.full = GP_NO_MEMORY;
@@ -506,6 +535,21 @@ static void back(void)
         gp_state.screen = GP_EDIT;
         gp_state.focus = EDIT_FULL;
         gp_state.row = 0;
+    } else if (gp_state.screen == GP_EQ_SCREEN) {
+        gp_presets_eq_save();
+        gp_state.screen = GP_GLOBAL;
+        gp_state.focus = GLOBAL_EQ;
+    } else if (gp_state.screen == GP_LOOPER) {
+        gp_state.screen = GP_GLOBAL;
+        gp_state.focus = GLOBAL_LOOPER;
+    } else if (gp_state.screen == GP_LINK) {
+        gp_state.screen = GP_MIDI;
+        gp_state.focus = gp_state.link;
+        gp_state.learning = 0;
+    } else if (gp_state.screen == GP_MIDI) {
+        gp_presets_midi_save();
+        gp_state.screen = GP_MENU;
+        gp_state.focus = MENU_MIDI;
     } else if (gp_state.screen == GP_CONTROLS) {
         gp_state.foot_full = 0;
         if (s.controls_home) {
@@ -585,6 +629,7 @@ static void delete_picked(void)
     gp_fx_enable(b, 0);
     for (int f = 0; f < 2; f++)
         gp_state.stomp_blocks[f] &= ~(1 << b);
+    gp_midi_forget(b);
     gp_fx_assign(b, -1);
 }
 
@@ -650,6 +695,68 @@ static void open_controls(void)
     gp_state.foot_full = 0;
 }
 
+/* line i of the MIDI list: its editor, after adding a link if it is the last */
+static void open_link(int i)
+{
+    gp_state.links_full = 0;
+    if (i == gp_midi_items() - 1) {
+        i = gp_midi_add();
+        if (i < 0) {
+            gp_state.links_full = 1;
+            return;
+        }
+        gp_state.changed = 1;
+    }
+    gp_state.link = i;
+    gp_state.screen = GP_LINK;
+    gp_state.focus = 0;
+}
+
+/* the field under the highlight of the link editor, -1 = none */
+static int link_field(void)
+{
+    uint8_t f[LINK_FIELDS];
+    const struct control *l = gp_midi_link(gp_state.link, 0);
+    return l && gp_state.focus < gp_midi_fields(l, f) ? f[gp_state.focus] : -1;
+}
+
+/* a preset's link changed: there is something to save */
+static void link_touched(int was_global)
+{
+    int global = 0;
+    gp_midi_link(gp_state.link, &global);
+    if (!global || !was_global)
+        gp_state.changed = 1;
+}
+
+static void link_click(void)
+{
+    int f = link_field(), global = 0;
+    if (f == LINK_LEARN) {
+        gp_state.learning = !gp_state.learning;
+        s.pedal_from = -1;
+    } else if (f == LINK_DELETE) {
+        gp_midi_link(gp_state.link, &global);
+        gp_midi_delete(gp_state.link);
+        gp_state.changed |= !global;
+        gp_state.learning = 0;
+        gp_state.screen = GP_MIDI;
+        gp_state.focus = gp_state.link < gp_midi_items() ? gp_state.link : 0;
+    }
+}
+
+static void link_turn(int encoder, int steps)
+{
+    int f = link_field(), global = 0;
+    if (f < 0 || !gp_midi_link(gp_state.link, &global))
+        return;
+    if (encoder == 2 && (f == LINK_CC || f == LINK_MIN || f == LINK_MAX))
+        steps *= 10;
+    gp_state.link = gp_midi_edit(gp_state.link, f, steps);
+    if (f != LINK_LEARN && f != LINK_DELETE)
+        link_touched(global);
+}
+
 static void click(void)
 {
     int f = gp_state.focus, b = focus_block();
@@ -678,6 +785,10 @@ static void click(void)
             open_screen(GP_LIST, 0);
         } else if (f == MENU_CONTROLS) {
             open_controls();
+        } else if (f == MENU_MIDI) {
+            gp_state.screen = GP_MIDI;
+            gp_state.focus = 0;
+            gp_state.links_full = 0;
         } else {
             s.global_home = 0;
             gp_state.screen = GP_GLOBAL;
@@ -689,6 +800,14 @@ static void click(void)
             toggle(gp_state.sel);
     } else if (gp_state.screen == GP_CONTROLS) {
         cycle_feet();
+    } else if (gp_state.screen == GP_LOOPER) {
+        gp_looper_click(f);
+    } else if (gp_state.screen == GP_EQ_SCREEN) {
+        gp_eq_click(f);
+    } else if (gp_state.screen == GP_MIDI) {
+        open_link(f);
+    } else if (gp_state.screen == GP_LINK) {
+        link_click();
     } else if (gp_state.screen == GP_TUNER) {
         close_tuner();
     } else if (gp_state.screen == GP_GLOBAL) {
@@ -809,6 +928,7 @@ void gp_app_init(void)
 {
     gp_state = (struct gp_state){ .screen = GP_HOME, .brightness = 100, .a4 = 440 };
     gp_presets_init();
+    gp_looper_init();
     gp_presets_settings_load();
     i18n_set((int)gp_state.language);
     gp_app_outputs();
@@ -1295,7 +1415,15 @@ static int taps(int foot) { return gp_app_stomp_block(foot, 0) < 0; }
 
 static void global_click(void)
 {
-    if (gp_state.focus == GLOBAL_TEMPO) {
+    if (gp_state.focus == GLOBAL_LOOPER) {
+        gp_presets_settings_save();
+        gp_state.screen = GP_LOOPER;
+        gp_state.focus = LOOPER_REC_ITEM;
+    } else if (gp_state.focus == GLOBAL_EQ) {
+        gp_presets_settings_save();
+        gp_state.screen = GP_EQ_SCREEN;
+        gp_state.focus = EQ_ITEM_ON;
+    } else if (gp_state.focus == GLOBAL_TEMPO) {
         tap(s.now);
     } else if (gp_state.focus == GLOBAL_BT) {
         gp_app_bt();
@@ -1327,6 +1455,12 @@ static void global_turn(int encoder, int steps)
     gp_state.confirm = 0;
     gp_state.done = 0;
     switch (gp_state.focus) {
+    case GLOBAL_USB:
+        if (encoder == 1 || encoder == 2) {
+            int bit = 1 << (encoder - 1);
+            gp_state.usb_dry = steps > 0 ? gp_state.usb_dry | bit : gp_state.usb_dry & ~bit;
+        }
+        break;
     case GLOBAL_OUTPUT: {
         int mono = gp_state.mono_r, off = gp_state.no_cab;
         if (encoder == 1)
@@ -1360,8 +1494,12 @@ static void global_turn(int encoder, int steps)
         }
         break;
     case GLOBAL_FEET:
-        if (encoder == 1)
+        if (encoder == 1) {
             gp_state.stomp = steps > 0;
+        } else if (encoder == 2) {
+            gp_state.jack = clamp(gp_state.jack + (steps > 0 ? 1 : -1), 0, JACK_COUNT - 1);
+            gp_jack((int)gp_state.jack);
+        }
         break;
     case GLOBAL_TUNER:
         if (encoder == 1)
@@ -1420,6 +1558,8 @@ void gp_app_turn(int encoder, int steps, uint32_t now_ms)
         gp_state.confirm = 0;
         gp_state.done = 0;
         gp_state.foot_full = 0;
+        gp_state.learning = 0;
+        gp_state.links_full = 0;
         int n = items(), dir = steps > 0 ? 1 : -1;
         for (int left = steps * dir; left > 0; left--)
             do
@@ -1438,7 +1578,19 @@ void gp_app_turn(int encoder, int steps, uint32_t now_ms)
         global_turn(encoder, steps);
         return;
     }
-    if (gp_state.screen == GP_MENU || gp_state.screen == GP_CONTROLS)
+    if (gp_state.screen == GP_LOOPER) {
+        gp_looper_turn(encoder, steps);
+        return;
+    }
+    if (gp_state.screen == GP_EQ_SCREEN) {
+        gp_eq_turn(gp_state.focus, encoder, steps);
+        return;
+    }
+    if (gp_state.screen == GP_LINK) {
+        link_turn(encoder, steps);
+        return;
+    }
+    if (gp_state.screen == GP_MENU || gp_state.screen == GP_CONTROLS || gp_state.screen == GP_MIDI)
         return;
     if (gp_state.screen == GP_LIST) {
         pick_step(encoder == 3 ? 0 : encoder, steps);
@@ -1543,7 +1695,7 @@ void gp_app_keys(int e0_down, int back_down, int edit_down, int save_down, uint3
 
     if (save_down && !s.save && !gp_state.moving) {
         if (gp_state.screen == GP_HOME || gp_state.screen == GP_EDIT || gp_state.screen == GP_FULL ||
-            gp_state.screen == GP_CONTROLS) {
+            gp_state.screen == GP_CONTROLS || gp_state.screen == GP_MIDI || gp_state.screen == GP_LINK) {
             open_save();
         } else if (gp_state.screen == GP_SAVE) {
             save();
@@ -1623,16 +1775,174 @@ static void stomp_press(int foot)
             toggle(b);
 }
 
-void gp_app_cc(int cc, int value)
+static void set_on(int b, int on)
 {
-    int k = cc - 43;
-    if (k < 0 || k >= gp_app_blocks())
+    if (gp_app_place(b) >= 0 && gp_state.on[b] != on)
+        toggle(b);
+}
+
+static void tuner_as(int on)
+{
+    if (on && gp_state.screen != GP_TUNER && !typing() && !gp_state.moving && gp_state.screen != GP_MODELS &&
+        gp_state.screen != GP_GLOBAL)
+        open_tuner();
+    else if (!on && gp_state.screen == GP_TUNER)
+        close_tuner();
+}
+
+static void preset_step(int step)
+{
+    gp_app_remote_preset((gp_state.preset + step + GP_PRESETS) % GP_PRESETS);
+}
+
+static void run_scene(int scene)
+{
+    if (gp_state.screen == GP_MODELS) {
+        settle();
+        settled();
+    }
+    gp_presets_scene(scene);
+}
+
+static void run_link(const struct control *l, int value)
+{
+    int down = value >= 64;
+    if (l->action == CA_BLOCK) {
+        set_on(l->slot, l->arg ? !down : down);
+    } else if (l->action == CA_PARAM) {
+        if (gp_midi_param(l) >= 0)
+            gp_fx_set_knob(l->slot, gp_fx_param_knob(l->slot, gp_midi_param(l)),
+                           l->off + (l->on - l->off) * (float)value / 127.0f);
+    } else if (!down) {
         return;
-    int b = gp_app_block(k);
+    } else if (l->action == CA_SCENE) {
+        run_scene(l->arg == SCENE_NEXT ? (gp_state.scene + 1) % GP_SCENES :
+                  l->arg == SCENE_PREV ? (gp_state.scene + GP_SCENES - 1) % GP_SCENES : l->arg);
+    } else if (l->action == CA_FN) {
+        if (l->arg == FSF_PRESET_UP || l->arg == FSF_PRESET_DOWN)
+            preset_step(l->arg == FSF_PRESET_UP ? 1 : -1);
+        else if (l->arg == FSF_TAP)
+            tap(s.now);
+        else if (l->arg == FSF_TUNER)
+            tuner_as(gp_state.screen != GP_TUNER);
+        else if (l->arg == FSF_MODE)
+            toggle_stomp();
+    }
+}
+
+/* a footswitch of the jack: each press turns the block or the value the other way */
+static void press_link(const struct control *l)
+{
+    if (l->action == CA_BLOCK) {
+        if (gp_app_place(l->slot) >= 0)
+            toggle(l->slot);
+    } else if (l->action == CA_PARAM) {
+        int k = gp_midi_param(l);
+        if (k < 0)
+            return;
+        struct gp_param p;
+        gp_fx_param(l->slot, k, &p);
+        run_link(l, p.value == l->on ? 0 : 127);
+    } else {
+        run_link(l, 127);
+    }
+}
+
+/* the links of `cc` in the table: whether it has any */
+static int run_links(const struct gp_links *t, int key, int value)
+{
+    int found = 0;
+    for (int i = 0; i < t->n; i++)
+        if (t->c[i].key == key) {
+            found = 1;
+            if (value >= 0)
+                run_link(&t->c[i], value);
+            else
+                press_link(&t->c[i]);
+        }
+    return found;
+}
+
+/* the link editor is waiting for a source: this is it (-1: one that takes no link) */
+static int learned(int key)
+{
+    if (!gp_state.learning || gp_state.screen != GP_LINK)
+        return 0;
+    int global = 0;
+    struct control *l = gp_midi_link(gp_state.link, &global);
+    if (l && key >= 0) {
+        l->key = (uint8_t)key;
+        gp_state.learning = 0;
+        link_touched(global);
+    }
+    return 1;
+}
+
+void gp_app_ext(int n)
+{
+    int key = n ? CK_EXT2 : CK_EXT1;
     s.active = 1;
     gp_state.full = 0;
-    if (gp_state.on[b] != (value >= 64))
-        toggle(b);
+    if (learned(key))
+        return;
+    if (!run_links(&gp_links_preset, key, -1) && !run_links(&gp_links_global, key, -1))
+        preset_step(n ? 1 : -1);
+}
+
+void gp_app_pedal(int value)
+{
+    s.active = 1;
+    gp_state.full = 0;
+    /* learning takes the pedal once it has moved a good way */
+    if (gp_state.learning && gp_state.screen == GP_LINK) {
+        if (s.pedal_from < 0)
+            s.pedal_from = value;
+        else if (value - s.pedal_from > 30 || s.pedal_from - value > 30)
+            learned(CK_EXP2);
+        return;
+    }
+    s.pedal_from = -1;
+    if (!run_links(&gp_links_preset, CK_EXP2, value))
+        run_links(&gp_links_global, CK_EXP2, value);
+}
+
+void gp_app_cc(int cc, int value)
+{
+    s.active = 1;
+    gp_state.full = 0;
+    if (learned(CK_MIDI_CC_OK(cc) ? CK_MIDI + cc : -1))
+        return;
+    if (CK_MIDI_CC_OK(cc) && (run_links(&gp_links_preset, CK_MIDI + cc, value) ||
+                              run_links(&gp_links_global, CK_MIDI + cc, value)))
+        return;
+    int k = cc - 43;
+    if (k >= 0 && k < 12) {
+        if (k < gp_app_blocks())
+            set_on(gp_app_block(k), value >= 64);
+    } else if (cc == 24 || cc == 25) {
+        preset_step(cc == 25 ? 1 : -1);
+    } else if (cc == 30) {
+        if (value < GP_SCENES)
+            run_scene(value);
+    } else if (cc == 31) {
+        if (value > 1 || (value != 0) != (gp_state.stomp != 0))
+            toggle_stomp();
+    } else if (cc == 58) {
+        tuner_as(value >= 64);
+    } else if (cc == 68) {
+        s.tempo_high = value;
+    } else if (cc == 69) {
+        set_bpm(40 + value + 128 * s.tempo_high);
+        s.tempo_high = 0;
+    } else if (cc == 70) {
+        tap(s.now);
+    }
+}
+
+void gp_app_program(int n)
+{
+    s.active = 1;
+    gp_app_remote_preset(n);
 }
 
 static int typing(void)
@@ -1643,6 +1953,10 @@ static int typing(void)
 void gp_app_foot_a(void)
 {
     s.active = 1;
+    if (gp_state.screen == GP_LOOPER) {
+        gp_looper_main();
+        return;
+    }
     if (typing())
         return;
     if (gp_state.screen == GP_HOME) {
@@ -1683,6 +1997,10 @@ static void step_block(int dir)
 void gp_app_foot_b(void)
 {
     s.active = 1;
+    if (gp_state.screen == GP_LOOPER) {
+        gp_looper_other();
+        return;
+    }
     if (gp_state.screen == GP_HOME) {
         if (gp_state.stomp && taps(1))
             tap(s.now);
@@ -1713,6 +2031,11 @@ int gp_app_foot_hold_ms(int foot)
 void gp_app_foot_hold(int foot)
 {
     s.active = 1;
+    if (gp_state.screen == GP_LOOPER) {
+        if (foot)
+            gp_looper_clear();
+        return;
+    }
     if (gp_state.screen == GP_HOME && foot)
         toggle_stomp();
     else
@@ -1743,6 +2066,11 @@ void gp_app_global(void)
         close_tuner();
     if (gp_state.screen == GP_GLOBAL)   /* the tuner was opened over it */
         return;
+    if (gp_state.screen == GP_MIDI || gp_state.screen == GP_LINK)
+        gp_presets_midi_save();
+    gp_state.learning = 0;
+    if (gp_state.screen == GP_EQ_SCREEN)
+        gp_presets_eq_save();
     if (gp_state.screen == GP_HOME)
         s.home_focus = gp_state.focus;
     s.global_home = 1;                  /* BACK: home */

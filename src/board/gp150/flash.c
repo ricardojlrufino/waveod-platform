@@ -8,12 +8,16 @@
 #include "platform/flash.h"
 #include "platform/safety.h"
 #include "ui/gp150/gp_presets.h"
+#include "ui/gp150/gp_slots.h"
 
 #define XIP 0x60000000u
 
 static int inside(uint32_t offset, uint32_t len)
 {
     _Static_assert(VFX_AT == GP_STORE_AT + GP_STORE_SIZE, "one area");
+    _Static_assert(GP_SLOTS_AT >= VFX_END, "after the VFX slots");
+    if (offset >= GP_SLOTS_AT && offset <= GP_SLOTS_AT + GP_SLOTS_SIZE)
+        return len <= GP_SLOTS_AT + GP_SLOTS_SIZE - offset;
     return offset >= GP_STORE_AT && offset <= VFX_END && len <= VFX_END - offset;
 }
 

@@ -6,6 +6,11 @@
  */
 #pragma once
 
+/* 1 / sample rate: the original's 44.1 kHz; a board that runs at another rate defines it */
+#ifndef BIQUAD_INV_FS
+#define BIQUAD_INV_FS 2.2675736545352265e-05f
+#endif
+
 struct biquad_coef {
     float b0, b1, b2, a0, a1, a2;
 };

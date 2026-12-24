@@ -4,7 +4,11 @@
 
 /* w = hz * 2 pi * (1 / fs), multiplied in this order like the original */
 #define TWO_PI  6.2831854820251465f
+#ifdef BIQUAD_INV_FS
+#define INV_FS  BIQUAD_INV_FS
+#else
 #define INV_FS  (AUDIO_RATE == 48000 ? 1.0f / 48000.0f : 2.2675736545352265e-05f)
+#endif
 
 /* The sum before the a0 division, in this order (the compiler fuses it the same way wherever it is written). */
 #define BQ_SUM(x, x1, x2, y1, y2) ((((x) * b0 + (x1) * b1 + (x2) * b2) - (y1) * a1) - (y2) * a2)

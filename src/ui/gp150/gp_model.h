@@ -62,11 +62,15 @@ int gp_fx_params(int block);
 void gp_fx_param(int block, int k, struct gp_param *out);
 int gp_fx_param_knob(int block, int k);         /* its place in gp_fx_knobs (the preset's knob number) */
 int gp_fx_turn(int block, int k, int steps);    /* kept in range and on its steps; whether it changed */
+int gp_fx_param_knob(int block, int k);         /* the place of parameter k in gp_fx_knobs */
 void gp_fx_set(int block, int k, float value);  /* a value as gp_fx_param gave it */
 /* the parameter at place `knob` of gp_fx_knobs, kept in range; whether it changed */
 int gp_fx_set_knob(int block, int knob, float value);
 void gp_fx_knobs(int block, float out[GP_KNOBS]);               /* all the module reads, the hidden ones too */
 void gp_fx_set_knobs(int block, const float in[GP_KNOBS]);
+
+/* a slot of the user's was written or erased (gp_slots.h) */
+void gp_fx_slots_changed(void);
 
 void gp_fx_enable(int block, int on);           /* the module does its own bypass */
 struct chain_prog;
@@ -77,3 +81,6 @@ void gp_fx_mute(int on);                        /* the output faded out around a
 void gp_fx_outputs(int mono_r, int no_cab);
 /* the tempo the synced parameters and the modules follow */
 void gp_fx_tempo(int bpm);
+/* The EXP / FS jack: what is plugged there (enum gp_jack). */
+enum gp_jack { JACK_FS, JACK_EXP, JACK_MIDI, JACK_COUNT };
+void gp_jack(int mode);

@@ -17,7 +17,7 @@ import paths
 from core import flash, library
 from core.emu import BLOCK, ModuleEmu, sine
 from core.project import GP150
-from emu_waveod import A, Pedal, Radio, symbols
+from emu_waveod import A, Pedal, Radio, set_path, symbols
 
 BLOCK_MENU = (5, 0, 1, 2, 4, 7, 8, 9, 10)
 ROOM, PART_ROOM, SLOTS = 7980, (7980 - 80) & ~3, 150
@@ -277,8 +277,7 @@ def main(image_path, elf, files):
             x = sine(220, BLOCK, 0.4, k * BLOCK)
             raw = struct.pack('<128f', *[v for s in x for v in (s, s)])
             for b, m in enumerate(refs):
-                p.uc.mem_write(sym['order'], bytes([b]) + bytes(11))
-                p.uc.mem_write(sym['norder'], b'\1')
+                set_path(p, sym, [b])
                 p.uc.mem_write(io, raw)
                 p.uc.mem_write(aux, raw)
                 p.call_args(sym['fx_process'], (io, aux))

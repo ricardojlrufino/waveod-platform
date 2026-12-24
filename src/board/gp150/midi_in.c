@@ -13,9 +13,11 @@
  * u16 preset from 0, the preset in waveod's format, fw/wv_preset.h). Everything else is ignored, and a message is acted on only when whole and with a
  * good CRC.
  */
+#include "ui/gp150/gp_slots.h"
 #include <string.h>
 #include "board/gp150/board.h"
 #include "board/gp150/suite.h"
+#include "platform/midi_hw.h"
 #include "ui/gp150/gp_app.h"
 #include "ui/gp150/gp_presets.h"
 #include "usb/usb_midi.h"
@@ -23,7 +25,8 @@
 #define FRAME_MAX   260                     /* 119 payload bytes as nibbles and 10 around them */
 #define PART_MAX    119                     /* of an object, in a frame */
 #define SILENT_MS   1000                    /* what we send is not read: no application there */
-#define MESSAGE_MAX (16 + VFX_ROOM)          /* an effect for a slot, its header and the slot's number; a preset is smaller */
+#define MESSAGE_MAX (28 + GP_SLOT_DATA + 4)  /* a response for a slot, with its name; an effect or a preset is smaller */
+_Static_assert(MESSAGE_MAX >= 16 + VFX_ROOM, "an effect for a slot fits");
 
 static uint8_t frame[FRAME_MAX], message[MESSAGE_MAX] __attribute__((section(".sdram_bss")));
 static int frame_len, got, seq_in, seq_out;
@@ -121,6 +124,28 @@ static int handle(void)
         send(sizeof answer, 0, seq_out, answer, sizeof answer);
         seq_out = (seq_out + 1) & 0x7f;
         return status == GP_STORED ? MIDI_PRESETS : 0;
+    } else if (grp == 0x5756 && cmd == 0x0020 && len >= 8 + 4) {
+        /* a slot of the user's (tools/gp150/slots.py): u8 slot, u8 op (0 erase, 1 write, 2 read its header),
+           u16 length, name[16], data. The answer: u16 status (0 = done), u16 0, the header for op 2 */
+        int slot = body[8], op = body[9], n = body[10] | body[11] << 8, status = -1;
+        uint8_t answer[4 + 8 + sizeof(struct gp_slot)] = { 1, 0, 8, 0, 0x56, 0x57, 0x20, 0x00 };
+        const struct gp_slot *h = 0;
+        if (op == 0)
+            status = gp_slot_erase(slot);
+        else if (op == 1 && len >= 8 + 4 + 16 + n)
+            status = gp_slot_write(slot, (const char *)body + 12, body + 28, (uint32_t)n);
+        else if (op == 2 && (h = gp_slot(slot)) != 0)
+            status = 0;
+        answer[8] = status ? 1 : 0;
+        if (h) {
+            memcpy(answer + 12, h, sizeof *h);
+            answer[2] = (uint8_t)(8 + sizeof *h);
+        }
+        int size = 4 + answer[2];
+        answer[1] = crc8(answer + 4, answer[2]);
+        send(size, 0, seq_out, answer, size);
+        seq_out = (seq_out + 1) & 0x7f;
+        return op < 2 ? MIDI_SLOTS : 0;
     } else if (grp == 0x5756 && cmd == 0x0010 && len >= 8 + 6) {
         peek(word(body + 8), body[12] | body[13] << 8);
     } else if (grp == 0x5756 && cmd == 0x0011 && len >= 8 + 8) {
@@ -160,10 +185,41 @@ static int frame_done(void)
     return r;
 }
 
+/* control and program changes, on any channel (running status too); other messages are passed over. One state per
+   port. */
+struct channel { uint8_t status, data, have; };
+
+static void channel_byte(struct channel *c, uint8_t b)
+{
+    if (b >= 0x80) {
+        c->status = b < 0xf0 ? b : 0;
+        c->have = 0;
+    } else if ((c->status & 0xf0) == 0xc0) {
+        gp_app_program(b);
+    } else if ((c->status & 0xf0) == 0xb0) {
+        if (c->have)
+            gp_app_cc(c->data, b);
+        c->data = b;
+        c->have = !c->have;
+    }
+}
+
+void midi_trs_poll(void)
+{
+    static struct channel trs;
+    uint8_t in[64];
+    int n;
+    while ((n = midi_uart_read(in, sizeof in)) > 0)
+        for (int i = 0; i < n; i++)
+            if (in[i] < 0xf8)
+                channel_byte(&trs, in[i]);
+}
+
 int midi_poll(void)
 {
     uint8_t in[64];
     int n, asked = 0;
+    static struct channel usb;
     if (!usb_midi_ready() || usb_midi_tx_stalled_ms() > SILENT_MS)
         suite_close(&suite);
     while ((n = usb_midi_read(in, sizeof in)) > 0)
@@ -171,10 +227,13 @@ int midi_poll(void)
             uint8_t b = in[i];
             if (b >= 0xf8)                  /* real time bytes may come in the middle of anything */
                 continue;
-            if (b == 0xf0)
+            if (b == 0xf0) {
+                channel_byte(&usb, b);
                 frame_len = 0;
-            else if (!frame_len)
+            } else if (!frame_len) {
+                channel_byte(&usb, b);
                 continue;
+            }
             if (frame_len == FRAME_MAX) {
                 frame_len = 0;
                 continue;

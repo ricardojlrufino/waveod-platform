@@ -15,6 +15,7 @@
  *   the second argument is a file that keeps the flash between runs.
  *   without a script on the input: the home and the edit screen.
  */
+#include "ui/gp150/gp_battery.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -147,9 +148,11 @@ int gp_fx_params(int b) { return gp_fx_models(b) ? (menu_of[b] == 11 ? 1 : PARAM
 void gp_fx_param(int b, int k, struct gp_param *out) { *out = params[b][k]; }
 void gp_fx_enable(int b, int on) { (void)b; (void)on; }
 void gp_fx_order(const uint8_t *blocks, int n, const struct chain_prog *prog) { (void)blocks; (void)n; (void)prog; }
+int gp_fx_param_knob(int b, int k) { (void)b; return k; }
 void gp_fx_set(int b, int k, float value) { params[b][k].value = value; }
 void gp_fx_outputs(int mono_r, int no_cab) { (void)mono_r; (void)no_cab; }
 void gp_fx_tempo(int bpm) { (void)bpm; }
+void gp_jack(int mode) { (void)mode; }
 void gp_fx_mute(int on) { (void)on; }
 
 int gp_fx_turn(int b, int k, int steps)
@@ -256,6 +259,18 @@ int main(int argc, char **argv)
             printf("dark %d\n", (int)gp_state.dark);
         } else if (!strcmp(line, "global")) {
             gp_app_global();
+        } else if (sscanf(line, "battery %d", &a) == 1) {
+            gp_status.battery_mv = a;
+        } else if (sscanf(line, "charge %d", &a) == 1) {
+            gp_status.charging = a;
+        } else if (sscanf(line, "soak %d", &a) == 1) {          /* seconds with the voltage and pin as they are */
+            for (int t = 0; t < a; t++)
+                gp_battery_step((int)gp_status.battery_mv, (int)gp_status.charging, now += 1000);
+            printf("battery %d charging %d\n", gp_battery_pct(), gp_battery_charging());
+        } else if (sscanf(line, "ext %d", &a) == 1) {
+            gp_app_ext(a);
+        } else if (sscanf(line, "pedal %d", &a) == 1) {
+            gp_app_pedal(a);
         } else if (!strcmp(line, "bt")) {
             gp_app_bt();
             gp_status.bt = gp_state.bt;                 /* asked; "btstate" says what the module answered */

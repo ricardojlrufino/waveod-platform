@@ -57,6 +57,7 @@ int usb_midi_write(const uint8_t *msg, int len) { return ws_write(msg, len); }
 int usb_midi_tx_free(void) { return ws_tx_free(); }
 uint32_t usb_midi_tx_stalled_ms(void) { return 0; }
 void usb_midi_clock(void) {}
+int usb_audio_return_live(void) { return 0; }     /* no USB Loop: there is no computer on the other side */
 void usb_device_set_mode(enum usb_mode mode) {}
 int usb_audio_play(float *frames, int n) { return 0; }
 void usb_audio_record(const float *frames, int n) {}

@@ -22,7 +22,7 @@ in any order. [Versão em português](pt-br/README.md).
 
 waveod Studio, the app for your computer, edits the same presets with a mouse and does what the pedal cannot do
 alone: loading NAM captures and IRs, installing effects, re-amping, levelling preset volumes, and backing up. See
-[waveod Studio](../../README.md#waveod-studio) in the main README.
+[waveod Studio](../../README.waveod.md#waveod-studio) in the waveOD README.
 
 ## About this manual
 

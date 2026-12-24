@@ -18,6 +18,8 @@ import math
 import os
 import glob
 import pickle
+import random
+import zlib
 import struct
 import sys
 
@@ -82,6 +84,23 @@ def _a_profile(code):
     return bytes(code)
 
 
+# the chain the audio runs: struct path paths[2] of engine/gp150/fx.c, {u8 n, u8 order[12], struct chain_prog prog}
+def path_at(p, sym):
+    return sym['paths'] + 500 * p.uc.mem_read(sym['path_cur'], 1)[0]
+
+
+def set_path(p, sym, order, n=None):
+    """order: up to 12 blocks, first to last, in series; n: how many of them (all by default)"""
+    at = path_at(p, sym)
+    p.uc.mem_write(at, bytes([len(order) if n is None else n]) + bytes(order) + bytes(12 - len(order)))
+    p.uc.mem_write(at + 16, b'\0')                       # prog.n = 0: no lanes
+
+
+def get_order(p, sym):
+    at = path_at(p, sym)
+    return list(p.uc.mem_read(at + 1, p.uc.mem_read(at, 1)[0]))
+
+
 class Screen:
     """ST7789 memory, seen as the original uses it: panel column = screen y, panel row = screen x"""
     W, H = 320, 240
@@ -130,6 +149,7 @@ class Screen:
 
 STORE_AT, STORE_SIZE = 0xd00000, 0x80000                   # GP_STORE_AT of ui/gp150/gp_presets.h
 VFX_AT, VFX_SIZE = 0xd80000, 150 * 0x2000                   # the slots of engine/gp150/vfx.h, right after it
+USER_AT, USER_SIZE = 0xeb0000, 40 * 0x3000                  # ui/gp150/gp_slots.h
 
 
 class Pedal:
@@ -137,7 +157,7 @@ class Pedal:
         self.absent, self.bits, self.addr, self.lines = absent, None, None, (1, 1)   # codec bus: no ACK from `absent`
         self.uc = uc = Uc(UC_ARCH_ARM, UC_MODE_THUMB)
         uc.ctl_set_cpu_model(A.UC_CPU_ARM_MAX)
-        for base, size in ((0, 0x80000), (0x20000000, 0x8000), (0x20200000, 0x80000), (0x80000000, 0x2000000),
+        for base, size in ((0, 0x80000), (0x20000000, 0x8000), (0x20200000, 0x80000), (0x80000000, 0x3000000),
                            (0x40000000, 0x2400000), (0xe0000000, 0x100000), (LIB_FLASH, 0x300000)):
             uc.mem_map(base, size)
         b = htfw.Firmware(image).data('b')
@@ -154,6 +174,8 @@ class Pedal:
         uc.mem_write(0x60000000 + STORE_AT, store or b'\xff' * STORE_SIZE)
         uc.mem_map(0x60000000 + VFX_AT, VFX_SIZE)
         uc.mem_write(0x60000000 + VFX_AT, slots or b'\xff' * VFX_SIZE)
+        uc.mem_map(0x60000000 + USER_AT, USER_SIZE)
+        uc.mem_write(0x60000000 + USER_AT, b'\xff' * USER_SIZE)
         self.flash_ops = []                                # (command, flash offset, bytes)
         self.busy, self.wel, self.intr, self.rx = 0, False, 0, 0
         self.read_while_busy, self.flash_reads = [], 0
@@ -171,6 +193,8 @@ class Pedal:
         self.shift_down, self.shift_at, self.shift_pins = 0, 7, 0     # keys on the shift register
         self.detect = 1                                    # the input on GPIO1.22
         self.pot, self.channel = 4095, None                # VOL knob; channel of the last ADC1 conversion
+        self.pedal, self.uart = 0, []                      # the EXP jack (ADC1 channel 8); bytes on LPUART1
+        self.battery = 0                                    # ADC1 channel 14
         self.enc = [0] * 4                                 # decoder positions (counts)
         self.reset = False
         self.dma_on, self.cleaned = False, set()           # screen: channel 7 requests, D-cache lines cleaned
@@ -210,7 +234,8 @@ class Pedal:
         elif cmd in (0x20, 0x02):
             size = 0x1000 if cmd == 0x20 else n
             self.flash_ops.append((cmd, at, size))
-            if not self.wel or not (STORE_AT <= at and at + size <= VFX_AT + VFX_SIZE) \
+            if not self.wel or not (STORE_AT <= at and at + size <= VFX_AT + VFX_SIZE or
+                                     USER_AT <= at and at + size <= USER_AT + USER_SIZE) \
                     or (cmd == 0x20 and at % 0x1000) or (cmd == 0x02 and (at & 255) + size > 256):
                 raise SystemExit('flash command %#x at %#x, %d bytes, write enable %s' % (cmd, at, size, self.wel))
             if cmd == 0x20:
@@ -287,7 +312,11 @@ class Pedal:
         elif a4 == ADC1 + 0x20:
             v = 1                                          # conversion complete
         elif a4 == ADC1 + 0x24:
-            v = self.pot if self.channel == 12 else 0
+            v = self.pot if self.channel == 12 else self.pedal if self.channel == 8 else self.battery if self.channel == 14 else 0
+        elif a4 == 0x4018402c:                             # LPUART1 WATER: the receive count
+            v = min(len(self.uart), 4) << 24
+        elif a4 == 0x4018401c:
+            v = self.uart.pop(0) if self.uart else 0
         elif ENC1 <= a4 < ENC1 + 0x10000 and a4 & 0x3fff in (0xc, 0x10):
             count = self.enc[(a4 - ENC1) // 0x4000] & 0xffffffff
             v = count & 0xffff0000 if a4 & 0x3fff == 0xc else count & 0xffff     # UPOS is the high half
@@ -592,7 +621,8 @@ def effects(image, sym, check, png):
         menu = menu_of(b)
         return lists[menu][0 if menu == CAB else i]
 
-    check('every block lists its models', [byte('nmodels', b) for b in range(12)] == [count(b) for b in range(12)],
+    check('every block lists its models', [byte('nmodels', b) for b in range(12)] == [count(b) + (b == 4) for b in range(12)],  # the AMP's USB Loop is the pedal's own
+          
           str([byte('nmodels', b) for b in range(12)]))
     check('  and starts with the one asked for', all(entry_of(b, loaded(b)).id == FIRST[b] for b in FIRST)
           and all(loaded(b) == 0 for b in range(12) if b not in FIRST))
@@ -780,12 +810,11 @@ def repeated(p, sym, check, play, menu_of, loaded, count):
             word(base + 28 + 4 * b, 1 if b in order else 0)                       # on
             word(base + 76 + 4 * b, order[b] if b < len(order) else -1)           # chain
             p.call_args(sym['gp_fx_enable'], (b, 1 if b in order else 0))
-        p.uc.mem_write(sym['order'], bytes(order + [0] * (12 - len(order))))
-        p.uc.mem_write(sym['norder'], bytes([len(order)]))
+        set_path(p, sym, order)
         return refused
 
     kept = [menu_of(b) for b in range(12)], bytes(p.uc.mem_read(sym['gp_state'], 172)), \
-        bytes(p.uc.mem_read(sym['order'], 12)), bytes(p.uc.mem_read(sym['norder'], 1))
+        get_order(p, sym)
     for label, menus in (('three drives, two amps, two cabinets', [DST, DST, DST, AMP, AMP, CAB, CAB]),
                          ('two of PRE, WAH, NR, EQ, MOD and VOL', [0, 0, 1, 1, 5, 5, 7, 7, MOD, MOD, 11, 11]),
                          ('two delays and three reverbs', [DLY, DLY, RVB, RVB, RVB])):
@@ -799,14 +828,13 @@ def repeated(p, sym, check, play, menu_of, loaded, count):
     check('more blocks than the memory holds are refused, the others run', 0 < len(refused) < 12,
           '%d of 12 refused' % len(refused))
     play('as many PRE as fit', 40, fresh=range(12))
-    menus, st, order, n = kept
+    menus, st, order = kept
     chain_is([-1] * 12)
     for b, menu in enumerate(menus):
         if menu >= 0:
             p.call_args(sym['gp_fx_assign'], (b, menu))
     p.uc.mem_write(sym['gp_state'], st)
-    p.uc.mem_write(sym['order'], order)
-    p.uc.mem_write(sym['norder'], n)
+    set_path(p, sym, order)
     on = struct.unpack('<12i', st[28:76])
     for b in range(12):
         p.call_args(sym['gp_fx_enable'], (b, on[b]))
@@ -946,8 +974,7 @@ def navigation(p, sym, check, play, lists, cabs, png):
         return blocks_of(p, sym, st())
 
     def word():
-        n = p.uc.mem_read(sym['norder'], 1)[0]
-        return list(p.uc.mem_read(sym['order'], n))
+        return get_order(p, sym)
 
     def cost():
         each = []
@@ -2099,16 +2126,72 @@ def midi_update(image, sym, check):
         return synced, opened, acked
 
     q, host = boot()
+    q.uc.mem_write(sym['_usb_dry'], struct.pack('<i', 3))   # recording 1 / 2 are the guitar here: the checks below say so
     check('the USB controller is running', q.regs.get(emu_usb.USBCMD, 0) & 1)
     device, config, product = host.enumerate()
-    check('enumerates as 84ef:0186 "GP-150", a MIDI port', struct.unpack_from('<HH', device, 8) == (0x84ef, 0x186)
-          and product == 'GP-150' and len(config) == 101, repr((device.hex(), product, len(config))))
+    check('enumerates as 84ef:0186 "GP-150", audio and MIDI (8-In 6-Out)', struct.unpack_from('<HH', device, 8) == (0x84ef, 0x186)
+          and product == 'GP-150' and len(config) == 0x1c5, repr((device.hex(), product, len(config))))
     at, ends = 0, []
     while at < len(config):
         if config[at + 1] == 5:
             ends.append(config[at + 2])
         at += config[at] or len(config)
-    check('  its descriptors add up, endpoints 0x03 and 0x83', at == len(config) and ends == [0x03, 0x83], str(ends))
+    check('  its descriptors add up, endpoints 0x81 and 0x01 (two alternates each), 0x03 and 0x83',
+          at == len(config) and ends == [0x81, 0x81, 0x01, 0x01, 0x03, 0x83], str(ends))
+    rate = host.clock_rate()
+    check('  the audio clock source runs at 48 kHz', rate == 48000, str(rate))
+    check('  the recording interface opens (alternate 2: 24 bits in 4 bytes, 8 channels)', host.set_interface(1, 2))
+    packets = host.record(60)
+    sizes = sorted({len(p) for p in packets})
+    frames = sum(len(p) for p in packets) / 32 / max(1, len(packets))
+    check('  the pedal streams whole 8-channel frames, 6 a microframe on average at 48 kHz',
+          len(packets) >= 30 and all(n % 32 == 0 for n in sizes) and 5.5 <= frames <= 6.5, repr((len(packets), sizes, round(frames, 2))))
+    words = struct.unpack('<%di' % (sum(len(p) for p in packets) // 4), b''.join(packets))
+    rows = [words[i:i + 8] for i in range(0, len(words), 8)]
+    sent = [r for r in rows if any(r)]
+    check('  recording 7 / 8 (the loop\'s send) is the guitar, as on recording 1 / 2',
+          len(sent) > 100 and all(r[6] == r[0] and r[7] == r[1] and r[0] == r[1] for r in sent) and any(r[6] for r in sent),
+          repr((len(sent), sent[:1])))
+    def rms(rows, ch):
+        return (sum(r[ch] ** 2 for r in rows) / len(rows)) ** 0.5
+
+    def rows_of(pk):
+        w = struct.unpack('<%di' % (sum(len(x) for x in pk) // 4), b''.join(pk))
+        return [w[i:i + 8] for i in range(0, len(w), 8)]
+    alone = rows_of(host.record(60))
+    check('  the playback interface opens (alternate 2, 6 channels)', host.set_interface(2, 2))
+    tone = lambda n: (int(0.25 * 980586112 * math.sin(2 * math.pi * 1000 * n / 48000)),) * 2 + (0, 0) + \
+        (int(0.25 * 980586112 * math.sin(2 * math.pi * 1000 * n / 48000)),) * 2     # playback 1 / 2 silent aside, 5 / 6 a tone
+    host.stream(40, tone)                                   # the playback starts when its ring is 80 frames deep
+    looped = rows_of(host.stream(60, tone))
+    check('  with no USB Loop block in the chain the return (playback 5 / 6) is ignored: recording 3 / 4 do not follow the tone',
+          rms(looped, 2) < 3 * max(1, rms(alone, 2)), repr((round(rms(alone, 2)), round(rms(looped, 2)))))
+    check('  the send (recording 7 / 8) and the guitar (1 / 2) do not follow the return',
+          abs(rms(looped, 6) - rms(alone, 6)) < 0.2 * rms(alone, 6) and rms(looped, 6) == rms(looped, 0),
+          repr((round(rms(alone, 6)), round(rms(looped, 6)))))
+    full = int(0.25 * 980586112)
+    sine = lambda n: int(full * math.sin(2 * math.pi * 1000 * n / 48000))
+    host.stream(40, lambda n: (0, 0, sine(n), 0, 0, 0))
+    reamped = rows_of(host.stream(60, lambda n: (0, 0, sine(n), 0, 0, 0)))
+    check('  re-amping: a tone on playback 3 goes into the effect with the guitar (recording 3 / 4 follow it)',
+          rms(reamped, 2) > 1000 * max(1, rms(alone, 2)), repr((round(rms(alone, 2)), round(rms(reamped, 2)))))
+    check('  and it is not the loop\'s send: recording 7 / 8 stay the guitar', rms(reamped, 6) == rms(reamped, 0)
+          and rms(reamped, 6) < 10 * max(1, rms(alone, 6)), repr((round(rms(alone, 6)), round(rms(reamped, 6)))))
+    # the USB Loop block in the chain (the AMP menu's model): the send is the chain up to it, the return takes its place
+    chain = get_order(q, sym)
+    if 11 not in chain:
+        set_path(q, sym, chain[:11] + [11])
+    q.uc.mem_write(sym['is_loop'] + 11, b'\x01')
+    q.uc.mem_write(sym['enabled'] + 11, b'\x01')
+    q.uc.mem_write(sym['knobs'] + 11 * 60, struct.pack('<f', 100.0))
+    host.stream(40, lambda n: (0, 0, 0, 0, sine(n), sine(n)))
+    placed = rows_of(host.stream(60, lambda n: (0, 0, 0, 0, sine(n), sine(n))))
+    check('  the USB Loop block in the chain: the return (playback 5 / 6) comes out at its place, at the tone\'s level',
+          0.7 * full / 2 ** 0.5 < rms(placed, 2) < 1.3 * full / 2 ** 0.5, repr((round(rms(placed, 2)), round(full / 2 ** 0.5))))
+    check('  its send (recording 7 / 8) is the chain up to it, not the guitar, and does not carry the return',
+          rms(placed, 6) < 0.2 * full and rms(placed, 6) != rms(placed, 0), repr((round(rms(placed, 6)), round(rms(placed, 0)))))
+    q.uc.mem_write(sym['is_loop'] + 11, b'\x00')
+    q.uc.mem_write(sym['enabled'] + 11, b'\x00')
     r = ask(host, b'GP-180')
     check('an update request for another model is acknowledged and ignored', r == (True, True, True) and not q.reset, str(r))
     host.send(bytes.fromhex('f07f000000000000f7'))
@@ -2117,6 +2200,32 @@ def midi_update(image, sym, check):
     check('after junk, "enter update" for a GP-150 restarts into the update mode', r == (True, True, True) and q.reset
           and q.regs.get(BOOT_REQUEST) == 0x5a5a5a5a, str(r))
     check('  muted first, as by A + B', q.regs.get(GPIO1, 0) >> 27 & 1 and not q.regs.get(GPIO2, 0) >> 5 & 1)
+
+
+def usb_full_speed(image, sym, check):
+    """a host without high speed (the ESP32-S3 bridge): MIDI-only configuration, 64-byte bulk, and the MIDI port works"""
+    q = Pedal(image)
+    q.audio = False
+    q.replace_clocks(sym)
+    q.run(700, sym)
+    host = emu_usb.Host(q, sym)
+    q.usb.speed = 0
+    device, config, product = host.enumerate()
+    at, ends, ifaces = 0, [], []
+    while at < len(config):
+        if config[at + 1] == 5:
+            ends.append((config[at + 2], struct.unpack_from('<H', config, at + 4)[0]))
+        if config[at + 1] == 4:
+            ifaces.append(config[at + 2])
+        at += config[at] or len(config)
+    check('full speed: the MIDI-only configuration, interfaces 0 (control) and 1 (MIDI), bulk 0x03 / 0x83 of 64 bytes',
+          product == 'GP-150' and len(config) == 0x65 and at == len(config) and ifaces == [0, 1]
+          and ends == [(0x03, 64), (0x83, 64)], repr((product, len(config), ifaces, ends)))
+    check('  and no audio: setting an audio alternate is refused', not host.set_interface(1, 1))
+    link = emu_usb.Link(host)
+    synced = link.sync()
+    opened = link.transact('open', flash.msg_open(), 0x1070)[1] == 0x1070
+    check('  the editor\'s protocol answers over it', synced and opened, repr((synced, opened)))
 
 
 def midi_presets(image, sym, check):
@@ -2178,6 +2287,254 @@ def midi_presets(image, sym, check):
         q.run(300, sym)
         check('the %d presets of the backup folder are all taken' % len(files), len(reports) == len(files),
               str({os.path.basename(f)[:3]: r for f, r in zip(files, reports) if r}))
+
+
+def user_slots(image, sym, check):
+    """a cabinet response and a NAM capture sent over MIDI (tools/gp150/slots.py) are kept and play"""
+    q = Pedal(image)
+    q.replace_clocks(sym)
+    q.run(1500, sym)
+    host = emu_usb.Host(q, sym)
+    host.enumerate()
+    host.set_interface(1, 2)
+    link = emu_usb.Link(host)
+    link.sync()
+
+    def ask(payload):
+        body = struct.pack('<HHHH', 0x5756, 0x20, 0x20, 2) + payload
+        a = link.transact('slot', flash.message(body), 0x20, timeout=10.0, tries=1)[2]
+        return a[4], a[8:]
+
+    def rms():
+        w = host.record(40)
+        x = struct.unpack('<%di' % (sum(len(a) for a in w) // 4), b''.join(w))
+        return (sum(v * v for v in x[2::8]) / max(1, len(x) // 8)) ** 0.5
+
+    def only(menu):
+        q.call_args(sym['gp_fx_assign'], (0, menu))
+        q.call_args(sym['gp_fx_enable'], (0, 1))
+        set_path(q, sym, [0])
+        q.uc.mem_write(sym['running'], struct.pack('<i', 1))
+
+    def of_slot(op, slot, data=b'', name=b''):
+        out = struct.pack('<BBH', slot, op, len(data))
+        return ask(out + name.ljust(16, b'\0') + data if op == 1 else out)
+
+    ir = struct.pack('<2048i', *([8388607 // 4] + [0] * 2047))         # one tap: the input at a quarter
+    ok = of_slot(1, 0, ir, b'Quarter')[0]
+    status, header = of_slot(2, 0)
+    check('slots: a response written over MIDI reads back with its name', ok == 0 and status == 0
+          and header[12:19] == b'Quarter', repr((ok, status, header[:20])))
+    rng = random.Random(1)
+    weights = struct.pack('<1871f', *(rng.uniform(-0.12, 0.12) for _ in range(1871)))
+    capture = struct.pack('<IHHffII', 0x324D414E, 1, 1871, -18.0, 48000.0, zlib.crc32(weights), 0).ljust(0x88, b'\0') + weights
+    check('  and a capture', of_slot(1, 20, capture, b'Random')[0] == 0)
+    q.run(100, sym)
+
+    only(0xffffffff)
+    host.record(150)
+    dry = rms()
+    only(3)
+    host.record(150)
+    nam = rms()
+    loaded = q.uc.mem_read(sym['is_nam'], 1)[0]
+    check('  the NS block runs the capture', loaded == 1 and 0 < nam < 2 ** 29 and abs(nam - dry) > 0.02 * dry,
+          repr((loaded, round(dry), round(nam))))
+    check('  an erased slot is empty', of_slot(0, 20)[0] == 0 and of_slot(2, 20)[0] == 1)
+    q.run(100, sym)
+    check('  and its block lets the signal through', q.uc.mem_read(sym['is_nam'], 1)[0] == 0)
+    check('  nothing was read from the flash while it was busy', not q.read_while_busy, str(q.read_while_busy[:3]))
+
+
+def looper(image, sym, check):
+    """the looper: on its screen the footswitches record, play and stop; B held erases (ui/gp150/gp_looper.h)"""
+    q = Pedal(image)
+    q.replace_clocks(sym)
+    q.run(1500, sym)
+    host = emu_usb.Host(q, sym)
+    host.enumerate()
+    host.set_interface(1, 2)
+    q.uc.mem_write(sym['gp_state'], struct.pack('<i', 14))             # GP_LOOPER
+    q.uc.mem_write(sym['running'], struct.pack('<i', 1))
+
+    def lp():                   # struct lp: cmd, armed, undo_req, auto_rec, state
+        return q.uc.mem_read(sym['lp'] + 4, 1)[0]
+
+    def play(blocks=60):
+        host.record(blocks)
+
+    def press(pin):
+        q.keys = {(GPIO3, pin)}
+        play()
+        q.keys = set()
+        play()
+
+    play()
+    press(2)
+    rec = lp()
+    press(2)
+    playing = lp()
+    check('looper: A records from empty, then plays', (rec, playing) == (4, 3), repr((rec, playing)))
+    press(2)
+    dub = lp()
+    press(3)
+    stopped = lp()
+    check('  A again overdubs, B stops', (dub, stopped) == (5, 1), repr((dub, stopped)))
+    q.keys = {(GPIO3, 3)}
+    play(1100)
+    q.keys = set()
+    play()
+    check('  B held erases', lp() == 0, str(lp()))
+    check('  and nothing else happened: still its screen', state(q, sym)['screen'] == 14, str(state(q, sym)['screen']))
+
+
+def midi_control(image, sym, check):
+    """control and program changes over USB: their fixed meanings, and the preset's links (gp_midi.h) over them"""
+    q = Pedal(image)
+    q.audio = False
+    q.replace_clocks(sym)
+    q.run(1500, sym)
+    host = emu_usb.Host(q, sym)
+    host.enumerate()
+    st = state(q, sym)
+    chain = [b for b in st['chain'] if b >= 0 and b != NS]
+    host.channel(0xb0, 43, 0)
+    off = state(q, sym)['on'][chain[0]]
+    host.channel(0xb3, 43, 127)
+    check('CC 43 over USB: the first block off and on again, on any channel', off == 0 and state(q, sym)['on'][chain[0]] == 1)
+    host.channel(0xc0, 1)
+    check('a program change 1 loads preset 02', state(q, sym)['preset'] == 1, str(state(q, sym)['preset']))
+    host.channel(0xb0, 24, 127)
+    check('CC 24: the preset before', state(q, sym)['preset'] == 0, str(state(q, sym)['preset']))
+
+    def knob(block, n):
+        return struct.unpack('<f', bytes(q.uc.mem_read(sym['knobs'] + 60 * block + 4 * n, 4)))[0]
+
+    def link(cc, action, block, arg, lo=0.0, hi=0.0):
+        return struct.pack('<4Bb3Bff', 0x80 + cc, 7, 0, action, block, arg, 0, 0, lo, hi)
+
+    links = link(80, 3, DST, 0, 10.0, 90.0) + link(43, 2, DST, 0)      # CA_PARAM; CA_BLOCK over a fixed meaning
+    q.uc.mem_write(sym['gp_links_preset'], struct.pack('<i', 2) + links)
+    host.channel(0xb0, 80, 127)
+    top = knob(DST, 0)
+    host.channel(0xb0, 80, 0)
+    check('a parameter link follows its CC from one end of its range to the other', (top, knob(DST, 0)) == (90.0, 10.0),
+          repr((top, knob(DST, 0))))
+    before = state(q, sym)['on']
+    host.channel(0xb0, 43, 0)
+    after = state(q, sym)['on']
+    check('a linked CC does what its link says, not its fixed meaning', after[DST] == 0
+          and [a for i, a in enumerate(after) if i != DST] == [b for i, b in enumerate(before) if i != DST],
+          repr((before, after)))
+    host.channel(0xb0, 43, 127)
+    check('  and the block back on', state(q, sym)['on'][DST] == 1)
+
+
+def size_of(path, name):
+    """the size of a symbol of the ELF"""
+    with open(path, 'rb') as f:
+        e = f.read()
+    shoff = u32(e, 32)
+    shnum, = struct.unpack_from('<H', e, 48)
+    secs = [struct.unpack_from('<10I', e, shoff + 40 * i) for i in range(shnum)]
+    for s in (s for s in secs if s[1] == 2):
+        names = secs[s[6]][4]
+        for j in range(s[5] // 16):
+            nm, _value, size, _info = struct.unpack_from('<IIIB', e, s[4] + 16 * j)
+            if e[names + nm:e.index(b'\0', names + nm)].decode() == name:
+                return size
+
+
+def jack(image, elf, sym, check):
+    """the EXP / FS jack in its three modes: footswitches, expression pedal, MIDI IN"""
+    def boot(mode):
+        q = Pedal(image)
+        q.audio = False
+        q.replace_clocks(sym)
+        q.run(1500, sym)
+        q.uc.mem_write(sym['gp_state'] + q.jack_at, struct.pack('<i', mode))
+        q.call_args(sym['gp_jack'], (mode,))
+        q.run(200, sym)
+        return q
+
+    CK_EXP2 = 14                                           # fw/preset_format.h
+    Pedal.jack_at = size_of(elf, 'gp_state') - 4           # gp_state.jack is the last field
+    q = boot(0)
+    check('jack as footswitches: the switch of the jack as the original leaves it', q.regs.get(GPIO2, 0) >> 22 & 1)
+    for pin, preset in ((20, 1), (19, 0)):
+        q.keys = {(GPIO1, pin)}
+        q.run(100, sym)
+        q.keys = set()
+        q.run(100, sym)
+        check('  external footswitch on GPIO1.%d with no link: preset %02d' % (pin, preset + 1),
+              state(q, sym)['preset'] == preset, str(state(q, sym)['preset']))
+
+    def link(key, action, block, arg, lo=0.0, hi=0.0):
+        head = struct.pack('<4Bb3B', key, 7, 0, action, block, arg, 0, 0)
+        return head + struct.pack('<ff', lo, hi)
+
+    def knob(n):
+        return struct.unpack('<f', bytes(q.uc.mem_read(sym['knobs'] + 60 * DST + 4 * n, 4)))[0]
+
+    q = boot(1)
+    check('jack as expression: GPIO2.22 low', not q.regs.get(GPIO2, 0) >> 22 & 1)
+    q.uc.mem_write(sym['gp_links_preset'], struct.pack('<i', 1) + link(CK_EXP2, 3, DST, 0, 0.0, 100.0))
+    seen = []
+    for raw in (4095, 0, 4095, 2048):
+        q.pedal = raw
+        q.run(600, sym)
+        seen.append(knob(0))
+    check('  the pedal moves its parameter from end to end', seen[0] == 100.0 and seen[1] == 0.0 and seen[2] == 100.0
+          and 45.0 <= seen[3] <= 55.0, str(seen))
+    q = boot(2)
+    check('jack as MIDI IN: the switch back, the port receiving', q.regs.get(GPIO2, 0) >> 22 & 1
+          and q.regs.get(0x40184018, 0) >> 18 & 1)
+    for chunk in (b'\xc0\x01',):
+        q.uart = list(chunk)
+        q.call(sym['lpuart1_irq'])
+        q.run(100, sym)
+    check('  a program change from the jack loads preset 02', state(q, sym)['preset'] == 1, str(state(q, sym)['preset']))
+
+
+def battery(image, elf, sym, check):
+    """the battery voltage from its ADC channel"""
+    q = Pedal(image)
+    q.audio = False
+    q.replace_clocks(sym)
+    q.battery = 2469                                       # 3.90 V at the pack
+    q.run(5000, sym)
+    at = sym['gp_status'] + size_of(elf, 'gp_status') - 8  # battery_mv, charging: the last two
+    mv = struct.unpack('<i', bytes(q.uc.mem_read(at, 4)))[0]
+    check('battery: ADC1 channel 14 read as millivolts', 3880 <= mv <= 3920, str(mv))
+
+
+def equalizer(image, elf, sym, check):
+    """the global EQ after the chain: off it changes nothing, its level halves the output"""
+    q = Pedal(image)
+    q.replace_clocks(sym)
+    q.run(3000, sym)
+
+    def put(on, k, v):
+        q.uc.mem_write(sym['gp_eq'], struct.pack('<i', on))
+        q.uc.mem_write(sym['gp_eq'] + 4 + 4 * k, struct.pack('<f', v))
+    p = struct.unpack('<i31f', bytes(q.uc.mem_read(sym['gp_eq'], size_of(elf, 'gp_eq'))))
+    check('global EQ: off at the factory, its level at 50', p[0] == 0 and p[31] == 50.0, str(p[:2] + p[-1:]))
+    host = emu_usb.Host(q, sym)
+    host.enumerate()
+    host.set_interface(1, 2)
+
+    def rms():
+        w = host.record(40)
+        x = struct.unpack('<%di' % (sum(len(a) for a in w) // 4), b''.join(w))
+        return (sum(v * v for v in x[2::8]) / max(1, len(x) // 8)) ** 0.5
+
+    host.record(60)
+    flat = rms()
+    put(1, 30, 25.0)                                       # on, level 25: half
+    host.record(150)
+    half = rms()
+    check('  on, at level 25 the chain\'s output (recording 3) is halved', flat > 1000 and 0.4 < half / flat < 0.6,
+          repr((round(flat), round(half))))
 
 
 def suite(image, sym, check):
@@ -2294,6 +2651,7 @@ def main(image_path, elf, trace_path, trace2_path, png=None):
     with open(trace2_path, 'rb') as f:
         orig2 = pickle.load(f)
     sym = symbols(elf)
+    sym['_usb_dry'] = sym['gp_state'] + size_of(elf, 'gp_state') - 8    # the field before the last (the jack)
     failures = []
 
     def check(name, ok, detail=''):
@@ -2378,7 +2736,14 @@ def main(image_path, elf, trace_path, trace2_path, png=None):
         print('     screen saved to %s' % png)
     effects(image, sym, check, png)
     midi_update(image, sym, check)
+    usb_full_speed(image, sym, check)
     midi_presets(image, sym, check)
+    midi_control(image, sym, check)
+    jack(image, elf, sym, check)
+    battery(image, elf, sym, check)
+    equalizer(image, elf, sym, check)
+    user_slots(image, sym, check)
+    looper(image, sym, check)
     suite(image, sym, check)
     scenes(image, sym, check, png)
     stomp_and_menu(image, sym, check, png)

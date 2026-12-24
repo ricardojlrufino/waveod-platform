@@ -1,6 +1,12 @@
 /* See gp_ui.h. Coordinates, colours and sizes are those of the approved drawings. */
 #include "ui/gp150/gp_ui.h"
 #include "ui/gp150/gp_app.h"
+#include "ui/gp150/gp_midi.h"
+#include "ui/gp150/gp_eq.h"
+#include "ui/gp150/gp_battery.h"
+#include "ui/gp150/gp_looper.h"
+#include "engine/looper.h"
+#include "dsp/global_eq.h"
 #include "ui/i18n.h"
 #include "ui/images/icons.h"
 #include "ui/theme.h"
@@ -79,6 +85,7 @@ static void presets_create(lv_obj_t *p);
 static void save_create(lv_obj_t *p);
 static void name_create(lv_obj_t *p);
 static void more_create(lv_obj_t *s);
+static void battery_create(lv_obj_t *p);
 static void more_show(int screen);
 static void stomp_show(void);
 static lv_area_t more_focus(int screen, int f);
@@ -107,10 +114,10 @@ static struct {
     lv_obj_t *home, *edit, *models;
     lv_obj_t *list_title, *list_cost;
     struct { lv_obj_t *box, *icon, *text; int block; } line[3][LIST_ROWS];
-    lv_obj_t *meter[2][METERS], *dsp;
+    lv_obj_t *meter[2][METERS], *dsp, *dsp_track;
     int lit[2];
     /* home */
-    lv_obj_t *volume, *bpm, *top_no, *top_name, *hero_no, *hero_name, *sub, *bench, *warning;
+    lv_obj_t *volume, *bpm, *top_no, *top_name, *bat_body, *bat_fill, *bat_nub, *bat_text, *hero_no, *hero_name, *sub, *bench, *warning;
     lv_obj_t *home_scene, *scene_bar[GP_SCENES];
     struct strip home_chain;
     struct cell knob[3];
@@ -139,6 +146,12 @@ static struct {
     lv_obj_t *note, *sharp, *octave, *needle, *hz, *cents, *reference;
     lv_obj_t *item[GLOBAL_ITEMS], *item_text[GLOBAL_ITEMS], *item_icon[GLOBAL_ITEMS];
     lv_obj_t *set_box[3], *set_name[3], *set_value[3], *set_note, *set_more;
+    lv_obj_t *midi, *linked, *midi_note;
+    lv_obj_t *loop, *loop_state, *loop_time, *loop_fill, *loop_item[LOOPER_ITEMS], *loop_text[LOOPER_ITEMS], *loop_value[3];
+    lv_obj_t *eq, *eq_curve, *eq_on, *eq_on_text, *eq_band[EQ_ITEMS - 1], *eq_band_text[EQ_ITEMS - 1];
+    lv_obj_t *eq_title, *eq_box[3], *eq_name[3], *eq_value[3];
+    struct { lv_obj_t *box, *cc, *text, *scope; } midi_line[GP_LINK_SHOWN];
+    struct { lv_obj_t *box, *name, *value; } field[LINK_FIELDS];
     /* on top */
     lv_obj_t *focus, *hold;
 } ui;
@@ -391,11 +404,14 @@ static void home_create(lv_obj_t *p)
     icon(o, &icon_menu, C_TEXT);
     o = frame(p, 31, 2, 28, 27, C_BORDER_OFF, 3);
     ui.mode_icon = icon(o, &icon_mode_preset, C_WHITE);
-    frame(p, 60, 2, 203, 27, C_BORDER_OFF, 3);
+    frame(p, 60, 2, 163, 27, C_BORDER_OFF, 3);
     ui.top_no = at(p, 66, 5, &gp_bold_16, C_ACC, "");
     ui.top_name = at(p, 93, 6, &gp_text_15, C_TEXT, "");
-    ui.bpm = at_right(p, 257, 3, &gp_tag_10, C_OFF, "");
-    ui.volume = at_right(p, 257, 15, &gp_tag_10, C_LABEL, "");
+    lv_label_set_long_mode(ui.top_name, LV_LABEL_LONG_DOT);
+    lv_obj_set_size(ui.top_name, 84, 17);
+    ui.bpm = at_right(p, 217, 3, &gp_tag_10, C_OFF, "");
+    ui.volume = at_right(p, 217, 15, &gp_tag_10, C_LABEL, "");
+    battery_create(p);
     o = frame(p, 265, 2, 23, 27, C_BORDER_OFF, 3);
     ui.home_scene = in(o, &gp_bold_13, C_TEXT, "C1");
     o = frame(p, 290, 2, 28, 27, C_BORDER_OFF, 3);
@@ -450,6 +466,50 @@ static lv_obj_t *chevron(lv_obj_t *parent, int x, int y, int size, int way)     
                 rect(o, way ? size - i : i, across, 2, 1, C_LABEL);
         }
     return o;
+}
+
+/* the battery panel of the home bar: a cell that fills with the level, and the level below it */
+static void battery_create(lv_obj_t *p)
+{
+    frame(p, 225, 2, 38, 27, C_BORDER_OFF, 3);
+    ui.bat_body = frame(p, 231, 6, 20, 9, C_LABEL, 2);
+    ui.bat_fill = rect(p, 233, 8, 0, 5, C_LABEL);
+    ui.bat_nub = rect(p, 251, 8, 2, 5, C_LABEL);
+    ui.bat_text = at(p, 227, 16, &gp_tag_10, C_LABEL, "");
+    lv_obj_set_width(ui.bat_text, 34);
+    lv_obj_set_style_text_align(ui.bat_text, LV_TEXT_ALIGN_CENTER, 0);
+}
+
+/* the level as OpenGP150 draws it: green while charging, red up to 20 %, amber up to 50 %, green above, grey while
+   calibrating; "NN%+" while charging; the fill is 1 to 9 ninths of the cell */
+static uint32_t battery_color(void)
+{
+    int pct = gp_battery_pct();
+    return pct == GP_BATTERY_CALIBRATING ? C_OFF : gp_battery_charging() ? C_TUNED : pct <= 20 ? C_CLIP : pct <= 50 ? 0xF2B544 : C_TUNED;
+}
+
+static void battery_text(char *to, size_t n)
+{
+    int pct = gp_battery_pct();
+    if (pct == GP_BATTERY_CALIBRATING)
+        lv_snprintf(to, n, "--%%");
+    else
+        lv_snprintf(to, n, "%d%%%s", pct, gp_battery_charging() ? "+" : "");
+}
+
+static void battery_show(void)
+{
+    char text[8];
+    uint32_t color = battery_color();
+    int pct = gp_battery_pct();
+    battery_text(text, sizeof text);
+    set_text(ui.bat_text, text);
+    set_color(ui.bat_text, color);
+    lv_obj_set_style_border_color(ui.bat_body, rgb(color), 0);
+    lv_obj_set_style_bg_color(ui.bat_fill, rgb(color), 0);
+    lv_obj_set_style_bg_color(ui.bat_nub, rgb(color), 0);
+    set_width(ui.bat_fill, pct == GP_BATTERY_CALIBRATING ? 0 : LV_CLAMP(1, 16 * pct / 100, 16));
+    show(ui.bat_body, gp_status.battery_mv != 0);
 }
 
 static void edit_create(lv_obj_t *p)
@@ -525,7 +585,7 @@ void gp_ui_create(void)
             ui.meter[m][i] = rect(s, (m ? 160 : 3) + i * 4, 31, 3, 3, C_TRACK);
         ui.lit[m] = 0;
     }
-    rect(s, 284, 31, 33, 3, C_TRACK);
+    ui.dsp_track = rect(s, 284, 31, 33, 3, C_TRACK);
     ui.dsp = rect(s, 284, 31, 0, 3, C_TUNED);
     lv_obj_move_foreground(ui.global);  /* GLOBAL covers the meters */
 
@@ -687,6 +747,9 @@ static void number_text(char *to, int preset, int scene)
     lv_snprintf(to, 8, "%02d%c", preset + 1, 'A' + scene);
 }
 
+static void volume_text(char *to, size_t n);
+static void battery_text(char *to, size_t n);
+
 static void home_show(void)
 {
     char text[96] = "";
@@ -710,6 +773,8 @@ static void home_show(void)
     lv_snprintf(text, sizeof text, "%s%s", gp_app_preset_name(), gp_state.changed ? " *" : "");
     set_text(ui.top_name, text);
     bt_show(ui.home_bt);
+    gp_battery_step((int)gp_status.battery_mv, (int)gp_status.charging, lv_tick_get());
+    battery_show();
     grid_show(&ui.home_chain);
     int used = 0;                       /* the effects that are on, in the order of the chain */
     text[0] = 0;
@@ -766,7 +831,7 @@ static void edit_show(void)
     lv_snprintf(text, sizeof text, "%s%s", gp_app_preset_name(), gp_state.changed ? " *" : "");
     set_text(ui.name, text);
     lv_obj_set_x(ui.name, gp_state.preset >= 99 ? 108 : 100);
-    lv_snprintf(text, sizeof text, "VOL %u", (unsigned)((gp_status.volume * 100 + 127) / 255));
+    volume_text(text, sizeof text);
     set_text(ui.top_volume, text);
     lv_snprintf(text, sizeof text, "C%d", (int)gp_state.scene + 1);
     set_text(ui.scene, text);
@@ -1026,6 +1091,14 @@ void gp_ui_show(void)
         gp_ui_create();
     }
     int screen = gp_state.screen;
+    /* the meters lie over every screen: those with something of their own there hide them */
+    int metered = screen != GP_MIDI && screen != GP_LINK && screen != GP_EQ_SCREEN &&
+                  screen != GP_LOOPER;
+    for (int m = 0; m < 2; m++)
+        for (int i = 0; i < METERS; i++)
+            show(ui.meter[m][i], metered);
+    show(ui.dsp, metered);
+    show(ui.dsp_track, metered);
     show(ui.home, screen == GP_HOME);
     show(ui.edit, screen == GP_EDIT);
     show(ui.models, screen == GP_MODELS);
@@ -1092,20 +1165,20 @@ static void stomp_show(void)
     }
 }
 
-static const struct { int x, y; } tile_at[MENU_ITEMS] = { { 4, 40 }, { 110, 40 }, { 216, 40 }, { 4, 138 }, { 110, 138 } };
+static const struct { int x, y; } tile_at[MENU_ITEMS] = { { 4, 40 }, { 110, 40 }, { 216, 40 }, { 4, 138 }, { 110, 138 }, { 216, 138 } };
 
 static void menu_create(lv_obj_t *p)
 {
-    static const uint16_t names[MENU_ITEMS] = { MSG_GP150_CHAIN, MSG_SHARED_FN_TUNER, MSG_GP150_PRESETS, MSG_GP150_CONTROLS, MSG_GP150_GLOBAL };
+    static const uint16_t names[MENU_ITEMS] = { MSG_GP150_CHAIN, MSG_SHARED_FN_TUNER, MSG_GP150_PRESETS, MSG_GP150_CONTROLS, MSG_GP150_GLOBAL, 0 };
     static const lv_image_dsc_t *const images[MENU_ITEMS] = {
-        &icon_m_chain, &icon_g_tuner, &icon_g_presets, &icon_g_controls, &icon_m_global };
+        &icon_m_chain, &icon_g_tuner, &icon_g_presets, &icon_g_controls, &icon_m_global, &icon_g_io };
     at(p, 8, 8, &gp_label_11, C_LABEL, T(MSG_GP150_MENU));
     for (int i = 0; i < MENU_ITEMS; i++) {
         lv_obj_t *o = frame(p, tile_at[i].x, tile_at[i].y, 100, 94, C_BORDER_OFF, 4);
         ui.tile[i] = o;
         ui.tile_icon[i] = icon(o, images[i], C_LABEL);
         lv_obj_align(ui.tile_icon[i], LV_ALIGN_CENTER, 0, -14);
-        ui.tile_text[i] = label(o, &gp_bold_13, C_TEXT, T(names[i]));
+        ui.tile_text[i] = label(o, &gp_bold_13, C_TEXT, i == MENU_MIDI ? "MIDI" : T(names[i]));
         lv_obj_align(ui.tile_text[i], LV_ALIGN_CENTER, 0, 24);
     }
 }
@@ -1196,9 +1269,9 @@ static void tuner_create(lv_obj_t *p)
 static void global_create(lv_obj_t *p)
 {
     static const uint16_t names[GLOBAL_ITEMS] = { MSG_GP150_OUTPUT, MSG_GP150_TEMPO, MSG_GP150_DISPLAY, MSG_GP150_FOOTSWITCHES, MSG_SHARED_FN_TUNER,
-        MSG_GP150_BLUETOOTH, MSG_GP150_ABOUT, MSG_GP150_RESET, MSG_GP150_UPDATE };
+        MSG_GP150_BLUETOOTH, MSG_GP150_ABOUT, MSG_GP150_RESET, MSG_GP150_UPDATE, MSG_GP150_EQ, MSG_GP150_LOOPER, MSG_GP150_USB_AUDIO };
     static const lv_image_dsc_t *const images[GLOBAL_ITEMS] = {
-        &icon_g_io, &icon_g_latency, &icon_g_display, &icon_g_fs, &icon_g_tuner, &icon_g_bt, &icon_g_system, &icon_g_reset, &icon_g_update };
+        &icon_g_io, &icon_g_latency, &icon_g_display, &icon_g_fs, &icon_g_tuner, &icon_g_bt, &icon_g_system, &icon_g_reset, &icon_g_update, &icon_g_io, &icon_g_io, &icon_g_io };
     lv_obj_set_style_bg_color(p, rgb(C_BG), 0);         /* over the meters of the screens below */
     lv_obj_set_style_bg_opa(p, LV_OPA_COVER, 0);
     at(p, 8, 8, &gp_label_11, C_LABEL, T(MSG_GP150_GLOBAL));
@@ -1233,6 +1306,359 @@ static lv_obj_t *screen_box(lv_obj_t *s)
     return box(s, 0, 0, GP_UI_W, GP_UI_H);
 }
 
+/* ---- MIDI: the links and the editor of one --------------------------------------------------------------- */
+
+#define MIDI_Y 32
+#define MIDI_H 26
+#define FIELD_Y 32
+#define FIELD_H 22
+
+static void midi_create(lv_obj_t *p)
+{
+    lv_obj_set_style_bg_color(p, rgb(C_BG), 0);         /* over the meters of the screens below */
+    lv_obj_set_style_bg_opa(p, LV_OPA_COVER, 0);
+    at(p, 8, 8, &gp_label_11, C_LABEL, T(MSG_GP150_MIDI_TITLE));
+    for (int i = 0; i < GP_LINK_SHOWN; i++) {
+        lv_obj_t *o = frame(p, 3, MIDI_Y + i * MIDI_H, 314, MIDI_H - 2, C_BORDER_OFF, 3);
+        ui.midi_line[i].box = o;
+        ui.midi_line[i].cc = at(o, 6, 4, &gp_bold_13, C_ACC, "");
+        ui.midi_line[i].text = at(o, 62, 4, &gp_body_13, C_TEXT, "");
+        lv_label_set_long_mode(ui.midi_line[i].text, LV_LABEL_LONG_DOT);
+        lv_obj_set_size(ui.midi_line[i].text, 228, 16);
+        ui.midi_line[i].scope = at(o, 298, 5, &gp_label_11, C_LABEL, "");
+    }
+    rect(p, 0, 216, GP_UI_W, 1, C_LINE);
+    ui.midi_note = at(p, 8, 222, &gp_label_11, C_OFF, "");
+}
+
+static void linked_create(lv_obj_t *p)
+{
+    lv_obj_set_style_bg_color(p, rgb(C_BG), 0);         /* over the meters of the screens below */
+    lv_obj_set_style_bg_opa(p, LV_OPA_COVER, 0);
+    at(p, 8, 8, &gp_label_11, C_LABEL, T(MSG_GP150_LINK_TITLE));
+    for (int i = 0; i < LINK_FIELDS; i++) {
+        lv_obj_t *o = frame(p, 3, FIELD_Y + i * FIELD_H, 314, FIELD_H - 1, C_BORDER_OFF, 3);
+        ui.field[i].box = o;
+        ui.field[i].name = at(o, 6, 4, &gp_label_11, C_LABEL, "");
+        ui.field[i].value = at(o, 112, 2, &gp_body_13, C_TEXT, "");
+        lv_label_set_long_mode(ui.field[i].value, LV_LABEL_LONG_DOT);
+        lv_obj_set_size(ui.field[i].value, 196, 16);
+    }
+}
+
+static const char *fn_name(int fn)
+{
+    return fn == FSF_PRESET_DOWN ? T(MSG_GP150_PRESET_DOWN) : fn == FSF_PRESET_UP ? T(MSG_GP150_PRESET_UP) :
+           fn == FSF_TAP ? T(MSG_GP150_TAP_TEMPO) : fn == FSF_TUNER ? T(MSG_SHARED_FN_TUNER) :
+           fn == FSF_MODE ? T(MSG_GP150_PRESET_STOMP) : "-";
+}
+
+static const char *act_name(int act)
+{
+    static const uint16_t names[ACT_COUNT] = { MSG_GP150_ACT_BLOCK, MSG_GP150_ACT_BLOCK_INV, MSG_GP150_ACT_PARAM,
+                                               MSG_GP150_ACT_FN, MSG_GP150_ACT_SCENE, MSG_GP150_ACT_NONE };
+    return T(names[act]);
+}
+
+/* what the link acts on, "-" = a block that is not in the chain */
+static void target_text(char *to, size_t n, const struct control *l)
+{
+    char tag[TAG_LEN];
+    if (l->action == CA_FN) {
+        lv_snprintf(to, n, "%s", fn_name(l->arg));
+    } else if (l->action == CA_SCENE) {
+        if (l->arg == SCENE_NEXT || l->arg == SCENE_PREV)
+            lv_snprintf(to, n, "%s", l->arg == SCENE_NEXT ? T(MSG_GP150_SCENE_NEXT) : T(MSG_GP150_SCENE_PREV));
+        else
+            lv_snprintf(to, n, "%c", 'A' + l->arg % GP_SCENES);
+    } else if (l->slot >= 0 && l->slot < GP_BLOCKS && gp_app_place(l->slot) >= 0) {
+        lv_snprintf(to, n, "%s · %s", tag_of(tag, l->slot), gp_fx_name(l->slot));
+    } else {
+        lv_snprintf(to, n, "-");
+    }
+}
+
+/* the parameter's name, and a value of it as the link holds it */
+static void param_text(char *name, size_t n, char *value, size_t nv, const struct control *l, float v)
+{
+    int k = gp_midi_param(l);
+    lv_snprintf(name, n, "-");
+    lv_snprintf(value, nv, "-");
+    if (k < 0)
+        return;
+    struct gp_param p;
+    gp_fx_param(l->slot, k, &p);
+    lv_snprintf(name, n, "%s", p.name);
+    p.value = v;
+    value_text(value, nv, &p);
+}
+
+static void source_text(char *to, size_t n, int key)
+{
+    int src = gp_midi_source(key);
+    if (src < SRC_EXP)
+        lv_snprintf(to, n, "CC %d", src);
+    else
+        lv_snprintf(to, n, "%s", src == SRC_EXP ? "EXP" : src == SRC_FS1 ? "FS1" : "FS2");
+}
+
+static void link_text(char *to, size_t n, const struct control *l)
+{
+    char target[48], name[24], value[12], tag[TAG_LEN];
+    if (l->action == CA_NOTHING) {
+        lv_snprintf(to, n, "%s", T(MSG_GP150_ACT_NONE));
+    } else if (l->action == CA_PARAM && gp_midi_param(l) >= 0) {
+        param_text(name, sizeof name, value, sizeof value, l, l->off);
+        lv_snprintf(to, n, "%s · %s", tag_of(tag, l->slot), name);
+    } else {
+        target_text(target, sizeof target, l);
+        lv_snprintf(to, n, "%s%s", l->action == CA_SCENE ? "> " : "", target);
+    }
+}
+
+static void midi_show(void)
+{
+    int n = gp_midi_items(), first = gp_state.focus - (GP_LINK_SHOWN - 1);
+    first = first < 0 ? 0 : first;
+    for (int i = 0; i < GP_LINK_SHOWN; i++) {
+        int at_line = first + i, global = 0;
+        show(ui.midi_line[i].box, at_line < n);
+        if (at_line >= n)
+            continue;
+        const struct control *l = gp_midi_link(at_line, &global);
+        char cc[12] = "", text[72] = "";
+        if (l) {
+            source_text(cc, sizeof cc, l->key);
+            link_text(text, sizeof text, l);
+        } else {
+            lv_snprintf(text, sizeof text, "%s", T(MSG_GP150_MIDI_ADD));
+        }
+        set_text(ui.midi_line[i].cc, cc);
+        set_text(ui.midi_line[i].text, text);
+        set_text(ui.midi_line[i].scope, l ? global ? "G" : "P" : "");
+    }
+    set_text(ui.midi_note, gp_state.links_full ? T(MSG_GP150_MIDI_FULL) : T(MSG_GP150_MIDI_NOTE));
+    set_color(ui.midi_note, gp_state.links_full ? C_CLIP : C_LABEL);
+}
+
+static void linked_show(void)
+{
+    static const uint16_t names[LINK_FIELDS] = { 0, MSG_GP150_LINK_SCOPE, MSG_GP150_LINK_ACTION, MSG_GP150_LINK_TARGET,
+                                                 MSG_GP150_LINK_PARAM, MSG_GP150_LINK_MIN, MSG_GP150_LINK_MAX, 0, 0 };
+    int global = 0;
+    const struct control *l = gp_midi_link(gp_state.link, &global);
+    uint8_t fields[LINK_FIELDS];
+    int n = l ? gp_midi_fields(l, fields) : 0;
+    for (int i = 0; i < LINK_FIELDS; i++) {
+        show(ui.field[i].box, i < n);
+        if (i >= n)
+            continue;
+        int f = fields[i];
+        char value[72] = "", param[24], low[12];
+        uint32_t ink = C_TEXT;
+        if (f == LINK_CC)
+            source_text(value, sizeof value, l->key);
+        else if (f == LINK_SCOPE)
+            lv_snprintf(value, sizeof value, "%s", global ? T(MSG_GP150_SCOPE_GLOBAL) : T(MSG_GP150_SCOPE_PRESET));
+        else if (f == LINK_ACTION)
+            lv_snprintf(value, sizeof value, "%s", act_name(gp_midi_act(l)));
+        else if (f == LINK_TARGET)
+            target_text(value, sizeof value, l);
+        else if (f == LINK_PARAM)
+            param_text(value, sizeof value, low, sizeof low, l, l->off);
+        else if (f == LINK_MIN || f == LINK_MAX)
+            param_text(param, sizeof param, value, sizeof value, l, f == LINK_MIN ? l->off : l->on);
+        else if (f == LINK_LEARN)
+            lv_snprintf(value, sizeof value, "%s", gp_state.learning ? T(MSG_GP150_LINK_WAITING) : T(MSG_GP150_LINK_LEARN));
+        else
+            lv_snprintf(value, sizeof value, "%s", T(MSG_GP150_LINK_DELETE));
+        if (f == LINK_LEARN)
+            ink = gp_state.learning ? C_TUNED : C_ACC;
+        else if (f == LINK_DELETE)
+            ink = C_CLIP;
+        set_text(ui.field[i].name, f == LINK_CC ? T(MSG_GP150_LINK_SOURCE) : names[f] ? T(names[f]) : "");
+        set_text(ui.field[i].value, value);
+        set_color(ui.field[i].value, ink);
+    }
+}
+
+/* ---- the global EQ --------------------------------------------------------------------------------------- */
+
+#define EQ_POINTS 60
+#define CURVE_X 10
+#define CURVE_Y 56
+#define CURVE_W 300
+#define CURVE_H 104                     /* +-20 dB */
+#define BAND_X(i) (3 + (i) * 35)
+#define EQ_BOX_Y 189
+
+static lv_point_precise_t eq_points[EQ_POINTS];
+
+static void eq_create(lv_obj_t *p)
+{
+    static const char *const band[EQ_ITEMS - 1] = { "LC", "LS", "1", "2", "3", "4", "HS", "HC", "LV" };
+    lv_obj_set_style_bg_color(p, rgb(C_BG), 0);         /* over the meters of the screens below */
+    lv_obj_set_style_bg_opa(p, LV_OPA_COVER, 0);
+    at(p, 8, 8, &gp_label_11, C_LABEL, T(MSG_GP150_EQ_TITLE));
+    ui.eq_on = frame(p, 266, 3, 48, 22, C_BORDER_OFF, 3);
+    lv_obj_set_style_bg_opa(ui.eq_on, LV_OPA_COVER, 0);
+    ui.eq_on_text = in(ui.eq_on, &gp_bold_13, C_TEXT, "");
+    for (int i = 0; i < EQ_ITEMS - 1; i++) {
+        ui.eq_band[i] = frame(p, BAND_X(i), 29, 33, 20, C_BORDER_OFF, 3);
+        lv_obj_set_style_bg_opa(ui.eq_band[i], LV_OPA_COVER, 0);
+        ui.eq_band_text[i] = in(ui.eq_band[i], &gp_label_11, C_OFF, band[i]);
+    }
+    rect(p, CURVE_X, CURVE_Y + CURVE_H / 2, CURVE_W, 1, C_LINE);
+    ui.eq_curve = lv_line_create(p);
+    lv_obj_set_style_line_width(ui.eq_curve, 2, 0);
+    lv_obj_set_pos(ui.eq_curve, CURVE_X, CURVE_Y);
+    lv_obj_set_size(ui.eq_curve, CURVE_W + 2, CURVE_H + 2);
+    ui.eq_title = at(p, 8, 170, &gp_bold_13, C_TEXT, "");
+    for (int k = 0; k < 3; k++) {
+        lv_obj_t *o = frame(p, 4 + k * 106, EQ_BOX_Y, 100, 46, C_BORDER_OFF, 4);
+        ui.eq_box[k] = o;
+        ui.eq_name[k] = label(o, &gp_label_11, C_LABEL, "");
+        lv_obj_align(ui.eq_name[k], LV_ALIGN_TOP_MID, 0, 3);
+        ui.eq_value[k] = label(o, &gp_value_20, C_TEXT, "");
+        lv_obj_align(ui.eq_value[k], LV_ALIGN_TOP_MID, 0, 16);
+    }
+}
+
+static void eq_curve_show(void)
+{
+    static struct gp_eq drawn = { -1, { 0 } };
+    static lv_obj_t *of;
+    if (of == ui.eq_curve && !memcmp(&drawn, &gp_eq, sizeof drawn))
+        return;
+    of = ui.eq_curve;
+    drawn = gp_eq;
+    float hz = 20.0f;
+    for (int i = 0; i < EQ_POINTS; i++, hz *= 1.12420f) {       /* 20 Hz .. 20 kHz by equal ratios */
+        float db = global_eq_response_db(gp_eq.p, hz);
+        db = db > 20.0f ? 20.0f : db < -20.0f ? -20.0f : db;
+        eq_points[i].x = (lv_value_precise_t)(i * CURVE_W / (EQ_POINTS - 1));
+        eq_points[i].y = (lv_value_precise_t)(CURVE_H / 2 - (int)(db * (CURVE_H / 2) / 20.0f));
+    }
+    lv_line_set_points(ui.eq_curve, eq_points, EQ_POINTS);
+    lv_obj_invalidate(ui.eq_curve);
+}
+
+/* "950 Hz", "2.5 kHz" */
+static void hz_text(char *to, size_t n, float hz)
+{
+    int v = (int)(hz + 0.5f);
+    if (v < 1000)
+        lv_snprintf(to, n, "%d Hz", v);
+    else
+        lv_snprintf(to, n, "%d.%d kHz", v / 1000, v % 1000 / 100);
+}
+
+static void eq_show(void)
+{
+    int f = gp_state.focus, stage = f - EQ_ITEM_STAGE;
+    eq_curve_show();
+    lv_obj_set_style_line_color(ui.eq_curve, rgb(gp_eq.on ? C_ACC : C_OFF), 0);
+    set_bg(ui.eq_on, gp_eq.on ? C_ACC : C_BG);
+    set_text(ui.eq_on_text, gp_eq.on ? "ON" : "OFF");
+    set_color(ui.eq_on_text, gp_eq.on ? C_BG : C_LABEL);
+    for (int i = 0; i < EQ_ITEMS - 1; i++) {
+        int on = i == GP_EQ_STAGES || gp_eq.p[gp_eq_first(i)] != 0.0f;
+        set_bg(ui.eq_band[i], on && i < GP_EQ_STAGES ? C_ACC : C_BG);
+        set_color(ui.eq_band_text[i], on && i < GP_EQ_STAGES ? C_BG : C_LABEL);
+        set_border(ui.eq_band[i], EQ_ITEM_STAGE + i == f ? C_TEXT : C_BORDER_OFF);
+    }
+    static const uint16_t names[GP_EQ_STAGES] = { MSG_GP150_EQ_LOCUT, MSG_GP150_EQ_LOSHELF, 0, 0, 0, 0,
+                                                  MSG_GP150_EQ_HISHELF, MSG_GP150_EQ_HICUT };
+    char value[3][16] = { "", "", "" }, title[32] = "";
+    const char *name[3] = { 0, 0, 0 };
+    if (f == EQ_ITEM_LEVEL) {
+        lv_snprintf(title, sizeof title, "%s", T(MSG_GP150_EQ_LEVEL));
+        name[0] = T(MSG_GP150_EQ_LEVEL);
+        lv_snprintf(value[0], sizeof value[0], "%d", (int)gp_eq.p[EQ_LEVEL]);
+    } else if (stage >= 0 && stage < GP_EQ_STAGES) {
+        const float *p = gp_eq.p + gp_eq_first(stage);
+        if (names[stage])
+            lv_snprintf(title, sizeof title, "%s · %s", T(names[stage]), p[0] != 0.0f ? "ON" : "OFF");
+        else
+            lv_snprintf(title, sizeof title, "BAND %d · %s", stage - 1, p[0] != 0.0f ? "ON" : "OFF");
+        name[0] = "FREQ";
+        hz_text(value[0], sizeof value[0], p[1]);
+        name[1] = "Q";
+        int q = (int)(p[2] * 100.0f + 0.5f);
+        lv_snprintf(value[1], sizeof value[1], "%d.%02d", q / 100, q % 100);
+        if (gp_eq_has_gain(stage)) {
+            int db = (int)(p[3] + (p[3] < 0 ? -0.5f : 0.5f));
+            name[2] = "GAIN";
+            lv_snprintf(value[2], sizeof value[2], "%s%d dB", db > 0 ? "+" : "", db);
+        }
+    }
+    set_text(ui.eq_title, title);
+    for (int k = 0; k < 3; k++) {
+        show(ui.eq_box[k], name[k] != 0);
+        set_text(ui.eq_name[k], name[k] ? name[k] : "");
+        set_text(ui.eq_value[k], value[k]);
+    }
+}
+
+/* ---- the looper ------------------------------------------------------------------------------------------ */
+
+static void loop_create(lv_obj_t *p)
+{
+    static const char *const name[LOOPER_ITEMS] = { "REC", "STOP", "UNDO", "CLEAR", "1/2", "REV", "AUTO" };
+    static const char *const box[3] = { "E1 REC", "E2 PLAY", "E3" };
+    lv_obj_set_style_bg_color(p, rgb(C_BG), 0);
+    lv_obj_set_style_bg_opa(p, LV_OPA_COVER, 0);
+    at(p, 8, 8, &gp_label_11, C_LABEL, "LOOPER");
+    at(p, 190, 8, &gp_label_11, C_LABEL, "A REC  B STOP");
+    ui.loop_state = at(p, 8, 34, &gp_value_20, C_TEXT, "");
+    ui.loop_time = at(p, 8, 64, &gp_bold_13, C_LABEL, "");
+    rect(p, 8, 90, 304, 12, C_TRACK);
+    ui.loop_fill = rect(p, 8, 90, 1, 12, C_ACC);
+    for (int i = 0; i < LOOPER_ITEMS; i++) {
+        int x = 8 + (i % 4) * 77, y = 112 + i / 4 * 34;
+        ui.loop_item[i] = frame(p, x, y, 73, 28, C_BORDER_OFF, 4);
+        lv_obj_set_style_bg_opa(ui.loop_item[i], LV_OPA_COVER, 0);
+        ui.loop_text[i] = in(ui.loop_item[i], &gp_bold_13, C_TEXT, name[i]);
+    }
+    for (int k = 0; k < 3; k++) {
+        lv_obj_t *o = frame(p, 4 + k * 106, EQ_BOX_Y, 100, 46, C_BORDER_OFF, 4);
+        lv_obj_t *n = label(o, &gp_label_11, C_LABEL, box[k]);
+        lv_obj_align(n, LV_ALIGN_TOP_MID, 0, 3);
+        ui.loop_value[k] = label(o, &gp_value_20, C_TEXT, "");
+        lv_obj_align(ui.loop_value[k], LV_ALIGN_TOP_MID, 0, 16);
+    }
+}
+
+static void loop_show(void)
+{
+    struct looper_status st;
+    looper_status(&st);
+    static const char *const state[] = { "EMPTY", "STOPPED", "", "PLAY", "REC", "DUB" };
+    static const uint32_t color[] = { C_LABEL, C_LABEL, C_LABEL, C_TUNED, 0xff4040, 0xffa030 };
+    int k = st.state <= LOOP_DUB ? st.state : 0;
+    set_text(ui.loop_state, st.armed ? "ARMED" : state[k]);
+    set_color(ui.loop_state, color[k]);
+    uint32_t len = st.len ? st.len : st.max, pos = st.pos < len ? st.pos : len;
+    char time[24];
+    lv_snprintf(time, sizeof time, "%d:%02d / %d:%02d", (int)(pos / 48000 / 60), (int)(pos / 48000 % 60),
+                (int)(len / 48000 / 60), (int)(len / 48000 % 60));
+    set_text(ui.loop_time, time);
+    set_width(ui.loop_fill, st.state == LOOP_EMPTY || !len ? 0 : (int)((uint64_t)pos * 304 / len));
+    for (int i = 0; i < LOOPER_ITEMS; i++) {
+        int on = (i == LOOPER_HALF_ITEM && gp_looper.half) || (i == LOOPER_REV_ITEM && gp_looper.rev) ||
+                 (i == LOOPER_AUTO_ITEM && looper_auto());
+        set_bg(ui.loop_item[i], on ? C_ACC : C_BG);
+        set_color(ui.loop_text[i], on ? C_BG : C_TEXT);
+        set_border(ui.loop_item[i], i == gp_state.focus ? C_TEXT : C_BORDER_OFF);
+    }
+    char v[3][8];
+    lv_snprintf(v[0], sizeof v[0], "%d", (int)gp_looper.rec);
+    lv_snprintf(v[1], sizeof v[1], "%d", (int)gp_looper.play);
+    lv_snprintf(v[2], sizeof v[2], "%s", gp_looper.post ? "POST" : "PRE");
+    for (int i = 0; i < 3; i++)
+        set_text(ui.loop_value[i], v[i]);
+}
+
 static void more_create(lv_obj_t *s)
 {
     menu_create(ui.menu = screen_box(s));
@@ -1240,6 +1666,10 @@ static void more_create(lv_obj_t *s)
     controls_create(ui.controls = screen_box(s));
     tuner_create(ui.tuner = screen_box(s));
     global_create(ui.global = screen_box(s));
+    midi_create(ui.midi = screen_box(s));
+    linked_create(ui.linked = screen_box(s));
+    eq_create(ui.eq = screen_box(s));
+    loop_create(ui.loop = screen_box(s));
 }
 
 static void full_show(void)
@@ -1317,8 +1747,22 @@ static void tuner_show(void)
     set_text(ui.reference, text);
 }
 
+/* the top bar's second line: the volume, and the battery where it is known */
+static void volume_text(char *to, size_t n)
+{
+    unsigned vol = (unsigned)((gp_status.volume * 100 + 127) / 255);
+    char level[8];
+    battery_text(level, sizeof level);
+    gp_battery_step((int)gp_status.battery_mv, (int)gp_status.charging, lv_tick_get());
+    if (gp_status.battery_mv)
+        lv_snprintf(to, n, "%s · VOL %u", level, vol);
+    else
+        lv_snprintf(to, n, "VOL %u", vol);
+}
+
 static void global_show(void)
 {
+    char battery[64];
     char value[3][16] = { "", "", "" };
     const char *name[3] = { 0, 0, 0 }, *note = "", *more = "";
     switch (gp_state.focus) {
@@ -1329,6 +1773,12 @@ static void global_show(void)
         lv_snprintf(value[0], sizeof value[0], "%s", gp_state.mono_r ? T(MSG_GP150_MONO) : T(MSG_GP150_STEREO));
         lv_snprintf(value[1], sizeof value[1], "%s", gp_state.no_cab & 1 ? T(MSG_GP150_ENABLED) : T(MSG_GP150_DISABLED));
         lv_snprintf(value[2], sizeof value[2], "%s", gp_state.no_cab & 2 ? T(MSG_GP150_ENABLED) : T(MSG_GP150_DISABLED));
+        break;
+    case GLOBAL_USB:
+        name[0] = "REC L (1)";
+        name[1] = "REC R (2)";
+        lv_snprintf(value[0], sizeof value[0], "%s", gp_state.usb_dry & 1 ? "DRY" : "WET");
+        lv_snprintf(value[1], sizeof value[1], "%s", gp_state.usb_dry & 2 ? "DRY" : "WET");
         break;
     case GLOBAL_TEMPO:
         name[0] = "BPM";
@@ -1350,6 +1800,9 @@ static void global_show(void)
     case GLOBAL_FEET:
         name[0] = T(MSG_SHARED_FN_MODE);
         lv_snprintf(value[0], sizeof value[0], "%s", gp_state.stomp ? "STOMP" : "PRESET");
+        name[1] = "EXP / FS";
+        lv_snprintf(value[1], sizeof value[1], "%s", gp_state.jack == JACK_EXP ? "EXP" :
+                    gp_state.jack == JACK_MIDI ? "MIDI IN" : "FS1 / FS2");
         break;
     case GLOBAL_TUNER:
         name[0] = "A4";
@@ -1362,6 +1815,13 @@ static void global_show(void)
     case GLOBAL_ABOUT:
         note = "waveOD " WAVEOD_VERSION " · GP-150";
         more = T(MSG_GP150_FACTORY_EFFECTS);
+        if (gp_status.battery_mv) {
+            lv_snprintf(battery, sizeof battery, "%s %d%% · %d.%02d V%s%s", T(MSG_GP150_BATTERY),
+                        gp_battery_pct() == GP_BATTERY_CALIBRATING ? 0 : gp_battery_pct(), (int)gp_status.battery_mv / 1000,
+                        (int)gp_status.battery_mv % 1000 / 10, gp_status.charging ? " · " : "",
+                        gp_status.charging ? T(MSG_GP150_CHARGING) : "");
+            more = battery;
+        }
         break;
     case GLOBAL_RESET:
         if (gp_state.confirm) {
@@ -1404,6 +1864,10 @@ static void more_show(int screen)
     show(ui.controls, screen == GP_CONTROLS);
     show(ui.tuner, screen == GP_TUNER);
     show(ui.global, screen == GP_GLOBAL);
+    show(ui.midi, screen == GP_MIDI);
+    show(ui.linked, screen == GP_LINK);
+    show(ui.eq, screen == GP_EQ_SCREEN);
+    show(ui.loop, screen == GP_LOOPER);
     if (screen == GP_MENU)
         for (int i = 0; i < MENU_ITEMS; i++) {
             uint32_t ink = i == gp_state.focus ? C_ACC : C_LABEL;
@@ -1418,6 +1882,14 @@ static void more_show(int screen)
         tuner_show();
     else if (screen == GP_GLOBAL)
         global_show();
+    else if (screen == GP_MIDI)
+        midi_show();
+    else if (screen == GP_LINK)
+        linked_show();
+    else if (screen == GP_EQ_SCREEN)
+        eq_show();
+    else if (screen == GP_LOOPER)
+        loop_show();
 }
 
 /* x, y, width, height, as focus_area */
@@ -1430,5 +1902,13 @@ static lv_area_t more_focus(int screen, int f)
                             : (lv_area_t){ 1, FULL_Y + (f - FULL_ROW) * FULL_H, 318, FULL_H - 2 };
     if (screen == GP_CONTROLS)
         return (lv_area_t){ 2 + (f % 2) * 159, 39 + (f / 2) * 29, 157, 29 };
+    if (screen == GP_LOOPER)
+        return (lv_area_t){ 7 + (f % 4) * 77, 111 + f / 4 * 34, 75, 30 };
+    if (screen == GP_EQ_SCREEN)
+        return f == EQ_ITEM_ON ? (lv_area_t){ 264, 1, 52, 26 } : (lv_area_t){ BAND_X(f - 1) - 1, 28, 35, 22 };
+    if (screen == GP_MIDI)
+        return (lv_area_t){ 1, MIDI_Y - 1 + (f < GP_LINK_SHOWN ? f : GP_LINK_SHOWN - 1) * MIDI_H, 318, MIDI_H };
+    if (screen == GP_LINK)
+        return (lv_area_t){ 1, FIELD_Y - 1 + f * FIELD_H, 318, FIELD_H + 1 };
     return (lv_area_t){ ITEM_X(f) - 2, ITEM_Y(f) - 2, ITEM_W + 4, ITEM_H + 4 };
 }

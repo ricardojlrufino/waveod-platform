@@ -9,7 +9,7 @@ from core import flash
 USB1, PLL_USB1 = 0x402e0000, 0x400d8010
 USBCMD, USBSTS, QHLIST, PORTSC, SETUPSTAT, PRIME, FLUSH, STAT, COMPLETE = (
     USB1 + x for x in (0x140, 0x144, 0x158, 0x184, 0x1ac, 0x1b0, 0x1b4, 0x1b8, 0x1bc))
-UI, URI = 1, 1 << 6
+UI, PCI, URI = 1, 4, 1 << 6
 CIN_LEN = (0, 0, 2, 3, 3, 1, 2, 3, 3, 3, 3, 3, 2, 2, 3, 1)
 
 
@@ -18,6 +18,7 @@ class Controller:
 
     def __init__(self):
         self.sts, self.complete, self.setup_stat, self.primed = 0, 0, 0, {}
+        self.speed = 2                                      # PORTSC speed: 2 high, 0 full (a host without high speed)
 
     def write(self, uc, reg, value, regs):
         if reg == USBSTS:
@@ -51,7 +52,7 @@ class Controller:
         if reg == STAT:
             return sum(1 << b for b in self.primed)
         if reg == PORTSC:
-            return 2 << 26                                  # high speed
+            return self.speed << 26
         if reg == PLL_USB1:
             return value | 0x80000000                       # locked
         return value
@@ -90,6 +91,7 @@ class Host:
 
     def reset(self):
         self.irq(URI)
+        self.irq(PCI)                                       # the controller reports the speed it came up in
 
     def control(self, kind, request, value, index=0, length=0):
         """one control transfer; the data of an IN one, None on a stall"""
@@ -117,6 +119,43 @@ class Host:
         self.control(0x00, 9, 1)
         return device, config, product
 
+    def clock_rate(self):
+        """the audio clock source's GET_CUR sampling frequency (UAC 2.0, entity 0x11 on interface 0), None on a stall"""
+        data = self.control(0xa1, 1, 0x0100, 0x1100, 4)
+        return struct.unpack('<I', data)[0] if data and len(data) == 4 else None
+
+    def set_interface(self, iface, alt):
+        return self.control(0x01, 11, alt, iface) is not None
+
+    def stream(self, ms, play=None):
+        """`record` while the computer also plays: `play(n)` returns frame n's six playback samples (int32 each, 24 bits in
+        4 bytes), sent on the playback endpoint (0x01, bit 1) as the 6 frames of a microframe, 8 microframes a millisecond"""
+        packets, n = [], 0
+        for _ in range(ms):
+            self.p.run(1, self.sym)
+            self.p.audio_block(self.sym)
+            for _ in range(8):
+                if play and 1 in self.c.primed:
+                    self._take(1, b''.join(struct.pack('<6i', *play(n + i)) for i in range(6)))
+                    n += 6
+                if 17 in self.c.primed:
+                    packets.append(self._take(17))
+        return packets
+
+    def record(self, ms):
+        """the isochronous packets the pedal sends on the recording endpoint (0x81, bit 17) during `ms` milliseconds,
+        one audio block a millisecond (called here: the emulated NVIC_ISER keeps only the last write, so the audio
+        interrupt's bit, set by audio_start, is often gone)"""
+        packets = []
+        for _ in range(ms):
+            self.p.run(1, self.sym)
+            self.p.audio_block(self.sym)
+            for _ in range(8):                              # a completed transfer is queued again at once
+                if 17 not in self.c.primed:
+                    break
+                packets.append(self._take(17))
+        return packets
+
     def send(self, message):
         """one SysEx to the pedal as USB MIDI event packets, then time for its main loop"""
         packets = bytearray()
@@ -128,6 +167,12 @@ class Host:
             self.p.run(1, self.sym)
             self._take(3, bytes(packets[i:i + 512]))
         self.p.run(30, self.sym)
+
+    def channel(self, status, a, b=0):
+        """one control or program change as its USB MIDI event packet, then time for the main loop"""
+        self.p.run(1, self.sym)
+        self._take(3, bytes((status >> 4, status, a, b)))
+        self.p.run(60, self.sym)
 
     def receive(self):
         while not self.p.reset and 19 in self.c.primed:     # endpoint 0x83

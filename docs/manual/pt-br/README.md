@@ -64,7 +64,7 @@ duas línguas:
 
 O waveod Studio, o app para o seu computador, edita os mesmos presets com o mouse e faz o que a pedaleira não faz
 sozinha: carregar capturas NAM e IRs, instalar efeitos, fazer re-amp, nivelar o volume dos presets e fazer backup.
-Veja [waveod Studio](../../../README.md#waveod-studio) no README principal (em inglês).
+Veja [waveod Studio](../../../README.waveod.md#waveod-studio) no README do waveOD (em inglês).
 
 ## Sobre este manual
 

@@ -51,6 +51,9 @@ extern const struct wvfx_desc vol_volume_block;
 #include "platform/desktop/stock_blocks.h"
 #undef STOCK
 #endif
+extern const struct wvfx_desc usb_loop_block;
+extern const struct wvfx_desc usb_send_block;
+extern const struct wvfx_desc usb_return_block;
 
 static const struct wvfx_desc *const builtins[] = {
     &cabir_block,
@@ -92,6 +95,9 @@ static const struct wvfx_desc *const builtins[] = {
 #include "platform/desktop/stock_blocks.h"
 #undef STOCK
 #endif
+    &usb_loop_block,
+    &usb_send_block,
+    &usb_return_block,
 };
 
 #define BUILTINS ((int)(sizeof builtins / sizeof builtins[0]))

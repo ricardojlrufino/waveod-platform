@@ -105,7 +105,11 @@ static float magnitude_db(const struct biquad_coef *c, float w)
 
 float global_eq_response_db(const float params[EQ_PARAMS], float hz)
 {
+#ifdef BIQUAD_INV_FS
+    float w = hz * 6.2831854820251465f * BIQUAD_INV_FS;
+#else
     float w = hz * 6.2831854820251465f * (AUDIO_RATE == 48000 ? 1.0f / 48000.0f : 2.2675736545352265e-05f);
+#endif
     float level = params[EQ_LEVEL] * 0.02f, db = power_db(level * level);
     for (int s = 0; s < GEQ_STAGES; s++) {
         const float *p = params + stages[s].first;

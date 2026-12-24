@@ -17,6 +17,7 @@ Documents:
 - [bluetooth.md](bluetooth.md): the Bluetooth module: SPI link, protocol, what the own firmware does.
 - [suite_protocol.md](suite_protocol.md): the original editor's protocol over USB and BLE.
 - [vfx.md](vfx.md): effects installed by the user (VFX).
+- [usb_loop.md](usb_loop.md): USB audio and the USB loop (the computer as an effects loop): send, return, channels, status.
 - [original_screens.md](original_screens.md): screens of the original firmware (the images are generated locally).
 
 ## Setting up the tools
