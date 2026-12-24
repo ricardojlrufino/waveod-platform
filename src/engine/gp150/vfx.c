@@ -16,7 +16,9 @@
 
 /* waveod's native build (VFX_NATIVE, the tvbox's wavebox): the containers are those of the target vfx-arm64, whose record
    platform/linux/a64load.c reads; the slots, the parts and the commands are the same */
-#ifdef VFX_NATIVE
+#if defined(VFX_NATIVE) && defined(__x86_64__)
+#define TARGET_ID   "vfx-x86_64"       /* waveod-desktop */
+#elif defined(VFX_NATIVE)
 #define TARGET_ID   "vfx-arm64"
 #else
 #define TARGET_ID   "gp150"
@@ -85,10 +87,13 @@ static int record_ok(const uint8_t *e, uint32_t len, uint32_t id, const struct w
 }
 #endif
 
-#ifdef VFX_NATIVE
+#if defined(VFX_NATIVE) && !defined(__x86_64__)
 /* a container (or part) of the target gp150, kept as it came and converted by keep() */
 static int is_gp150(const uint8_t *c) { static const uint8_t t[16] = "gp150"; return !memcmp(c + H_TARGET, t, sizeof t); }
 static uint8_t converted[256 * 1024];
+#elif defined(VFX_NATIVE)
+#define is_gp150(c) 0                   /* no converter of the GP-150's modules for x86-64 */
+static uint8_t converted[8];
 #else
 #define is_gp150(c) 0
 #endif

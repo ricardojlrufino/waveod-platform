@@ -214,6 +214,31 @@ static const char *header(const char *req, const char *name, char *value, size_t
     return 0;
 }
 
+/* a page served from this computer: http(s)://localhost, 127.0.0.1 or [::1], at any port */
+static int local_page(const char *origin)
+{
+    static const char *const hosts[] = { "localhost", "127.0.0.1", "[::1]" };
+    const char *h = !strncmp(origin, "http://", 7) ? origin + 7 : !strncmp(origin, "https://", 8) ? origin + 8 : 0;
+    for (int i = 0; h && i < 3; i++) {
+        size_t n = strlen(hosts[i]);
+        if (!strncmp(h, hosts[i], n) && (!h[n] || h[n] == ':'))
+            return 1;
+    }
+    return 0;
+}
+
+/* whether the request's page is let in: by its Origin, which a browser always sends */
+static int allowed(const char *req)
+{
+    char origin[256];
+    const int sent = header(req, "Origin", origin, sizeof origin) != 0;
+    if (!only_origin)
+        return 1;
+    if (!strcmp(only_origin, WS_LOCAL_PAGES))
+        return sent ? local_page(origin) : !strcasestr(req, "\nOrigin:");   /* one too long to read is no local page */
+    return sent && !strcmp(origin, only_origin);
+}
+
 static void refuse(const char *status)
 {
     char r[128];
@@ -239,7 +264,7 @@ static int handshake(void)
         refuse("400 Bad Request");
         return 0;
     }
-    if (only_origin && (!header((char *)in, "Origin", origin, sizeof origin) || strcmp(origin, only_origin))) {
+    if (!allowed((char *)in)) {
         printf("ws: refused a page from %s\n", header((char *)in, "Origin", origin, sizeof origin) ? origin : "(none)");
         refuse("403 Forbidden");
         return 0;

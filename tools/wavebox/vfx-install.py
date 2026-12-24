@@ -5,6 +5,7 @@
     vfx-install.py STORE FILE.vfx ...       install (replaces an installed effect with the same identifier and block)
     vfx-install.py STORE --list             what the slots hold
     vfx-install.py STORE --remove 0xID      empty the slots of an effect
+    ... --desktop                           the store of waveod-desktop: the builds for vfx-x86_64
 
 STORE is the file wavebox is given with --store (data/vfx-arm64-store on the box). The effects show up at the next start of
 waveod (`waveboxctl restart`); the panel does the same over the link and asks for that restart. Python 3 only.
@@ -21,6 +22,7 @@ PART = struct.Struct('<BBHIII')
 BLOCKS = ('gate', 'pre', 'wah', 'drive', 'amp', 'eq', 'mod', 'delay', 'reverb')
 TARGET = 'vfx-arm64'
 TARGETS = (TARGET, 'gp150')        # wavebox converts a container of the GP-150 when it starts (a64convert.py)
+DESKTOP = 'vfx-x86_64'             # --desktop: the store of waveod-desktop, which converts nothing
 
 
 def container_of(path):
@@ -53,7 +55,7 @@ def parts_of(c):
 
 class Store:
     def __init__(self, path):
-        self.f = open(path, 'r+b')
+        self.f = open(path, 'r+b')              # waveod makes it at its first start
         self.base = VFX_AT - FLASH_AT
 
     def slot(self, n):
@@ -123,6 +125,10 @@ def install(st, path):
 
 
 def main(argv):
+    global TARGET, TARGETS
+    if '--desktop' in argv:
+        argv = [a for a in argv if a != '--desktop']
+        TARGET, TARGETS = DESKTOP, (DESKTOP,)
     if len(argv) < 3:
         print(__doc__)
         return 2

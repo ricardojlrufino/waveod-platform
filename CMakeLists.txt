@@ -7,6 +7,12 @@
 cmake_minimum_required(VERSION 3.25)
 project(waveod C)
 
+option(WAVEOD_DESKTOP "only waveod-desktop, the engine as a PC program (cmake/desktop.cmake)" OFF)
+if(WAVEOD_DESKTOP)
+    include(cmake/desktop.cmake)
+    return()
+endif()
+
 include(cmake/sources.cmake)
 list(TRANSFORM WAVEOD_APP_SOURCES PREPEND src/)
 list(TRANSFORM WAVEOD_BOARD_SOURCES PREPEND src/)

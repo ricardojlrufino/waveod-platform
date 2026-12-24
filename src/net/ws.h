@@ -6,7 +6,9 @@
 
 #include <stdint.h>
 
-/* listens on addr:port (addr 0 = 127.0.0.1); origin, if given, is the only Origin a page may connect from. 0 = ok */
+/* listens on addr:port (addr 0 = 127.0.0.1); origin, if given, is the only Origin a page may connect from, or
+   WS_LOCAL_PAGES: the pages served by this computer, and programs that send no Origin. 0 = ok */
+#define WS_LOCAL_PAGES "local"
 int ws_open(const char *addr, int port, const char *origin);
 int ws_is_open(void);
 /* from the main loop: accept, read, send what is queued */
