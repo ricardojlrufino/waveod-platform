@@ -191,7 +191,13 @@ static uint8_t is_nam[GP_BLOCKS];               /* the block runs a capture */
 
 static uint32_t id_of(const uint8_t *entry) { return *(const uint32_t *)(entry + 0x34); }
 
-static int from_factory(const uint8_t *entry) { return (uint32_t)(uintptr_t)entry - LIBRARY < 0x200000u; }
+/* not installed from a container (flag of the VFX specification's 0x1001): the factory's, and the firmware's own
+   models (the USB Loop, the user's captures) */
+static int built_in(const uint8_t *entry)
+{
+    return (uint32_t)(uintptr_t)entry - LIBRARY < 0x200000u || entry == (const uint8_t *)&loop_entry ||
+           entry == (const uint8_t *)&capture_entry;
+}
 
 static void find_models(int menu)
 {
@@ -240,7 +246,7 @@ const uint8_t *fx_entry(int menu, int index, int *count, int *installed)
     *count = menu == MENU_CAB ? 0 : nmodels[menu];
     for (*installed = 0; *installed < 2; ++*installed)
         for (int k = 0; k < *count; k++)
-            if (from_factory(models[menu][k]) == !*installed && !index--)
+            if (built_in(models[menu][k]) == !*installed && !index--)
                 return models[menu][k];
     return 0;
 }
