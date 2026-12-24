@@ -7,6 +7,7 @@
  */
 #define _GNU_SOURCE
 #include <alsa/asoundlib.h>
+#include <math.h>
 #include <pthread.h>
 #include <sched.h>
 #include <stdio.h>
@@ -17,10 +18,14 @@
 #include "desktop.h"
 #include "platform/audio.h"
 #include "platform/cpu.h"
+#include "platform/time.h"
 
 #define RT_PRIORITY 70
 
-static struct desktop_audio opt = { 0, 0, 3, 1.0f, 1.0f };
+static struct desktop_audio opt = { "", 0, 3, 1.0f, 1.0f };
+static char error[160];
+static int started;                             /* the thread exists, to be joined */
+static volatile float peak_in, peak_out, worst;
 static snd_pcm_t *cap, *play;
 static audio_callback callback;
 static pthread_t thread;
@@ -33,21 +38,40 @@ uint32_t cpu_irq_disable(void) { pthread_mutex_lock(&irq); return 0; }
 void cpu_irq_restore(uint32_t state) { pthread_mutex_unlock(&irq); }
 
 void desktop_audio_options(const struct desktop_audio *o) { opt = *o; }
+void desktop_audio_current(struct desktop_audio *o) { *o = opt; }
+const char *desktop_audio_error(void) { return error; }
+int desktop_audio_running(void) { return running; }
+
+void desktop_audio_levels(float *in, float *out, float *worst_us)
+{
+    *in = peak_in;
+    *out = peak_out;
+    *worst_us = worst;
+    peak_in = peak_out = worst = 0.0f;
+}
 
 static snd_pcm_t *open_pcm(snd_pcm_stream_t dir)
 {
-    char name[80];
+    char name[256];
     snd_pcm_t *h;
     if (!strncmp(opt.card, "pcm:", 4))          /* a device of ALSA's as it is (pcm:default, through the desktop's mixer) */
         snprintf(name, sizeof name, "%s", opt.card + 4);
-    else
+    else if (!strncmp(opt.card, "pulse:", 6)) {     /* "pulse:OUTPUT,INPUT": the sound server's devices */
+        const char *comma = strchr(opt.card, ',');
+        if (dir == SND_PCM_STREAM_PLAYBACK)
+            snprintf(name, sizeof name, "pulse:DEVICE=%.*s", (int)(comma ? comma - opt.card - 6 : 200), opt.card + 6);
+        else
+            snprintf(name, sizeof name, "pulse:DEVICE=%s", comma ? comma + 1 : "");
+    } else
         snprintf(name, sizeof name, "plughw:%s", opt.card);
     unsigned us = (unsigned)(1000000ull * AUDIO_FRAMES * (unsigned)opt.periods / AUDIO_RATE);
     int e = snd_pcm_open(&h, name, dir, 0);
     if (!e && (e = snd_pcm_set_params(h, SND_PCM_FORMAT_S32_LE, SND_PCM_ACCESS_RW_INTERLEAVED, 2, AUDIO_RATE, 1, us)))
         snd_pcm_close(h);
     if (e) {
-        fprintf(stderr, "audio: %s (%s): %s\n", name, dir == SND_PCM_STREAM_CAPTURE ? "in" : "out", snd_strerror(e));
+        snprintf(error, sizeof error, "%.90s (%s): %s", name, dir == SND_PCM_STREAM_CAPTURE ? "input" : "output",
+                 snd_strerror(e));
+        fprintf(stderr, "audio: %s\n", error);
         return 0;
     }
     return h;
@@ -90,9 +114,21 @@ static void *loop(void *unused)
             in[AUDIO_IN_WORDS * f + 3] = g;
             in[AUDIO_IN_WORDS * f] = g == INT32_MIN ? INT32_MAX : -g;
         }
+        uint32_t t0 = time_cycles();                        /* nanoseconds (hw.c) */
         pthread_mutex_lock(&irq);
         callback(in, out, AUDIO_FRAMES);
         pthread_mutex_unlock(&irq);
+        float us = (float)(time_cycles() - t0) / 1000.0f;
+        if (us > worst)
+            worst = us;
+        for (int f = 0; f < AUDIO_FRAMES; f++) {
+            float i = fabsf((float)in[AUDIO_IN_WORDS * f + 3] / 2147483648.0f);
+            float o = fabsf((float)out[AUDIO_OUT_WORDS * f] / 2147483648.0f * opt.out_gain);
+            if (i > peak_in)
+                peak_in = i;
+            if (o > peak_out)
+                peak_out = o;
+        }
         blocks++;
         if (play) {
             for (int f = 0; f < AUDIO_FRAMES; f++) {
@@ -107,8 +143,10 @@ static void *loop(void *unused)
             }
         }
     }
-    if (running)
-        fprintf(stderr, "audio: the card stopped\n");
+    if (running) {
+        snprintf(error, sizeof error, "the card stopped");
+        fprintf(stderr, "audio: %s\n", error);
+    }
     running = 0;
     return 0;
 }
@@ -116,7 +154,7 @@ static void *loop(void *unused)
 int audio_start(audio_callback cb)
 {
     callback = cb;
-    if (opt.card) {
+    if (opt.card[0]) {
         cap = open_pcm(SND_PCM_STREAM_CAPTURE);
         play = open_pcm(SND_PCM_STREAM_PLAYBACK);
         if (!cap || !play) {
@@ -145,20 +183,40 @@ int audio_start(audio_callback cb)
         }
     }
     pthread_attr_destroy(&attr);
+    started = 1;
     return 0;
 }
 
 void desktop_audio_end(void)
 {
-    if (running) {
-        running = 0;
+    running = 0;
+    if (started) {
         pthread_join(thread, 0);
+        started = 0;
     }
     if (cap)
         snd_pcm_close(cap);
     if (play)
         snd_pcm_close(play);
     cap = play = 0;
+}
+
+void desktop_audio_apply(const struct desktop_audio *o)
+{
+    int reopen = strcmp(o->card, opt.card) || o->in != opt.in || o->periods != opt.periods || !running;
+    if (!reopen) {                              /* single floats: the thread takes them at its next block */
+        opt.in_gain = o->in_gain;
+        opt.out_gain = o->out_gain;
+        return;
+    }
+    desktop_audio_end();
+    opt = *o;
+    error[0] = 0;
+    if (audio_start(callback)) {                /* the editor and the presets keep working without it */
+        opt.card[0] = 0;
+        audio_start(callback);
+        snprintf(opt.card, sizeof opt.card, "%s", o->card);     /* what was asked for stays chosen */
+    }
 }
 
 int audio_streaming(void) { return running; }

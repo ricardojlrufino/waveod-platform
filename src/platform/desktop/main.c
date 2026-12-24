@@ -52,7 +52,9 @@ static void usage(void)
             "  --card NAME            the ALSA card (cat /proc/asound/cards) or pcm:DEVICE; none = no sound card (the default)\n"
             "  [--in 1] [--periods 3] [--in-gain 1] [--out-gain 1]\n"
             "  --ws [ADDR:]PORT       the editor's WebSocket, 127.0.0.1:%d if not given\n"
-            "  --ws-origin ORIGIN     the only page let in; if not given, the pages of this computer (localhost)\n",
+            "  --ws-origin ORIGIN     the only page let in; if not given, the pages of this computer (localhost)\n"
+            "  --editor-url URL       the web editor the window's button opens\n"
+            "  --no-window            without the window of the audio settings\n",
             PORT);
     exit(2);
 }
@@ -62,17 +64,28 @@ int main(int argc, char **argv)
     static const struct option options[] = {
         { "store", 1, 0, 's' }, { "vfx", 1, 0, 'v' }, { "card", 1, 0, 'c' }, { "in", 1, 0, 'i' }, { "periods", 1, 0, 'p' },
         { "in-gain", 1, 0, 'I' }, { "out-gain", 1, 0, 'O' }, { "ws", 1, 0, 'w' }, { "ws-origin", 1, 0, 'W' },
+        { "no-window", 0, 0, 'N' }, { "editor-url", 1, 0, 'e' },
         { 0, 0, 0, 0 } };
-    struct desktop_audio audio = { 0, 0, 3, 1.0f, 1.0f };
+    struct desktop_audio audio = { "", 0, 3, 1.0f, 1.0f };
+    static char editor[DESKTOP_URL];
+    static char kept[1024];                     /* what the window set, beside the store */
+    for (int i = 1; i + 1 < argc; i++)          /* read first: an option given on the command line wins */
+        if (!strcmp(argv[i], "--store")) {
+            snprintf(kept, sizeof kept, "%s.audio", argv[i + 1]);
+            desktop_settings_load(kept, &audio, editor);
+        }
+    int window = 1;
     const char *store = 0, *vfx = 0, *wsaddr = 0, *wsorigin = WS_LOCAL_PAGES;
     int wsport = PORT, c;
     while ((c = getopt_long(argc, argv, "", options, 0)) != -1)
         switch (c) {
         case 's': store = optarg; break;
         case 'v': vfx = optarg; break;
-        case 'c': audio.card = strcmp(optarg, "none") ? optarg : 0; break;
+        case 'c': snprintf(audio.card, sizeof audio.card, "%s", strcmp(optarg, "none") ? optarg : ""); break;
+        case 'N': window = 0; break;
+        case 'e': snprintf(editor, sizeof editor, "%s", optarg); break;
         case 'i': audio.in = atoi(optarg) == 2; break;
-        case 'p': audio.periods = atoi(optarg) < 2 ? 2 : atoi(optarg); break;
+        case 'p': audio.periods = atoi(optarg) < DESKTOP_PERIODS_MIN ? DESKTOP_PERIODS_MIN : atoi(optarg); break;
         case 'I': audio.in_gain = (float)atof(optarg); break;
         case 'O': audio.out_gain = (float)atof(optarg); break;
         case 'w': {
@@ -91,6 +104,8 @@ int main(int argc, char **argv)
         }
     if (!store || optind != argc)
         usage();
+    if (!kept[0])                               /* --store=FILE */
+        snprintf(kept, sizeof kept, "%s.audio", store);
     setvbuf(stdout, 0, _IOLBF, 0);
     signal(SIGINT, stop);
     signal(SIGTERM, stop);
@@ -117,8 +132,14 @@ int main(int argc, char **argv)
     midi_init(&midi_handlers);
     rig_set_global_tempo(&rig, globals.tempo_mode ? globals.bpm : 0);
     engine_set_master(1.0f);
-    if (audio_start(engine_audio))
-        return 1;
+    if (audio_start(engine_audio)) {
+        struct desktop_audio none = audio;      /* without the card: the window says why, and can choose another */
+        none.card[0] = 0;
+        desktop_audio_options(&none);
+        if (audio_start(engine_audio))
+            return 1;
+        desktop_audio_options(&audio);
+    }
     globals_apply(&globals);
     drum_user_init(&settings, &globals);
     editor_init(&rig, &globals, &settings);
@@ -127,6 +148,8 @@ int main(int argc, char **argv)
         desktop_audio_end();
         return 1;                               /* without the editor there is nothing to do with it */
     }
+    if (window)
+        window = !desktop_window_open(kept, editor);
     printf("ready: preset %d\n", rig.index + 1);
 
     uint32_t report_at = time_ms();
@@ -142,6 +165,8 @@ int main(int argc, char **argv)
         chain_poll(&rig.chain);
         modulation_poll(&rig);
         sysmon_poll();
+        if (window && !desktop_window_poll())
+            quit = 1;                           /* closed: the program ends */
         ws_poll(now);
         if (now - report_at >= REPORT_MS) {
             report_at = now;

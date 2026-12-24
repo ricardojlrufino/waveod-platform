@@ -1,6 +1,6 @@
 # waveod-desktop (platform/desktop/): waveod on a PC, x86-64 Linux: the application's sources as the pedal and the
 # simulator build them, without the screens, over a platform layer of its own. No firmware of the pedal's maker in it.
-# Needs ALSA's headers (libasound2-dev).
+# Needs the headers of ALSA and GTK 3 (libasound2-dev libgtk-3-dev).
 #   cmake --preset desktop && cmake --build --preset desktop      build/desktop/waveod-desktop
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
     message(FATAL_ERROR "waveod-desktop: x86-64 Linux only for now")
@@ -22,6 +22,7 @@ list(APPEND DESKTOP_SOURCES ${BLOCKS})
 list(REMOVE_DUPLICATES DESKTOP_SOURCES)
 list(APPEND DESKTOP_SOURCES ui/i18n.c ui/i18n_msgs.c net/ws.c
     platform/desktop/main.c platform/desktop/audio.c platform/desktop/flash.c platform/desktop/hw.c platform/desktop/vfx.c
+    platform/desktop/audio_settings.c platform/desktop/window.c
     platform/linux/a64load.c)
 list(TRANSFORM DESKTOP_SOURCES PREPEND src/)
 
@@ -33,13 +34,17 @@ list(TRANSFORM WAVEOD_VERSION_SOURCES PREPEND src/)
 set_source_files_properties(${WAVEOD_VERSION_SOURCES} PROPERTIES
     COMPILE_OPTIONS "-include;${VERSION_H}" OBJECT_DEPENDS "${VERSION_H}")
 
+# the window of the audio settings
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(GTK3 REQUIRED IMPORTED_TARGET gtk+-3.0)
+
 add_executable(waveod-desktop ${DESKTOP_SOURCES})
 add_dependencies(waveod-desktop waveod_version)
-target_include_directories(waveod-desktop PRIVATE src config third_party/lvgl)
+target_include_directories(waveod-desktop PRIVATE src config third_party/lvgl "${CMAKE_BINARY_DIR}/generated")
 # WAVEOD_HOST: a PC build (no firmware sections; the ARM code of a module is not run)
 target_compile_definitions(waveod-desktop PRIVATE WAVEOD_HOST WAVEOD_DESKTOP LV_CONF_INCLUDE_SIMPLE LV_LVGL_H_INCLUDE_SIMPLE)
 set_target_properties(waveod-desktop PROPERTIES C_STANDARD 11 C_EXTENSIONS ON)
 target_compile_options(waveod-desktop PRIVATE -march=${WAVEOD_DESKTOP_ARCH} -O2 -g -Wall -Wextra -Wno-unused-parameter
     -fno-strict-aliasing -ffp-contract=off
     -Wno-unknown-pragmas -Wno-enum-compare)     # clang pragmas and menu enums of the sources, which gcc remarks
-target_link_libraries(waveod-desktop PRIVATE ALSA::ALSA Threads::Threads m)
+target_link_libraries(waveod-desktop PRIVATE PkgConfig::GTK3 ALSA::ALSA Threads::Threads m)
