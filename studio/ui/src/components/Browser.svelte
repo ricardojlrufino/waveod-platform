@@ -95,7 +95,8 @@
           <Icon name="next" size={14} stroke={2} />
         </button>
       {/if}
-      {#each BROWSABLE as m (m.menu)}
+      <!-- on the desktop a category with nothing in it is left out -->
+      {#each BROWSABLE.filter((m) => !studio.limited || studio.catalogs[m.menu]?.length !== 0) as m (m.menu)}
         <button class="cat" style:--c={m.color} style:--t={m.dark} class:here={!showFav && studio.browseMenu === m.menu}
                 aria-current={!showFav && studio.browseMenu === m.menu}
                 onclick={() => { studio.browseMenu = m.menu; showFav = false; picking = false; }}>

@@ -18,7 +18,7 @@
   const connected = $derived(l?.phase === 'connected');
   const state = $derived(
     !l ? t('link.initial') : !connected ? (PHASES[l.phase] ? t(PHASES[l.phase]) : l.phase) :
-    l.transport === 'usb' ? l.name : transportName(l.transport));
+    l.transport === 'usb' || l.transport === 'desktop' ? l.name : transportName(l.transport));
   const metering = $derived(connected && (l?.protocol ?? 0) >= METERS_PROTOCOL);
   $effect(() => {
     if (!metering) return;
@@ -46,7 +46,7 @@
     <span class="dot"></span>{state}
   </span>
   {#if connected && l}
-    <span class="item">{t('status.firmware', { version: l.version })}</span>
+    <span class="item">{studio.limited ? l.version : t('status.firmware', { version: l.version })}</span>
     {#if l.transport === 'usb'}<span class="item">USB</span>{/if}
     <span class="item">{t('status.protocol', { n: l.protocol })}</span>
   {/if}
@@ -67,7 +67,7 @@
           <span class="pct">{mem}%</span>
         </span>
       {/if}
-      {#if meters.live}
+      {#if meters.live && !studio.limited}
         <span class="meter" title={t('status.cpu_title')}><span class="lbl">CPU</span>
           <span class="val" class:amber={hot === 1} class:red={hot === 2}>{meters.temp === null ? '–' : `${meters.temp.toFixed(1)} °C`}</span>
           <span class="sep">·</span><span class="val">{meters.mhz} MHz</span>
@@ -75,12 +75,14 @@
       {/if}
     </span>
   {/if}
-  <button class="reamp" class:on={reamp.playing} class:open={reamp.open} onclick={() => reamp.toggle()}
-          aria-expanded={reamp.open} title={t('reamp.button_title')}>
-    <Icon name={reamp.playing ? 'play' : 'loop'} size={13} stroke={2.2} />
-    {t('reamp.button')}
-    {#if reamp.playing && reamp.info?.name}<span class="what">{reamp.info.name}</span>{/if}
-  </button>
+  {#if !studio.limited}
+    <button class="reamp" class:on={reamp.playing} class:open={reamp.open} onclick={() => reamp.toggle()}
+            aria-expanded={reamp.open} title={t('reamp.button_title')}>
+      <Icon name={reamp.playing ? 'play' : 'loop'} size={13} stroke={2.2} />
+      {t('reamp.button')}
+      {#if reamp.playing && reamp.info?.name}<span class="what">{reamp.info.name}</span>{/if}
+    </button>
+  {/if}
 </footer>
 
 <style>

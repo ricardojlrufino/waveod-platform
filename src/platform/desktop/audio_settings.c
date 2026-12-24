@@ -12,8 +12,14 @@ static void set(struct desktop_audio *o, const char *key, const char *value)
 {
     if (!strcmp(key, "card"))
         snprintf(o->card, sizeof o->card, "%s", value);
+    else if (!strcmp(key, "out_card"))
+        snprintf(o->out_card, sizeof o->out_card, "%s", value);
     else if (!strcmp(key, "in"))
-        o->in = clamp(atoi(value), 1, 2) - 1;
+        o->in = clamp(atoi(value), 1, DESKTOP_CHANNELS_MAX) - 1;
+    else if (!strcmp(key, "out"))
+        o->out = clamp(atoi(value), 1, DESKTOP_CHANNELS_MAX) - 1;
+    else if (!strcmp(key, "out_mono"))
+        o->out_mono = atoi(value) != 0;
     else if (!strcmp(key, "periods"))
         o->periods = clamp(atoi(value), DESKTOP_PERIODS_MIN, DESKTOP_PERIODS_MAX);
     else if (!strcmp(key, "in_gain"))
@@ -22,10 +28,22 @@ static void set(struct desktop_audio *o, const char *key, const char *value)
         o->out_gain = gain(value);
 }
 
+void desktop_settings_split(struct desktop_audio *o)
+{
+    char *comma = !strncmp(o->card, "pulse:", 6) ? strchr(o->card, ',') : 0;    /* "pulse:OUTPUT,INPUT" */
+    if (comma) {
+        snprintf(o->out_card, sizeof o->out_card, "%.*s", (int)(comma - o->card), o->card);
+        memmove(o->card + 6, comma + 1, strlen(comma + 1) + 1);
+    } else {
+        snprintf(o->out_card, sizeof o->out_card, "%s", o->card);
+    }
+}
+
 void desktop_settings_load(const char *file, struct desktop_audio *o, char editor[DESKTOP_URL])
 {
     FILE *f = fopen(file, "r");
     char line[DESKTOP_URL + 32];
+    int has_out = 0;
     while (f && fgets(line, sizeof line, f)) {
         line[strcspn(line, "\r\n")] = 0;
         char *eq = strchr(line, '=');
@@ -35,10 +53,14 @@ void desktop_settings_load(const char *file, struct desktop_audio *o, char edito
                 snprintf(editor, DESKTOP_URL, "%.*s", DESKTOP_URL - 1, eq + 1);
             else
                 set(o, line, eq + 1);
+            has_out |= !strcmp(line, "out_card");
         }
     }
-    if (f)
+    if (f) {
         fclose(f);
+        if (!has_out)                           /* a file from when one card did both */
+            desktop_settings_split(o);
+    }
 }
 
 void desktop_settings_save(const char *file, const struct desktop_audio *o, const char *editor)
@@ -48,8 +70,9 @@ void desktop_settings_save(const char *file, const struct desktop_audio *o, cons
         perror(file);
         return;
     }
-    fprintf(f, "card=%s\nin=%d\nperiods=%d\nin_gain=%g\nout_gain=%g\neditor=%s\n", o->card, o->in + 1, o->periods,
-            (double)o->in_gain, (double)o->out_gain, editor);
+    fprintf(f, "card=%s\nin=%d\nout_card=%s\nout=%d\nout_mono=%d\nperiods=%d\nin_gain=%g\nout_gain=%g\neditor=%s\n",
+            o->card, o->in + 1, o->out_card, o->out + 1, o->out_mono, o->periods, (double)o->in_gain, (double)o->out_gain,
+            editor);
     fclose(f);
 }
 
@@ -76,56 +99,39 @@ static int devices(const char *what, struct device *d, int max)
     return n;
 }
 
-/* "usb-X.analog-stereo" of "alsa_output.usb-X.analog-stereo": the part before the profile is the card's */
-static int card_of(const char *name, const char *prefix, char *out, size_t size)
+int desktop_cards(int output, struct desktop_card *list, int max)
 {
-    size_t n = strlen(prefix);
-    const char *dot = strrchr(name, '.');
-    if (strncmp(name, prefix, n) || !dot || dot < name + n)
-        return 0;
-    snprintf(out, size, "%.*s", (int)(dot - name - (long)n), name + n);
-    return 1;
-}
-
-/* the server's cards that have both an output and an input */
-static int server_cards(struct desktop_card *list, int max)
-{
-    struct device out[DESKTOP_CARDS_MAX], in[DESKTOP_CARDS_MAX];
-    int nout = devices("sinks", out, DESKTOP_CARDS_MAX), nin = devices("sources", in, DESKTOP_CARDS_MAX), n = 0;
-    for (int i = 0; i < nout; i++) {
-        char a[96], b[96];
-        if (!card_of(out[i].name, "alsa_output.", a, sizeof a))
-            continue;
-        for (int k = 0; k < nin && n < max; k++)
-            if (card_of(in[k].name, "alsa_input.", b, sizeof b) && !strcmp(a, b)) {
-                snprintf(list[n].id, sizeof list->id, "pulse:%.95s,%.95s", out[i].name, in[k].name);
-                snprintf(list[n++].name, sizeof list->name, "%.80s (shared, sound server)", out[i].about);
-                break;
-            }
-    }
-    return n;
-}
-
-int desktop_cards(struct desktop_card *list, int max)
-{
+    const snd_pcm_stream_t dir = output ? SND_PCM_STREAM_PLAYBACK : SND_PCM_STREAM_CAPTURE;
     int n = 0, index = -1;
     list[n].id[0] = 0;
-    snprintf(list[n++].name, sizeof list->name, "No sound card");
+    snprintf(list[n++].name, sizeof list->name, "None");
     snprintf(list[n].id, sizeof list[n].id, "pcm:default");
     snprintf(list[n++].name, sizeof list->name, "System default (sound server)");
     while (n < max && !snd_card_next(&index) && index >= 0) {
         char ctl[16];
         snd_ctl_t *h;
         snd_ctl_card_info_t *info;
+        snd_pcm_info_t *pcm;
         snd_ctl_card_info_alloca(&info);
+        snd_pcm_info_alloca(&pcm);
         snprintf(ctl, sizeof ctl, "hw:%d", index);
         if (snd_ctl_open(&h, ctl, 0))
             continue;
-        if (!snd_ctl_card_info(h, info)) {
+        int device = -1, has = 0;               /* plughw:CARD is its device 0: the card must record (play) there */
+        snd_pcm_info_set_device(pcm, 0);
+        snd_pcm_info_set_stream(pcm, dir);
+        has = !snd_ctl_pcm_next_device(h, &device) && device == 0 && !snd_ctl_pcm_info(h, pcm);
+        if (has && !snd_ctl_card_info(h, info)) {
             snprintf(list[n].id, sizeof list[n].id, "%s", snd_ctl_card_info_get_id(info));
             snprintf(list[n++].name, sizeof list->name, "%s (direct)", snd_ctl_card_info_get_name(info));
         }
         snd_ctl_close(h);
     }
-    return n + server_cards(list + n, max - n);
+    struct device server[DESKTOP_CARDS_MAX];
+    int count = devices(output ? "sinks" : "sources", server, DESKTOP_CARDS_MAX);
+    for (int i = 0; i < count && n < max; i++, n++) {
+        snprintf(list[n].id, sizeof list->id, "pulse:%.95s", server[i].name);
+        snprintf(list[n].name, sizeof list->name, "%.80s (shared, sound server)", server[i].about);
+    }
+    return n;
 }

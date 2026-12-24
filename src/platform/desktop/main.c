@@ -5,6 +5,7 @@
  */
 #define _GNU_SOURCE
 #include <getopt.h>
+#include <math.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -30,8 +31,10 @@
 #include "platform/time.h"
 
 #define POLL_US     2000
+#define STATS_MS    50          /* the engine's peaks taken, as the pedal's screen does: the editor's meters follow */
 #define REPORT_MS   10000
 #define PORT        8765
+#define WEB_PORT    8766
 
 static struct rig rig;
 static struct settings settings;
@@ -44,18 +47,37 @@ static void midi_tempo(int bpm) {}
 
 static void stop(int sig) { quit = 1; }
 
+/* the folder web/ beside the program, when the editor was built into it */
+static const char *web_beside(void)
+{
+    static char dir[768];
+    ssize_t n = readlink("/proc/self/exe", dir, sizeof dir - 16);
+    char *slash = n > 0 ? (dir[n] = 0, strrchr(dir, '/')) : 0;
+    if (!slash)
+        return 0;
+    strcpy(slash, "/web/index.html");
+    if (access(dir, R_OK))
+        return 0;
+    slash[4] = 0;
+    return dir;
+}
+
 static void usage(void)
 {
     fprintf(stderr,
             "waveod-desktop --store FILE [--vfx DIR]\n"
+            "  --factory FILE         take the factory presets from the original's firmware file into the store (once)\n"
             "  --vfx DIR              the .vfx effects in this folder (their builds for vfx-x86_64)\n"
             "  --card NAME            the ALSA card (cat /proc/asound/cards) or pcm:DEVICE; none = no sound card (the default)\n"
-            "  [--in 1] [--periods 3] [--in-gain 1] [--out-gain 1]\n"
+            "  --out-card NAME        another card to play to\n"
+            "  [--in 1] [--out 1] [--periods 3] [--in-gain 1] [--out-gain 1]\n"
             "  --ws [ADDR:]PORT       the editor's WebSocket, 127.0.0.1:%d if not given\n"
             "  --ws-origin ORIGIN     the only page let in; if not given, the pages of this computer (localhost)\n"
-            "  --editor-url URL       the web editor the window's button opens\n"
+            "  --web DIR              the web editor's files (npm run build:desktop); if not given, web/ beside the program\n"
+            "  --web-port PORT        where they are served, on 127.0.0.1 (%d if not given)\n"
+            "  --editor-url URL       another address for the window's button\n"
             "  --no-window            without the window of the audio settings\n",
-            PORT);
+            PORT, WEB_PORT);
     exit(2);
 }
 
@@ -64,9 +86,9 @@ int main(int argc, char **argv)
     static const struct option options[] = {
         { "store", 1, 0, 's' }, { "vfx", 1, 0, 'v' }, { "card", 1, 0, 'c' }, { "in", 1, 0, 'i' }, { "periods", 1, 0, 'p' },
         { "in-gain", 1, 0, 'I' }, { "out-gain", 1, 0, 'O' }, { "ws", 1, 0, 'w' }, { "ws-origin", 1, 0, 'W' },
-        { "no-window", 0, 0, 'N' }, { "editor-url", 1, 0, 'e' },
-        { 0, 0, 0, 0 } };
-    struct desktop_audio audio = { "", 0, 3, 1.0f, 1.0f };
+        { "no-window", 0, 0, 'N' }, { "out-card", 1, 0, 'C' }, { "out", 1, 0, 'o' }, { "web", 1, 0, 'd' }, { "web-port", 1, 0, 'P' }, { "editor-url", 1, 0, 'e' },
+        { "factory", 1, 0, 'f' }, { 0, 0, 0, 0 } };
+    struct desktop_audio audio = { "", "", 0, 0, 0, 3, 1.0f, 1.0f };
     static char editor[DESKTOP_URL];
     static char kept[1024];                     /* what the window set, beside the store */
     for (int i = 1; i + 1 < argc; i++)          /* read first: an option given on the command line wins */
@@ -76,15 +98,22 @@ int main(int argc, char **argv)
         }
     int window = 1;
     const char *store = 0, *vfx = 0, *wsaddr = 0, *wsorigin = WS_LOCAL_PAGES;
-    int wsport = PORT, c;
+    int wsport = PORT, webport = WEB_PORT, c;
+    const char *web = 0, *factory = 0;
     while ((c = getopt_long(argc, argv, "", options, 0)) != -1)
         switch (c) {
         case 's': store = optarg; break;
         case 'v': vfx = optarg; break;
-        case 'c': snprintf(audio.card, sizeof audio.card, "%s", strcmp(optarg, "none") ? optarg : ""); break;
+        case 'f': factory = optarg; break;
+        case 'c':                                        /* both ways; --out-card after it for another output */
+            snprintf(audio.card, sizeof audio.card, "%s", strcmp(optarg, "none") ? optarg : "");
+            desktop_settings_split(&audio);
+            break;
+        case 'C': snprintf(audio.out_card, sizeof audio.out_card, "%s", strcmp(optarg, "none") ? optarg : ""); break;
+        case 'o': audio.out = atoi(optarg) > 0 ? atoi(optarg) - 1 : 0; break;
         case 'N': window = 0; break;
         case 'e': snprintf(editor, sizeof editor, "%s", optarg); break;
-        case 'i': audio.in = atoi(optarg) == 2; break;
+        case 'i': audio.in = atoi(optarg) > 0 ? atoi(optarg) - 1 : 0; break;
         case 'p': audio.periods = atoi(optarg) < DESKTOP_PERIODS_MIN ? DESKTOP_PERIODS_MIN : atoi(optarg); break;
         case 'I': audio.in_gain = (float)atof(optarg); break;
         case 'O': audio.out_gain = (float)atof(optarg); break;
@@ -100,6 +129,8 @@ int main(int argc, char **argv)
             break;
         }
         case 'W': wsorigin = optarg; break;
+        case 'd': web = optarg; break;
+        case 'P': webport = atoi(optarg); break;
         default: usage();
         }
     if (!store || optind != argc)
@@ -109,7 +140,7 @@ int main(int argc, char **argv)
     setvbuf(stdout, 0, _IOLBF, 0);
     signal(SIGINT, stop);
     signal(SIGTERM, stop);
-    if (desktop_flash_open(store))
+    if (desktop_flash_open(store) || (factory && desktop_flash_factory(factory)))
         return 1;
     desktop_audio_options(&audio);
     if (vfx)
@@ -134,7 +165,7 @@ int main(int argc, char **argv)
     engine_set_master(1.0f);
     if (audio_start(engine_audio)) {
         struct desktop_audio none = audio;      /* without the card: the window says why, and can choose another */
-        none.card[0] = 0;
+        none.card[0] = none.out_card[0] = 0;
         desktop_audio_options(&none);
         if (audio_start(engine_audio))
             return 1;
@@ -148,11 +179,19 @@ int main(int argc, char **argv)
         desktop_audio_end();
         return 1;                               /* without the editor there is nothing to do with it */
     }
+    static char page[DESKTOP_URL];              /* the editor this program serves, pointed at its WebSocket */
+    if (!web)
+        web = web_beside();
+    if (web && !desktop_web_start(web, webport)) {
+        const char *host = !wsaddr || !strcmp(wsaddr, "0.0.0.0") ? "127.0.0.1" : wsaddr;
+        snprintf(page, sizeof page, "http://127.0.0.1:%d/?ws=ws://%s:%d/", webport, host, wsport);
+        printf("web editor: %s\n", page);
+    }
     if (window)
-        window = !desktop_window_open(kept, editor);
+        window = !desktop_window_open(kept, editor, page);
     printf("ready: preset %d\n", rig.index + 1);
 
-    uint32_t report_at = time_ms();
+    uint32_t report_at = time_ms(), stats_at = report_at;
     while (!quit) {
         uint32_t now = time_ms();
         ws_poll(now);
@@ -165,12 +204,30 @@ int main(int argc, char **argv)
         chain_poll(&rig.chain);
         modulation_poll(&rig);
         sysmon_poll();
+        desktop_watch(now);
+        if (now - stats_at >= STATS_MS) {
+            struct engine_stats stats;
+            stats_at = now;
+            engine_stats(&stats);
+        }
         if (window && !desktop_window_poll())
             quit = 1;                           /* closed: the program ends */
         ws_poll(now);
         if (now - report_at >= REPORT_MS) {
             report_at = now;
             printf("audio: %u blocks, %u late\n", (unsigned)audio_blocks(), (unsigned)audio_late_blocks());
+            float peaks[DESKTOP_CHANNELS_MAX], in, out, worst;
+            const int channels = desktop_audio_channel_peaks(1, peaks);
+            if (channels) {
+                printf("audio: input peaks (dBFS):");
+                for (int i = 0; i < channels; i++)
+                    printf(" %d=%.0f", i + 1, peaks[i] > 0.00001f ? 20.0 * log10(peaks[i]) : -100.0);
+                if (!window) {                  /* the window reads (and clears) these itself */
+                    desktop_audio_levels(&in, &out, &worst);
+                    printf(", out=%.0f", out > 0.00001f ? 20.0 * log10(out) : -100.0);
+                }
+                printf("\n");
+            }
         }
         usleep(POLL_US);
     }

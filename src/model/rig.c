@@ -12,6 +12,9 @@
 #include "platform/sdram.h"
 #include "platform/time.h"
 #include "ui/i18n.h"                       /* the notices */
+#ifdef WAVEOD_DESKTOP
+#include "platform/desktop/desktop.h"
+#endif
 #include <string.h>
 
 static int knob_param(const struct rig *r, int slot, int knob);
@@ -113,6 +116,9 @@ void rig_resolve(const struct rig *r, struct preset *p)
             continue;
         clear_mic_b(s);
         int menu = s->menu, index = 0;
+#ifdef WAVEOD_DESKTOP
+        s->id = desktop_stock_id(s->id);        /* the original's effects do not run here: their ports do */
+#endif
         enum resolve_result res = catalog_resolve(&r->cat, &menu, s->id, &index);
         if (res == RESOLVE_INVALID) {
             s->menu = -1;

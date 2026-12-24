@@ -381,7 +381,14 @@ class PyBackend implements Backend {
   levelUndo(discard: boolean) { return this.api.level_undo(discard); }
 }
 
+/** the editor's WebSocket, when the page is not the Python app's: ?ws=URL, or the build waveod-desktop serves */
+function desktopUrl(): string | null {
+  return new URLSearchParams(location.search).get('ws') ?? (import.meta.env.MODE === 'desktop' ? 'ws://127.0.0.1:8765/' : null);
+}
+
 export async function connectBackend(): Promise<Backend> {
+  const ws = desktopUrl();
+  if (ws) return (await import('./ws')).desktopBackend(ws);
   const py = await waitForPywebview(4000);
   if (py) return new PyBackend(py);
   const { DemoBackend } = await import('./demo');

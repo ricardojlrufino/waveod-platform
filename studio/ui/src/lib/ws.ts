@@ -1,0 +1,248 @@
+// The page without the Python app: it talks to waveod-desktop (or anything that answers waveod's editor protocol
+// over a WebSocket) with studio-web's client. The files it needs are picked and converted in the browser.
+// What this backend does not answer is not offered by the screens (store.svelte.ts `limited`).
+
+import type { Backend } from './api';
+import type { CloneSlot, IrFile, IrSlot, LinkStatus, NamFile, PresetDetail, PresetFile } from './types';
+import { openWebSocket } from '../../../../studio-web/src/transport/websocket.ts';
+import { Link } from '../../../../studio-web/src/proto/link.ts';
+import { Pedal } from '../../../../studio-web/src/proto/pedal.ts';
+import { Preset, ROUTE, SCENES, CONTROLS, SLOTS, preset_label } from '../../../../studio-web/src/proto/wvpreset.ts';
+import { SLOTS as IR_SLOTS, pack, unpack } from '../../../../studio-web/src/proto/irs.ts';
+import { convertIr, findLite, namCapture, slotName } from '../../../../studio-web/src/proto/media.ts';
+
+const RETRY_MS = 1000;
+const CLONE_KINDS = ['—', 'Factory', 'NAM 44.1 kHz', 'NAM 48 kHz', 'NAM (?)'];
+
+/** a file the user picks, or null when the dialog is closed */
+function pickFile(accept: string): Promise<File | null> {
+  return new Promise((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = accept;
+    input.addEventListener('change', () => resolve(input.files?.[0] ?? null));
+    input.addEventListener('cancel', () => resolve(null));
+    input.click();
+  });
+}
+
+/** what the presets screen shows of a stored preset (webapp.preset_view, without the lanes of its miniature) */
+function presetView(index: number, origin: number, data: Uint8Array): PresetDetail {
+  const pr = Preset.decode(data);
+  const m = pr.main();
+  const chain = pr.chain();
+  const route = pr.chunk(ROUTE);
+  const stored = !!route && route.length >= 4 + SLOTS;
+  const signed = (x: number) => (x > 127 ? x - 256 : x);
+  const sc = pr.scenes();
+  return {
+    index, origin, name: pr.name, style: pr.style.trim(), volume: m?.volume ?? null, bpm: m?.bpm ?? null, bytes: data.length,
+    route: stored ? { mode: route![1], split: route![2], merge: route![3] } : { mode: 0, split: 1, merge: 4 },
+    blocks: chain.map((s, at) => ({ slot: s.slot, on: !!s.on, menu: s.menu, index: s.index, id: s.id,
+                                    cell: stored ? signed(route![4 + s.slot]) : at })),
+    scenes: { own: !!pr.chunk(SCENES), active: sc.active, names: sc.scenes.map((x) => x.name),
+              on: sc.scenes.map((x) => Object.entries(x.on).filter(([, on]) => on).map(([s]) => Number(s))),
+              params: sc.params.length },
+    mods: pr.mods().filter((x) => x.type !== 'off').length,
+    controls: !!pr.chunk(CONTROLS),
+  };
+}
+
+class DesktopBackend {
+  private pedal: Pedal | null = null;
+  private connecting = false;
+  private tried = 0;
+  private files = new Map<string, Uint8Array>();    // the picked files, by the "path" the screens pass back
+  private erased: { index: number; data: Uint8Array } | null = null;
+  private link: LinkStatus = { phase: 'searching', message: '', transport: 'desktop', attempts: 0, connections: 0,
+                               name: 'waveOD Desktop', version: '', protocol: 0 };
+
+  constructor(private url: string) {}
+
+  private get p(): Pedal {
+    if (!this.pedal) throw new Error('waveod-desktop is not connected');
+    return this.pedal;
+  }
+
+  /** one attempt at a time; a hidden page does not take the server back from the one in front (it has one client) */
+  private async connect() {
+    if (this.pedal || this.connecting || Date.now() - this.tried < RETRY_MS || (document.hidden && this.link.connections)) return;
+    this.connecting = true;
+    this.tried = Date.now();
+    this.link = { ...this.link, attempts: this.link.attempts + 1 };
+    try {
+      const transport = await openWebSocket(this.url);
+      const link = new Link(transport);
+      transport.onClose(() => {
+        link.close();
+        this.pedal = null;
+        this.link = { ...this.link, phase: 'searching' };
+      });
+      const pedal = new Pedal(link);
+      const info = await pedal.info();
+      this.pedal = pedal;
+      this.link = { ...this.link, phase: 'connected', message: '', connections: this.link.connections + 1,
+                    version: info.version, protocol: info.protocol };
+    } catch {
+      this.link = { ...this.link, phase: 'searching', message: `waveod-desktop: ${this.url}` };
+    } finally {
+      this.connecting = false;
+    }
+  }
+
+  async prefs() {
+    try { return JSON.parse(localStorage.getItem('waveod.prefs') ?? '{}') as Record<string, unknown>; } catch { return {}; }
+  }
+  async setPrefs(changes: Record<string, unknown>) {
+    localStorage.setItem('waveod.prefs', JSON.stringify({ ...(await this.prefs()), ...changes }));
+  }
+  async setLanguage() {}
+  async status() {
+    void this.connect();
+    return this.link;
+  }
+  async retry() { this.tried = 0; void this.connect(); }
+  async meters() { return this.pedal ? this.pedal.meters().catch(() => null) : null; }
+  async progress() { return null; }
+
+  async hello() {
+    const l = this.link;
+    return { connected: !!this.pedal, transport: l.transport, name: l.name, version: l.version, protocol: l.protocol };
+  }
+
+  // ------------------------------------------------------------------ the chain screen
+  rig() { return this.p.rig(); }
+  block(slot: number) { return this.p.block(slot); }
+  catalog(menu: number) { return this.p.catalog(menu); }
+  edit(op: number, a = 0, b = 0, c = 0, value = 0, text?: string) { return this.p.edit(op, a, b, c, value, text); }
+
+  // ------------------------------------------------------------------ the presets screen
+  presets() { return this.p.presets(); }
+  load(index: number) { return this.p.load(index); }
+  async preset(index: number) {
+    const { origin, data } = await this.p.get(index);
+    return presetView(index, origin, data);
+  }
+  async rename(index: number, name: string) {
+    const pr = Preset.decode((await this.p.get(index)).data);
+    pr.name = name.trim().slice(0, 17).trimEnd();
+    await this.p.put(index, pr.encode());
+    return pr.name;
+  }
+  move(src: number, dst: number) { return this.p.move(src, dst); }
+  copy(src: number, dst: number) { return this.p.copy(src, dst); }
+  async erase(index: number) {
+    const { data } = await this.p.get(index);
+    await this.p.erase(index);
+    this.erased = { index, data };
+  }
+  async undoErase(index: number) {
+    const kept = this.erased;
+    if (kept?.index !== index || (await this.p.get(index)).origin !== 2)
+      throw new Error(`${preset_label(index)}: the deleted preset cannot be put back`);
+    await this.p.put(index, kept.data);
+    this.erased = null;
+  }
+
+  async exportPreset(index: number) {
+    const { data } = await this.p.get(index);
+    const name = Preset.decode(data).name.trim().replace(/[\\/:*?"<>|]/g, '_');
+    const file = `${preset_label(index)} ${name}`.trim() + '.wvp';
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([Uint8Array.from(data)]));
+    a.download = file;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    return { file, pack: false, clones: 0, irs: 0, modules: 0, missing: [] };
+  }
+
+  private async pick(accept: string) {
+    const file = await pickFile(accept);
+    if (!file) return null;
+    const path = `${this.files.size}/${file.name}`;
+    const data = new Uint8Array(await file.arrayBuffer());
+    this.files.set(path, data);
+    return { path, file: file.name, data };
+  }
+
+  private kept(path: string) {
+    const data = this.files.get(path);
+    if (!data) throw new Error(`${path}: the file is not there any more, pick it again`);
+    return data;
+  }
+
+  async pickPreset(): Promise<PresetFile | null> {
+    const f = await this.pick('.wvp');
+    if (!f) return null;
+    const pr = Preset.decode(f.data);
+    return { path: f.path, file: f.file, name: pr.name, blocks: pr.chain().length, pack: false };
+  }
+  async importPreset(index: number, path: string) {
+    const data = this.kept(path);
+    Preset.decode(data);
+    await this.p.put(index, data);
+  }
+
+  // ------------------------------------------------------------------ user IRs
+  async irs(): Promise<IrSlot[]> {
+    const names = await this.p.ir_names();
+    const slots = await this.p.user_irs();
+    return Array.from({ length: IR_SLOTS }, (_, i) => ({
+      slot: i, name: slots[i]?.name || names[i], used: !!slots[i], samples: slots[i] ? unpack(slots[i]!.data) : null }));
+  }
+  async irPreview(path: string, normalize: boolean): Promise<IrFile> {
+    const file = path.slice(path.indexOf('/') + 1);
+    return { ...convertIr(this.kept(path), normalize), path, file, name: slotName(file) };
+  }
+  async pickIr() {
+    const f = await this.pick('.wav');
+    return f ? this.irPreview(f.path, false) : null;
+  }
+  async writeIr(slot: number, path: string, name: string, normalize: boolean) {
+    const { samples } = convertIr(this.kept(path), normalize);
+    await this.p.write_ir(slot, name.trim() || slotName(path), pack(samples));
+    return this.irs();
+  }
+  async renameIr(slot: number, name: string) {
+    await this.p.rename_ir(slot, name);
+    return this.p.ir_names();
+  }
+
+  // ------------------------------------------------------------------ NAM captures
+  async clones(): Promise<CloneSlot[]> {
+    return (await this.p.clones()).map((s) => ({ ...s, kind_text: CLONE_KINDS[s.kind as number] ?? '?' }) as CloneSlot);
+  }
+  private nam(data: Uint8Array) {
+    const m = JSON.parse(new TextDecoder().decode(data));
+    if (!m || typeof m !== 'object' || !m.architecture) throw new Error('not a .nam file');
+    return m;
+  }
+  async pickNam(): Promise<NamFile | null> {
+    const f = await this.pick('.nam');
+    if (!f) return null;
+    const m = this.nam(f.data);
+    const base = { path: f.path, file: f.file, name: slotName(f.file), arch: String(m.architecture), convert: false,
+                   di: 'builtin' as const };
+    if (!findLite(m)) throw new Error(`${f.file}: only A2-Lite captures play on the desktop`);
+    const { data: _, ...info } = namCapture(m);
+    return { ...base, ...info, lite: true };
+  }
+  async writeNam(slot: number, path: string, name: string, native: boolean) {
+    const { data } = namCapture(this.nam(this.kept(path)), native);
+    await this.p.write_clone(slot, name.trim() || slotName(path), data);
+    return this.clones();
+  }
+}
+
+export function desktopBackend(url: string): Backend {
+  const backend = new DesktopBackend(url);
+  // every other call of the interface: said plainly if something still reaches it
+  return new Proxy(backend, {
+    get(target, name) {
+      const found = Reflect.get(target, name);
+      if (typeof found === 'function') return found.bind(target);
+      if (found !== undefined || name === 'then') return found;
+      return async () => { throw new Error(`${String(name)}: not available on the desktop`); };
+    },
+  }) as unknown as Backend;
+}

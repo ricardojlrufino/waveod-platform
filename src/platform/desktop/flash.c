@@ -17,6 +17,8 @@
 #include "fw/library.h"
 #include "platform/flash.h"
 
+#define IR_AREA (FLASH_USER_IR_FS - FLASH_IR_LIBRARY)   /* the factory's cabinets and their directory */
+
 static uint8_t image[FLASH_SIZE];
 static int fd = -1;
 
@@ -119,8 +121,51 @@ int desktop_flash_open(const char *path)
         return -1;
     }
     library(image + FLASH_LIBRARY);
-    ir_directory(image + FLASH_IR_LIBRARY);
+    /* the directory of the original's cabinets, once imported, stays */
+    const uint8_t *d = image + FLASH_IR_LIBRARY;
+    if (d[0] != 0xA5 || d[1] != 0x5A || d[0x0a] <= IR_USER_COUNT + IR_CLONE_COUNT)
+        ir_directory(image + FLASH_IR_LIBRARY);
     return 0;
+}
+
+static int keep(uint32_t offset, uint32_t len);
+
+static uint32_t le32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
+
+/* one section of the original's firmware (FRMW container: offset and length of each at 0x30), whole, into `to`; it
+   begins with 0xA5 0x5A; returns its length, 0 = not there */
+static uint32_t section(FILE *f, int n, uint8_t *to, uint32_t room)
+{
+    uint8_t head[0x50];
+    if (fseek(f, 0, SEEK_SET) || fread(head, 1, sizeof head, f) != sizeof head || memcmp(head, "FRMW", 4))
+        return 0;
+    uint32_t off = le32(head + 0x30 + 8 * n), len = le32(head + 0x34 + 8 * n);
+    if (len < 0x500 || len > room || fseek(f, 0x30 + (long)off, SEEK_SET) || fread(to, 1, len, f) != len)
+        return 0;
+    return to[0] == 0xA5 && to[1] == 0x5A ? len : 0;
+}
+
+/* the factory presets (section 3) and cabinets (section 2) of the original's firmware: the store keeps both; a preset
+   shows in every place that has none of its own */
+int desktop_flash_factory(const char *path)
+{
+    static uint8_t bank[FLASH_LIBRARY - FLASH_FACTORY_BANK], cabs[IR_AREA];
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        perror(path);
+        return -1;
+    }
+    memset(bank, 0xff, sizeof bank);
+    memset(cabs, 0xff, sizeof cabs);
+    int ok = section(f, 3, bank, sizeof bank) && section(f, 2, cabs, sizeof cabs);
+    fclose(f);
+    if (!ok) {
+        fprintf(stderr, "%s: no factory presets and cabinets in it (the original's firmware file is needed)\n", path);
+        return -1;
+    }
+    memcpy(image + FLASH_FACTORY_BANK, bank, sizeof bank);
+    memcpy(image + FLASH_IR_LIBRARY, cabs, sizeof cabs);
+    return keep(FLASH_FACTORY_BANK, sizeof bank) || keep(FLASH_IR_LIBRARY, sizeof cabs);
 }
 
 const uint8_t *flash_ptr(uint32_t offset, uint32_t len)

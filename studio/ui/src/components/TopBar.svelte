@@ -22,6 +22,8 @@
     { id: 'perf', label: 'tab.perf', ready: true },
     { id: 'pedal', label: 'tab.pedal', ready: true },
   ];
+  const DESKTOP: Screen[] = ['grid', 'presets', 'nam', 'irs'];
+  const tabs = $derived(studio.limited ? TABS.filter((tab) => DESKTOP.includes(tab.id)) : TABS);
   const sysName = $derived(LANGUAGES.find((x) => x.code === systemLang())?.name ?? '');
   /** the language in two letters (pt-BR -> PT) */
   const short = $derived(i18n.lang.split('-')[0].toUpperCase());
@@ -34,7 +36,7 @@
     <span class="word">waveod <b>Studio</b></span>
   </div>
   <nav aria-label={t('top.screens')}>
-    {#each TABS as tab (tab.id)}
+    {#each tabs as tab (tab.id)}
       <button class:current={tab.id === studio.screen} disabled={!tab.ready || !studio.everConnected}
               aria-current={tab.id === studio.screen ? 'page' : undefined}
               onclick={() => tab.ready && studio.show(tab.id as Screen)}

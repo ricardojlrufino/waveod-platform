@@ -28,11 +28,11 @@ them translated to aarch64).
 
 | | 1. Matribox | 4. Desktop | 3. GP-150 | 2. `wavebox-x32` | 2. `wavebox` |
 |---|---|---|---|---|---|
-| Factory effects | ARM modules in flash | none | GP-150 modules in flash | the same modules, plus C ports (`blocks/gp150`) | the modules translated to aarch64 |
+| Factory effects | ARM modules in flash | their C ports (`blocks/*/`) | GP-150 modules in flash | the same modules, plus C ports (`blocks/gp150`) | the modules translated to aarch64 |
 | waveOD's blocks | 9 built in, the rest as modules | all built in | no | no | no |
 | `.vfx` effects | no | `vfx-x86_64` builds | `gp150` builds | `gp150` builds | `vfx-arm64` builds (converts `gp150` ones) |
 | NAM | A2-Lite, sent by the editor | A2-Lite, sent by the editor | no | `.nam` files, Lite and Full | `.nam` files, Lite and Full |
-| IR | sent by the editor | sent by the editor | factory cabinets | `.wav` files | `.wav` files |
+| IR | sent by the editor | sent by the editor, factory cabinets (`--factory`) | factory cabinets | `.wav` files | `.wav` files |
 
 A `.vfx` file is built per target of the `tonefx-vfx-effects-sdk`; a build for one CPU does not run on another.
 

@@ -128,16 +128,18 @@
         {:else}
           <p class="note">{t('preset.no_scenes')}</p>
         {/if}
-        <h3>{t('ctl.title')}</h3>
-        <div class="ctlrow">
-          <p class="note">
-            {d.controls ? t('preset.own_table') : t('preset.no_own_table')}{d.mods
-              ? ` · ${tn('preset.mods', d.mods)}` : ''}
-          </p>
-          <button class="pill" onclick={() => i !== null && ctl.openPreset(i)} title={t('preset.controls_title')}>
-            <Icon name="fs" size={16} stroke={2} /> {t('preset.edit_controls')}
-          </button>
-        </div>
+        {#if !studio.limited}
+          <h3>{t('ctl.title')}</h3>
+          <div class="ctlrow">
+            <p class="note">
+              {d.controls ? t('preset.own_table') : t('preset.no_own_table')}{d.mods
+                ? ` · ${tn('preset.mods', d.mods)}` : ''}
+            </p>
+            <button class="pill" onclick={() => i !== null && ctl.openPreset(i)} title={t('preset.controls_title')}>
+              <Icon name="fs" size={16} stroke={2} /> {t('preset.edit_controls')}
+            </button>
+          </div>
+        {/if}
       {/if}
     </div>
 
@@ -159,9 +161,11 @@
         <button onclick={() => place('move')}><Icon name="next" size={15} stroke={2} /> {t('preset.move_to')}</button>
         <button onclick={() => place('copy')} title={t('preset.copy_title')}><Icon name="copy" size={15} stroke={2} /> {t('preset.copy_to')}</button>
         <button onclick={() => studio.duplicatePreset(i)} title={t('preset.duplicate_title')}><Icon name="copy" size={15} stroke={2} /> {t('preset.duplicate')}</button>
-        <button onclick={() => (studio.comparing = i)} title={t('preset.compare_title')}>
-          <Icon name="compare" size={15} stroke={2} /> {t('preset.compare')}
-        </button>
+        {#if !studio.limited}
+          <button onclick={() => (studio.comparing = i)} title={t('preset.compare_title')}>
+            <Icon name="compare" size={15} stroke={2} /> {t('preset.compare')}
+          </button>
+        {/if}
         <button onclick={() => studio.exportPreset(i)}><Icon name="download" size={15} stroke={2} /> {t('preset.export')}</button>
         <button class="wide" onclick={() => studio.importPreset(i)}><Icon name="upload" size={15} stroke={2} /> {t('preset.import_over')}</button>
         {#if studio.canErase}

@@ -156,7 +156,7 @@ static void process(void *state, const struct wvfx_io *io)
 const struct wvfx_desc a_bassft_block = {
     .magic = WVFX_MAGIC,
     .abi = WVFX_ABI,
-    .id = WVFX_ID(WVFX_AMP, 0x75),
+    .id = WVFX_ID(WVFX_AMP, 0x175),
     .menu = WVFX_AMP,
     .nparams = sizeof params / sizeof params[0],
     .name = "A BassFT",

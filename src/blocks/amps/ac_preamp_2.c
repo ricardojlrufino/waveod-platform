@@ -7,4 +7,4 @@
 
 static const struct ac_preamp_model MODEL = { 0.12024962157011032f, 1.7342160940170288f, -2.0f, 2.0f };
 
-AC_PREAMP_BLOCK(ac_preamp_2_block, 0x7B, "AC Preamp 2", MODEL);
+AC_PREAMP_BLOCK(ac_preamp_2_block, 0x17B, "AC Preamp 2", MODEL);

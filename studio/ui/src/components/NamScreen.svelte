@@ -4,6 +4,7 @@
   from being overwritten.
 -->
 <script lang="ts">
+  import { studio } from '../lib/store.svelte';
   import { untrack } from 'svelte';
   import Icon from './Icon.svelte';
   import T3kSheet from './T3kSheet.svelte';
@@ -82,9 +83,11 @@
             <button class={s.kind === KIND.EMPTY ? 'primary' : 'warn'} onclick={() => nam.choose()}>
               <Icon name="upload" size={16} stroke={2.1} /> {s.kind === KIND.EMPTY ? t('nam.write_capture') : t('nam.replace_capture')}
             </button>
-            <button onclick={() => t3k.begin('nam', (f) => nam.offer(f as NamFile))}>
-              <img class="t3k" src={t3kMark} alt="" /> {t('t3k.browse')}
-            </button>
+            {#if !studio.limited}
+              <button onclick={() => t3k.begin('nam', (f) => nam.offer(f as NamFile))}>
+                <img class="t3k" src={t3kMark} alt="" /> {t('t3k.browse')}
+              </button>
+            {/if}
           </div>
         </section>
       {/if}

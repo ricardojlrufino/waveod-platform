@@ -46,6 +46,10 @@ extern const struct wvfx_desc poly_harmony_block;
 extern const struct wvfx_desc poly_organ_block;
 extern const struct wvfx_desc poly_synth_block;
 extern const struct wvfx_desc vol_volume_block;
+/* and the original's effects as ported to C (the folders of blocks, docs/stock_port.md): what its factory presets name */
+#define STOCK(id, block) extern const struct wvfx_desc block;
+#include "platform/desktop/stock_blocks.h"
+#undef STOCK
 #endif
 
 static const struct wvfx_desc *const builtins[] = {
@@ -84,10 +88,29 @@ static const struct wvfx_desc *const builtins[] = {
     &poly_organ_block,
     &poly_synth_block,
     &vol_volume_block,
+#define STOCK(id, block) &block,
+#include "platform/desktop/stock_blocks.h"
+#undef STOCK
 #endif
 };
 
 #define BUILTINS ((int)(sizeof builtins / sizeof builtins[0]))
+
+#ifdef WAVEOD_DESKTOP
+uint32_t desktop_stock_id(uint32_t id)
+{
+    static const struct { uint32_t id; const struct wvfx_desc *block; } stock[] = {
+#define STOCK(id, block) { id, &block },
+#include "platform/desktop/stock_blocks.h"
+#undef STOCK
+        { 0x06000003u, &vol_volume_block },
+    };
+    for (unsigned i = 0; i < sizeof stock / sizeof stock[0]; i++)
+        if (stock[i].id == id)
+            return stock[i].block->id;
+    return id;
+}
+#endif
 
 int blocks_builtin_count(void)
 {

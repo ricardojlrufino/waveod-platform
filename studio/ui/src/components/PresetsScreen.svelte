@@ -114,18 +114,20 @@
         <Icon name="search" size={16} stroke={2} />
         <input type="search" placeholder={t('presets.search')} aria-label={t('presets.search')} bind:value={query} />
       </label>
-      <button class="pill" onclick={() => level.show()} title={t('level.button_title')}>
-        <Icon name="sliders" size={16} stroke={2} /> <span class="ptext">{t('level.button')}</span>
-      </button>
-      <button class="pill" onclick={() => ctl.openGlobal()} title={t('presets.global_title')}>
-        <Icon name="fs" size={16} stroke={2} /> <span class="ptext">{t('presets.global')}</span>
-      </button>
-      <button class="pill" onclick={() => studio.restore()} title={t('presets.restore_title')}>
-        <Icon name="upload" size={16} stroke={2} /> <span class="ptext">{t('presets.restore')}</span>
-      </button>
-      <button class="pill fill" onclick={() => studio.backup()} title={t('presets.backup_title')}>
-        <Icon name="download" size={16} stroke={2.1} /> {t('store.backup')}
-      </button>
+      {#if !studio.limited}
+        <button class="pill" onclick={() => level.show()} title={t('level.button_title')}>
+          <Icon name="sliders" size={16} stroke={2} /> <span class="ptext">{t('level.button')}</span>
+        </button>
+        <button class="pill" onclick={() => ctl.openGlobal()} title={t('presets.global_title')}>
+          <Icon name="fs" size={16} stroke={2} /> <span class="ptext">{t('presets.global')}</span>
+        </button>
+        <button class="pill" onclick={() => studio.restore()} title={t('presets.restore_title')}>
+          <Icon name="upload" size={16} stroke={2} /> <span class="ptext">{t('presets.restore')}</span>
+        </button>
+        <button class="pill fill" onclick={() => studio.backup()} title={t('presets.backup_title')}>
+          <Icon name="download" size={16} stroke={2.1} /> {t('store.backup')}
+        </button>
+      {/if}
     </header>
 
     {#if studio.placing}

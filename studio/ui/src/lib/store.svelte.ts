@@ -113,6 +113,8 @@ class Studio {
   }
 
   get online() { return this.link?.phase === 'connected'; }
+  /** waveod-desktop over its WebSocket (lib/ws.ts): no pedal hardware, and only what that backend answers */
+  get limited() { return this.link?.transport === 'desktop'; }
   /** connected at least once in this window: the screens stay, dimmed, while the pedal is away */
   get everConnected() { return this.loadedFor > 0; }
 
@@ -458,7 +460,7 @@ class Studio {
   favorites = $state<Favorite[]>([]);
 
   /** the pedal keeps favorites (protocol 17; the demonstration too) */
-  get canFavorites() { return (this.hello?.protocol ?? 0) >= 17 || this.link?.transport === 'demonstração'; }
+  get canFavorites() { return !this.limited && ((this.hello?.protocol ?? 0) >= 17 || this.link?.transport === 'demonstração'); }
 
   async loadFavorites() {
     if (!this.backend || !this.canFavorites) {
@@ -584,7 +586,7 @@ class Studio {
   blockClip = $state<BlockClip | null>(null);
 
   /** the pedal copies and pastes a block itself (protocol 19; the demonstration too) */
-  get canClipboard() { return (this.hello?.protocol ?? 0) >= 19 || this.link?.transport === 'demonstração'; }
+  get canClipboard() { return !this.limited && ((this.hello?.protocol ?? 0) >= 19 || this.link?.transport === 'demonstração'); }
 
   /** the block in `slot` (the selected one by default) onto the clipboard: its model and values as the pedal has
    *  them now. It stays there across presets, so a block goes from one preset to another. */

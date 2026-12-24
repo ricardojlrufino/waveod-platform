@@ -38,6 +38,7 @@ class Updates {
 
   /** the preferences, then the first check when it is on */
   async init() {
+    if (new URLSearchParams(location.search).has('ws') || import.meta.env.MODE === 'desktop') return;   // no releases of its own
     const p = await studio.direct((b) => b.prefs()).catch(() => ({} as Record<string, unknown>));
     this.auto = p.updateCheck !== false;
     this.skipped = typeof p.updateSkip === 'string' ? p.updateSkip : '';

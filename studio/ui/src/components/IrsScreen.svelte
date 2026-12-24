@@ -4,6 +4,7 @@
   pedal keeps of it (1024 samples at 44.1 kHz) and at what the slot loses.
 -->
 <script lang="ts">
+  import { studio } from '../lib/store.svelte';
   import { untrack } from 'svelte';
   import Icon from './Icon.svelte';
   import T3kSheet from './T3kSheet.svelte';
@@ -122,9 +123,11 @@
             <button class={s.used ? 'warn' : 'primary'} onclick={() => irs.choose()}>
               <Icon name="upload" size={16} stroke={2.1} /> {s.used ? t('irs.replace_wav') : t('irs.write_wav')}
             </button>
-            <button onclick={() => t3k.begin('ir', (f) => irs.offer(f as IrFile))}>
-              <img class="t3k" src={t3kMark} alt="" /> {t('t3k.browse')}
-            </button>
+            {#if !studio.limited}
+              <button onclick={() => t3k.begin('ir', (f) => irs.offer(f as IrFile))}>
+                <img class="t3k" src={t3kMark} alt="" /> {t('t3k.browse')}
+              </button>
+            {/if}
           </div>
         </section>
       {/if}

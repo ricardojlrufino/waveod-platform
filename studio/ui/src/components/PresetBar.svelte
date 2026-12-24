@@ -163,14 +163,16 @@
   {/if}
   </div>
 
-  <button class="pill" disabled={!rig} onclick={() => rig && ctl.openPreset(rig.index, 'grid')}
-          title={t('preset.controls_title')} aria-label={t('ctl.title')}>
-    <Icon name="fs" size={16} stroke={1.9} /> <span class="ptext">{t('ctl.title')}</span>
-  </button>
-  <button class="pill" disabled={!rig} onclick={() => rig && (studio.comparing = rig.index)}
-          title={t('preset.compare_title')} aria-label={t('preset.compare_title')}>
-    <Icon name="compare" size={16} stroke={1.9} /> <span class="ptext">{t('preset.compare')}</span>
-  </button>
+  {#if !studio.limited}
+    <button class="pill" disabled={!rig} onclick={() => rig && ctl.openPreset(rig.index, 'grid')}
+            title={t('preset.controls_title')} aria-label={t('ctl.title')}>
+      <Icon name="fs" size={16} stroke={1.9} /> <span class="ptext">{t('ctl.title')}</span>
+    </button>
+    <button class="pill" disabled={!rig} onclick={() => rig && (studio.comparing = rig.index)}
+            title={t('preset.compare_title')} aria-label={t('preset.compare_title')}>
+      <Icon name="compare" size={16} stroke={1.9} /> <span class="ptext">{t('preset.compare')}</span>
+    </button>
+  {/if}
 
   <div class="levels">
     <!-- the preset's own BPM; under the global tempo it is kept for when that is off (the pedal's BPM knob too) -->

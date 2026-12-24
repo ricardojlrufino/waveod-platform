@@ -18,11 +18,14 @@ set(DESKTOP_SOURCES ${WAVEOD_APP_SOURCES})
 list(FILTER DESKTOP_SOURCES EXCLUDE REGEX "^(ui|app|input|usb)/")
 # every effect block of waveod's built in (engine/blocks.c)
 file(GLOB BLOCKS RELATIVE "${CMAKE_SOURCE_DIR}/src" CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/blocks/*.c")
-list(APPEND DESKTOP_SOURCES ${BLOCKS})
+# and the ports of the original's effects (their ids: tools/gen_stock_ids.py)
+file(GLOB PORTS RELATIVE "${CMAKE_SOURCE_DIR}/src" CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/blocks/*/*.c")
+list(FILTER PORTS EXCLUDE REGEX "^blocks/(gp150|clone)/")
+list(APPEND DESKTOP_SOURCES ${BLOCKS} ${PORTS})
 list(REMOVE_DUPLICATES DESKTOP_SOURCES)
 list(APPEND DESKTOP_SOURCES ui/i18n.c ui/i18n_msgs.c net/ws.c
     platform/desktop/main.c platform/desktop/audio.c platform/desktop/flash.c platform/desktop/hw.c platform/desktop/vfx.c
-    platform/desktop/audio_settings.c platform/desktop/window.c
+    platform/desktop/audio_settings.c platform/desktop/window.c platform/desktop/web.c platform/desktop/watch.c
     platform/linux/a64load.c)
 list(TRANSFORM DESKTOP_SOURCES PREPEND src/)
 

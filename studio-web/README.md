@@ -56,27 +56,18 @@ Left of group 0xF: **drums** (`drums.py`, on purpose) and the conversions that m
 The page-facing helpers that live in `webapp.py` (`table_view`, `table_from` with its checks, `mods_from`'s limits, the key and link
 texts) are not ported yet: they belong to the `Backend` adapter (step 5).
 
+## The interface
+
+`studio/ui` (Svelte) uses this client through `studio/ui/src/lib/ws.ts`, a `Backend` for waveod-desktop with the screens
+it covers (chain, presets, NAM, IRs): `?ws=ws://...` on its page, or `npm run build:desktop` there
+([desktop.md](../docs/desktop.md)). `src/proto/media.ts` turns a `.wav` into a user IR and a `.nam` into a Clone
+capture, byte for byte as `irs.py` and `nam.py`.
+
 ## Next
 
 2. Drums. A WebSocket bridge to the emulator (`tools/emu.py`) to test against the firmware itself.
 3. The Suite driver: BLE / USB framing (7F crc total offset seq part, ACKs, repeats), the messages of `suite_protocol.md`.
 4. The box's WebSocket server in `wavebox` (it carries the Suite's packets; it needs the choice of port, who may connect,
    and no listening on the network without a switch).
-5. Move the Svelte interface (`studio/ui`) here, its `Backend` implemented by the drivers; screens a protocol does not cover
-   are hidden. File dialogs become `<input type=file>` and downloads; NAM and IR conversion (`nam.py`, `irs.py`, `pack.py`)
-   move to TypeScript, or stay as pedal-side features.
-6. Hosting: a static build, served by the box itself and by any HTTPS host (Web MIDI and Web Bluetooth need a secure context;
-   a page on HTTPS cannot open `ws://` to a box, so the box serves the page or a `wss://`).
-
-## Limits that decide things
-
-- Web Bluetooth and Web MIDI exist in Chromium browsers only (Chrome, Edge, Opera, Android Chrome); not in Safari or Firefox.
-  The WebSocket works everywhere.
-- Python-only parts of Studio (firmware update through the bootloader, the reamp through the sound card, flash dumps
-  larger than a transfer) have no web equivalent yet.
-
-## The box (GP-150 engine)
-
-The box's firmware answers the same group 0xF (the subset in `docs/wavebox/editor.md`: info, presets with move / copy / erase, describe, and the VFX effects, `vfx_slots`,
-`vfx_about`, `vfx_write`, `vfx_reload`), over a WebSocket (`wavebox --ws 8765`). `info().engine` says `gp150` there. `npm test` compiles that
-server with the engine stubbed (`tests/box/harness.c`) and runs the Pedal against it (`tests/box.e2e.test.ts`; skipped without `cc`).
+5. The rest of the screens in `ws.ts` (controls, global settings, favorites, backup, packs), and other devices than
+   waveod-desktop behind it. `pack.py` is not ported.
