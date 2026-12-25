@@ -22,9 +22,11 @@ A folder reaches the others through `WAVEOD_DIR` and `GP150_DIR` (CMake: `-DWAVE
 environment), by default the folders beside it. Each build runs from its own folder, so file names in a folder's
 documentation are relative to that folder.
 
-Some references still go the other way: `waveod/src` includes headers of `wavebox-desktop` in the desktop build,
-`waveod-gp150/src/engine/gp150/fx.c` of `wavebox` in the box's builds, and `waveod/studio/web`'s box test builds the
-GP-150's server.
+`python3 check_deps.py` fails when a folder's code names a file, a folder or a `*_DIR` variable of one it may not use;
+its short list of exceptions is in the script. Where a folder needs something of the one above it, it declares it and that
+one implements it: `waveod/src/platform/ext_host.h` (wavebox-desktop) and `waveod-gp150/src/engine/gp150/fx_host.h`
+(wavebox). The box's editor server is tested in [`waveod-gp150/tests/web/`](waveod-gp150/tests/web), against waveOD's web
+client: `npm test` there.
 
 ## What is here
 
@@ -106,7 +108,7 @@ Needs CMake 3.25+, Ninja, a C compiler, `libasound2-dev`, `libgtk-3-dev` and Nod
 git submodule update --init
 cd wavebox-desktop
 cmake --preset desktop && cmake --build --preset desktop
-(cd ../waveod/studio/ui && npm ci && DESKTOP_WEB_DIR=../../../wavebox-desktop/build/desktop/web npm run build:desktop)
+(cd ../waveod/studio/ui && npm ci && WEB_OUT_DIR=../../../wavebox-desktop/build/desktop/web npm run build:desktop)
 build/desktop/waveod-desktop
 ```
 
