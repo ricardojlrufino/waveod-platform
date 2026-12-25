@@ -1,5 +1,5 @@
 /*
- * The panel without the panel: its pedal.c and catalog.c (panel/src) against wavebox-x32 over a serial line.
+ * The panel without the panel: its pedal.c and catalog.c (wavebox/panel/src) against wavebox-x32 over a serial line.
  *   panelcli TTY|- [-- wavebox-x32 args...] < script
  * "-": a pseudo-terminal of its own, and wavebox-x32 started on it (the command after --, --tty added).
  * Script, a line each: ready | state | names N | on MENU 0|1 | model MENU ID | knob MENU K V | preset N | save |

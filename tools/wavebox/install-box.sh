@@ -43,7 +43,7 @@ if [ -n "$url" ]; then
 fi
 
 # The panel's browser (tools/wavebox/vnc): Xvfb, x11vnc and Chromium on a virtual screen, turned on by the panel. Off: not usable yet, and the
-# panel has no button for it (VNC_ON in panel/src/ui_vnc.h). To install it: WAVEOD_VNC=1
+# panel has no button for it (VNC_ON in wavebox/panel/src/ui_vnc.h). To install it: WAVEOD_VNC=1
 if [ "${WAVEOD_VNC-0}" = 1 ]; then
     scp -q $q "$here/vnc/wavebox-vnc.sh" "$box:/usr/local/sbin/"
     scp -q $q "$here/vnc/wavebox-vnc.service" "$box:/etc/systemd/system/"

@@ -152,7 +152,7 @@ Medido em 22/12/2026 com o `soak.sh`: 35 Mbit/s em cada sentido sem xruns; carre
 (placa, canais, saída AV e pela placa, ganho de entrada e de saída, volume da saída AV, mic e saída da Momix), **Rede** (Wi-Fi e cabo), **Disco** (`/`, RAM,
 modelos NAM) e **Sobre** (versões, kernel, temperatura). Os valores valem na hora e são gravados no `wavebox.conf` ao
 soltar o controle. O painel pede ao `waveod` por linhas `#cfg get | set CHAVE VALOR | save` e ele responde com `!cfg|...`
-(`src/platform/linux/settings.c`, `panel/src/ui_settings.cpp`). Sem resposta da box, o aviso aparece
+(`src/platform/linux/settings.c`, `wavebox/panel/src/ui_settings.cpp`). Sem resposta da box, o aviso aparece
 no pé da tela. No simulador: `sim/build/sim PASTA < sim/ajustes.txt` (ou `sim/wifi.txt`, os estados do Wi-Fi). A tela está girada 180 graus.
 
 **Wi-Fi do painel:** começa desligado. Liga ao abrir a tela de efeitos (adicionar efeito), se houver rede guardada, ou ao conectar
@@ -162,7 +162,7 @@ pela tela do Wi-Fi, e continua ligado até o painel reiniciar (só procurar rede
 O firmware gravado agora fala com a box pelo cabo USB. No motor `vfx-arm64` ele mostra só o que a box tem; no `gp150` mostra a
 lista da GP-150 como antes.
 
-- Voltar ao firmware anterior do painel (no PC, na pasta `panel/`): `tools/flash-panel.sh root@IP --previous`.
+- Voltar ao firmware anterior do painel (no PC, na pasta `wavebox/panel/`): `tools/flash-panel.sh root@IP --previous`.
 - Usar o painel direto na pedaleira, por Bluetooth, sem a box: gravar a outra variante, `pio run -e wt32-sc01 -t upload`,
   com o painel no USB do PC.
 

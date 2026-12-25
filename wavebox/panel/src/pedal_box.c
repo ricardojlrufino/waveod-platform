@@ -7,7 +7,7 @@
 #ifdef PEDAL_UART
 #include "pedal.h"
 #include <string.h>
-#include "../../src/editor/lzo.h"
+#include "../../../src/editor/lzo.h"
 #ifdef ARDUINO
 #include <esp_heap_caps.h>
 #define BIG(n) heap_caps_malloc((n), MALLOC_CAP_SPIRAM)

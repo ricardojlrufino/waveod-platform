@@ -65,7 +65,7 @@ Não medido: a latência total (guitarra até a saída), 30 minutos seguidos com
   regravar o painel quando se acrescenta um arquivo.
 - **XRUN:** a box manda o contador de cortes como uma linha de texto, mostrada sob o DSP.
 
-Firmware do painel: `panel/`, ambiente `cabo` (`pio run -e cabo`); o ambiente antigo continua sendo o do Bluetooth.
+Firmware do painel: `wavebox/panel/`, ambiente `cabo` (`pio run -e cabo`); o ambiente antigo continua sendo o do Bluetooth.
 
 ## Operação
 

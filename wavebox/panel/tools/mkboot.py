@@ -12,7 +12,7 @@ import sys
 from PIL import Image, ImageDraw, ImageFont
 
 here = os.path.dirname(os.path.abspath(__file__))
-root = os.path.join(here, "..", "..")
+root = os.path.join(here, "..", "..", "..")
 BG = (0x0A, 0x0A, 0x09)
 W = 300
 FONT = "/usr/share/fonts/truetype/lato/Lato-BlackItalic.ttf"
