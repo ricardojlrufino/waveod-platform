@@ -1,7 +1,7 @@
 """Reference vectors for the TypeScript port of the SysEx framing and LZO, made with the Python of waveod Studio
-(studio/waveod_studio/usb/htmidi.py). Run from studio/web: npm run golden"""
+(studio/waveod_studio/usb/htmidi.py). Run from wavebox-web: npm run golden"""
 import json, os, random, sys
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
+sys.path.insert(0, os.path.join(os.environ.get('WAVEOD_DIR') or os.path.join(os.path.dirname(__file__), '..', '..', 'waveod'), 'studio'))
 from waveod_studio.usb import htmidi as h
 
 rng = random.Random(7)

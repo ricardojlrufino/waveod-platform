@@ -1,16 +1,16 @@
 <!--
-  waveod-desktop's effects imported from .vfx files (a marketplace's): the list, and a file going in. The program keeps
-  them in imported/ inside its effects' folder.
+  The effects imported from .vfx files (a marketplace's): the list, a file going in, and the way to the marketplace.
+  waveod-desktop keeps them in imported/ inside its effects' folder, the GP-150 in its slots.
 -->
 <script lang="ts">
-  import { studio } from '../lib/store.svelte';
-  import { errorText } from '../lib/api';
-  import { menuInfo } from '../lib/menus';
-  import { market } from '../lib/market.svelte';
-  import { hub } from '../lib/hub.svelte';
+  import { studio } from '$studio/lib/store.svelte';
+  import { errorText } from '$studio/lib/api';
+  import { menuInfo } from '$studio/lib/menus';
+  import { market } from './market.svelte.ts';
+  import { hub } from './hub.svelte.ts';
   import { onMount } from 'svelte';
-  import { t } from '../lib/i18n.svelte';
-  import { VFX_BLOCKS, type PedalVfx } from '../../../web/src/proto/vfx.ts';
+  import { t } from '$studio/lib/i18n.svelte';
+  import { VFX_BLOCKS, type PedalVfx } from './proto/vfx.ts';
 
   let busy = $state(false);
   const imported = $derived(Object.entries(studio.catalogs).flatMap(([menu, items]) =>
@@ -18,6 +18,7 @@
 
   // the GP-150 pedal keeps the effects in slots, and restarts to list a new one
   const pedal = $derived(studio.link?.transport === 'midi');
+  const usb = $derived(pedal && !studio.link?.wire);      // the only one the marketplace reaches: not the emulated one
   let slots = $state<PedalVfx[]>([]);
   $effect(() => {
     if (pedal && studio.online && !busy)
@@ -55,8 +56,8 @@
       <span class="sub">{t('vfx.sub')}</span>
     </div>
     <button class="other" disabled={busy || !studio.online} onclick={choose}>{t('vfx.import')}</button>
-    {#if !pedal}
-      <button class="primary" disabled={!studio.online} onclick={() => market.browse()}>{t('vfx.browse')}</button>
+    {#if usb || !pedal}
+      <button class="primary" disabled={!studio.online} onclick={() => (usb ? market.browsePedal() : market.browse())}>{t('vfx.browse')}</button>
     {/if}
   </header>
 

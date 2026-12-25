@@ -1,8 +1,8 @@
 """Reference cases for src/proto/wvlib.ts and irs.ts (made with studio/waveod_studio/wvlib.py and irs.py): module descriptors read
-from ELFs, libraries packed and parsed, the user IR and Clone file systems. Run from studio/web: npm run golden"""
+from ELFs, libraries packed and parsed, the user IR and Clone file systems. Run from wavebox-web: npm run golden"""
 import json, os, struct, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, '..', '..'))
+sys.path.insert(0, os.path.join(os.environ.get('WAVEOD_DIR') or os.path.join(HERE, '..', '..', 'waveod'), 'studio'))
 sys.path.insert(0, HERE)
 from waveod_studio import irs, wvlib as L
 import media_fixtures as M

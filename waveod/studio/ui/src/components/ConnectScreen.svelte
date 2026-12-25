@@ -8,6 +8,7 @@
   import { studio } from '../lib/store.svelte';
   import { pedal } from '../lib/pedal.svelte';
   import { t, type MsgKey } from '../lib/i18n.svelte';
+  import { ext } from '../lib/ext';
 
   let { overlay = false }: { overlay?: boolean } = $props();
 
@@ -15,6 +16,7 @@
   const phase = $derived(s?.phase ?? 'starting');
   const loading = $derived(phase === 'connected');           // found; its data on the way
   const emu = $derived(s?.transport === 'emulador');
+  const own = $derived(!!ext.Connect && (phase === 'searching' || phase === 'starting'));
   const tone = $derived(phase === 'old' || phase === 'failed' ? 'bad' :
                         phase === 'busy' || phase === 'silent' || phase === 'boot' ? 'warn' : 'look');
 
@@ -50,6 +52,8 @@
       <p class="lead">{t('connect.found', { name: s?.name || t('connect.pedal'), version: s?.version ?? '' })}</p>
     {:else if phase === 'starting' && emu}
       <p class="lead">{t('connect.emu_starting')}</p>
+    {:else if own && ext.Connect}
+      <ext.Connect {overlay} />
     {:else if phase === 'searching' || phase === 'starting'}
       <p class="lead">
         {overlay ? t('connect.lost_lead') : t('connect.wait_lead')}
@@ -92,7 +96,7 @@
       <p class="lead">{s?.message}</p>
     {/if}
 
-    {#if !loading && phase !== 'failed' && phase !== 'updating'}
+    {#if !loading && !own && phase !== 'failed' && phase !== 'updating'}
       <div class="foot">
         <span class="mono">
           {s?.message && phase === 'searching' && s.code !== 'py.link_none' ? s.message + ' · ' : ''}{t('connect.attempt', { n: s?.attempts ?? 0 })}

@@ -747,7 +747,7 @@ static void vfx_write_msg(uint32_t cmd, const uint8_t *p, uint32_t n)
 /* ---- user IRs and NAM captures on the GP-150's slots (ui/gp150/gp_slots.h) ------------------------------------------
    The editor's own messages (editor/media_msgs.c: groups 4 and 8, and 0x1F000010 clones). The IRs here are the engine's,
    2048 samples at 48 kHz; a client reads them from the flash, so 0x1F000000 answers for the user IR file system's range
-   with one made up from the slots, in the layout waveod-desktop uses at 48 kHz (studio/web/src/proto/irs.ts). */
+   with one made up from the slots, in the layout waveod-desktop uses at 48 kHz (wavebox-web/src/proto/irs.ts). */
 #define CMD_WV_FLASH     0x1F000000u
 #define CMD_WV_CLONES    0x1F000010u
 #define CMD_IR_NAMES     0x14000000u

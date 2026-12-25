@@ -27,7 +27,6 @@
   import NamScreen from './components/NamScreen.svelte';
   import GlobalScreen from './components/GlobalScreen.svelte';
   import IrsScreen from './components/IrsScreen.svelte';
-  import VfxScreen from './components/VfxScreen.svelte';
   import PerfScreen from './components/PerfScreen.svelte';
   import FirmwareSheet from './components/FirmwareSheet.svelte';
   import PackImport from './components/PackImport.svelte';
@@ -38,6 +37,7 @@
   import { level } from './lib/level.svelte';
   import { reamp } from './lib/reamp.svelte';
   import { ctl } from './lib/ctl.svelte';
+  import { ext } from './lib/ext';
   import { pedal } from './lib/pedal.svelte';
   import { studio } from './lib/store.svelte';
   import { look } from './lib/theme.svelte';
@@ -116,8 +116,8 @@
       <GlobalScreen />
     {:else if studio.screen === 'irs'}
       <IrsScreen />
-    {:else if studio.screen === 'vfx'}
-      <VfxScreen />
+    {:else if studio.screen === 'vfx' && ext.VfxScreen}
+      <ext.VfxScreen />
     {:else if studio.screen === 'perf'}
       <PerfScreen />
     {:else}

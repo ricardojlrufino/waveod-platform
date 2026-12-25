@@ -5,10 +5,12 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { convertIr, namCapture, NUM_WEIGHTS, slotName } from '../src/proto/media.ts';
 import { pack } from '../src/proto/irs.ts';
 
-const studio = new URL('../../', import.meta.url).pathname;
+/** waveOD's: WAVEOD_DIR, else the folder beside this one */
+const studio = join(process.env.WAVEOD_DIR || fileURLToPath(new URL('../../waveod/', import.meta.url)), 'studio');
 
 /** runs Python beside the studio package; null when there is no python3 */
 function python(code: string, args: string[]) {

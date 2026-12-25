@@ -6,15 +6,22 @@ export const EDITOR_SERVICE = 0x0809;
 export const EDITOR_CHAR = 0xaf40;
 export const BLE_PACKET = 128;      // what the pedal notifies at most; a write is cut to the negotiated MTU by the stack
 
-export async function openBle(namePrefix = 'GP-150'): Promise<Transport> {
-  if (!navigator.bluetooth) throw new TransportError('this browser has no Web Bluetooth');
-  const device = await navigator.bluetooth.requestDevice({
-    filters: [{ namePrefix }],
-    optionalServices: [EDITOR_SERVICE],
+/** the browser's list of the pedals nearby: only from a click, as the browser wants it */
+export async function pickBle(namePrefix = 'GP-150'): Promise<BluetoothDevice> {
+  if (!window.isSecureContext) throw new TransportError('Web Bluetooth needs localhost or https', 'insecure');
+  if (!navigator.bluetooth) throw new TransportError('this browser has no Web Bluetooth', 'unsupported');
+  return navigator.bluetooth.requestDevice({ filters: [{ namePrefix }], optionalServices: [EDITOR_SERVICE] }).catch((e) => {
+    const canceled = e?.name === 'NotFoundError' && /cancel/i.test(e.message);
+    throw new TransportError(String(e?.message ?? e), canceled ? 'canceled' : e?.name === 'NotFoundError' ? 'unreachable' : 'denied');
   });
-  const gatt = await device.gatt!.connect();
-  const service = await gatt.getPrimaryService(EDITOR_SERVICE);
-  const char = await service.getCharacteristic(EDITOR_CHAR);
+}
+
+export async function openBle(device: BluetoothDevice): Promise<Transport> {
+  const char = await (async () => {
+    const gatt = await device.gatt!.connect();
+    const c = await (await gatt.getPrimaryService(EDITOR_SERVICE)).getCharacteristic(EDITOR_CHAR);
+    return c.startNotifications();
+  })().catch((e) => { device.gatt?.disconnect(); throw new TransportError(String(e?.message ?? e), 'unreachable'); });
 
   const listeners = new Set<(p: Uint8Array) => void>();
   const closers = new Set<(r: string) => void>();
@@ -29,7 +36,6 @@ export async function openBle(namePrefix = 'GP-150'): Promise<Transport> {
   const onGone = () => { if (!closed) { closed = true; closers.forEach((c) => c('the Bluetooth link ended')); } };
   char.addEventListener('characteristicvaluechanged', onValue);
   device.addEventListener('gattserverdisconnected', onGone);
-  await char.startNotifications();
 
   return {
     kind: 'ble',

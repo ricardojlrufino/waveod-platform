@@ -1,8 +1,12 @@
-// The VFX marketplace from the VFX page: the store itself, in a browser tab. What the person installs there is sent to the
-// program (platform/desktop/market_helper.py); this page hears of it and reads the catalogs again.
-import { errorText, type MarketAnswer } from './api';
-import { t } from './i18n.svelte';
-import { studio } from './store.svelte';
+// The VFX marketplace from the VFX page: the store itself, in a browser tab. With waveod-desktop, what the person installs there is
+// sent to the program (platform/desktop/market_helper.py); this page hears of it and reads the catalogs again. With the GP-150 on
+// USB the store writes to the pedal by itself, over Web MIDI, and restarts it: this page connects again and lists the effects.
+import { errorText } from '$studio/lib/api';
+import { t } from '$studio/lib/i18n.svelte';
+import { studio } from '$studio/lib/store.svelte';
+import type { MarketAnswer } from './backend.ts';
+
+const FOR_PEDAL = 'https://tonefx-hub.com/#/?pedal=GP-150';       // the store with that pedal chosen
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -14,6 +18,8 @@ class Market {
     const a = await studio.direct((b) => b.marketState!());
     return a && a.seq === seq ? a : null;
   }
+
+  browsePedal() { window.open(FOR_PEDAL, '_blank', 'noopener'); }
 
   async browse() {
     const tab = window.open('', '_blank');                                 // at once: still the user's click

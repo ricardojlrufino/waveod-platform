@@ -234,7 +234,7 @@ static int lite(const char *m, float *w)
     return n == A2_NUM_WEIGHTS;
 }
 
-/* the .nam's weights in the engine's order (every per-tap matrix column-major), as studio/web/src/proto/media.ts */
+/* the .nam's weights in the engine's order (every per-tap matrix column-major), as wavebox-web/src/proto/media.ts */
 static int pack(const float *w, float *out)
 {
     int at = 0, n = 0;

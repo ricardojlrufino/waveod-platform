@@ -13,20 +13,21 @@ One folder per part; each is meant to be able to become its own repository.
 
 | Folder | What | Uses |
 |---|---|---|
-| [`waveod/`](waveod) | waveOD (Matribox firmware, PC simulator and tests), waveod Studio and the web editor (`studio/`), the tools and documentation | nothing else |
-| [`waveod-gp150/`](waveod-gp150) | the GP-150 firmware, its screens' simulator, tools and documentation | `waveod` |
-| [`wavebox/`](wavebox) | the box's Linux programs (`src/platform/linux/`), its touch panel (`panel/`) and tools | `waveod-gp150`, `waveod` |
-| [`wavebox-desktop/`](wavebox-desktop) | waveod-desktop, the PC program | `waveod` |
+| [`waveod/`](waveod) | waveOD (Matribox firmware, PC simulator and tests), waveod Studio (`studio/`), the tools and documentation | nothing else |
+| [`wavebox-web/`](wavebox-web) | the web editor of the GP-150, the wavebox and waveod-desktop | `waveod` |
+| [`waveod-gp150/`](waveod-gp150) | the GP-150 firmware, its screens' simulator, tools and documentation | `waveod`; its web tests, `wavebox-web` |
+| [`wavebox/`](wavebox) | the box's Linux programs (`src/platform/linux/`), its touch panel (`panel/`) and tools | `waveod-gp150`, `waveod`; edited with `wavebox-web` |
+| [`wavebox-desktop/`](wavebox-desktop) | waveod-desktop, the PC program | `waveod`; the page it serves, `wavebox-web` |
 
-A folder reaches the others through `WAVEOD_DIR` and `GP150_DIR` (CMake: `-DWAVEOD_DIR=...`; scripts and tools: the
+A folder reaches the others through `WAVEOD_DIR`, `GP150_DIR` and `WAVEBOX_WEB_DIR` (CMake: `-DWAVEOD_DIR=...`; scripts and tools: the
 environment), by default the folders beside it. Each build runs from its own folder, so file names in a folder's
 documentation are relative to that folder.
 
 `python3 check_deps.py` fails when a folder's code names a file, a folder or a `*_DIR` variable of one it may not use;
 its short list of exceptions is in the script. Where a folder needs something of the one above it, it declares it and that
-one implements it: `waveod/src/platform/ext_host.h` (wavebox-desktop) and `waveod-gp150/src/engine/gp150/fx_host.h`
-(wavebox). The box's editor server is tested in [`waveod-gp150/tests/web/`](waveod-gp150/tests/web), against waveOD's web
-client: `npm test` there.
+one implements it: `waveod/src/platform/ext_host.h` (wavebox-desktop), `waveod/studio/ui/src/lib/ext.ts` (wavebox-web) and
+`waveod-gp150/src/engine/gp150/fx_host.h` (wavebox). The box's editor server is tested in [`waveod-gp150/tests/web/`](waveod-gp150/tests/web), against the web
+editor's client: `npm test` there.
 
 ## What is here
 
@@ -49,7 +50,7 @@ What changes is how the messages get there and who answers them.
 | Target | Who carries the messages | Channel | Engine |
 |---|---|---|---|
 | Matribox II Pro | Python ([`studio/waveod_studio`](waveod/studio/waveod_studio)) | USB MIDI | waveOD rig |
-| GP-150 | TypeScript ([`studio/web`](waveod/studio/web)) | USB MIDI | GP-150 |
+| GP-150 | TypeScript ([`wavebox-web`](wavebox-web)) | USB MIDI | GP-150 |
 | waveod-desktop | TypeScript | WebSocket | waveOD rig |
 | wavebox | TypeScript | WebSocket | GP-150 |
 
@@ -67,11 +68,11 @@ studio/ui  ->  studio/waveod_studio (Python)  ->  USB MIDI  ->  firmware: src/ed
 ### GP-150
 
 ```
-studio/ui  ->  studio/web  ->  Web MIDI (USB)  ->  firmware: src/engine/gp150/box_msgs.c
+studio/ui  ->  wavebox-web  ->  Web MIDI (USB)  ->  firmware: src/engine/gp150/box_msgs.c
 ```
 
-- **Open:** `cd waveod/studio/ui && npm install && npm run dev`, then `http://localhost:5173/?midi` in Chrome, Edge or
-  Opera (Node.js 20+; allow MIDI devices when asked).
+- **Open:** `cd wavebox-web && npm ci && npm run dev`, then `http://localhost:5173/` in Chrome, Edge or
+  Opera (Node.js 22+; allow MIDI devices when asked). `/?demo` shows it without a pedal.
 - **Covers:** chain, presets, IRs, NAM and VFX.
 - The Python app also connects on Linux (`--port GP-150`), but **never use its firmware update or flash copy** on a
   GP-150: they are the Matribox's.
@@ -79,7 +80,7 @@ studio/ui  ->  studio/web  ->  Web MIDI (USB)  ->  firmware: src/engine/gp150/bo
 ### waveod-desktop
 
 ```
-studio/ui  ->  studio/web  ->  WebSocket (local)  ->  program: src/editor/ + src/platform/desktop/
+studio/ui  ->  wavebox-web  ->  WebSocket (local)  ->  program: src/editor/ + src/platform/desktop/
 ```
 
 - **Open:** **Open editor** in the program's window; the program serves the page.
@@ -88,7 +89,7 @@ studio/ui  ->  studio/web  ->  WebSocket (local)  ->  program: src/editor/ + src
 ### wavebox
 
 ```
-studio/ui  ->  studio/web  ->  WebSocket (network)  ->  wavebox: src/net/ws.c -> src/engine/gp150/box_msgs.c
+studio/ui  ->  wavebox-web  ->  WebSocket (network)  ->  wavebox: src/net/ws.c -> src/engine/gp150/box_msgs.c
 ```
 
 - The box is controlled mainly by its touch panel ([`wavebox/panel/`](wavebox/panel)).
@@ -108,7 +109,7 @@ Needs CMake 3.25+, Ninja, a C compiler, `libasound2-dev`, `libgtk-3-dev` and Nod
 git submodule update --init
 cd wavebox-desktop
 cmake --preset desktop && cmake --build --preset desktop
-(cd ../waveod/studio/ui && npm ci && WEB_OUT_DIR=../../../wavebox-desktop/build/desktop/web npm run build:desktop)
+(cd ../wavebox-web && npm ci && WEB_OUT_DIR=../wavebox-desktop/build/desktop/web npm run build:desktop)
 build/desktop/waveod-desktop
 ```
 

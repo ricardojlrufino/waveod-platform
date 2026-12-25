@@ -11,8 +11,10 @@ import re
 import subprocess
 import sys
 
-ALLOWED = {'waveod': [], 'waveod-gp150': ['waveod'], 'wavebox': ['waveod-gp150', 'waveod'], 'wavebox-desktop': ['waveod']}
-VARS = {'WAVEOD_DIR': 'waveod', 'GP150_DIR': 'waveod-gp150', 'WAVEBOX_DIR': 'wavebox', 'DESKTOP_DIR': 'wavebox-desktop'}
+ALLOWED = {'waveod': [], 'wavebox-web': ['waveod'], 'waveod-gp150': ['wavebox-web', 'waveod'],
+           'wavebox': ['waveod-gp150', 'wavebox-web', 'waveod'], 'wavebox-desktop': ['wavebox-web', 'waveod']}
+VARS = {'WAVEOD_DIR': 'waveod', 'GP150_DIR': 'waveod-gp150', 'WAVEBOX_DIR': 'wavebox', 'WAVEBOX_WEB_DIR': 'wavebox-web',
+        'DESKTOP_DIR': 'wavebox-desktop'}
 
 # (file, what it names, why it stays)
 EXCEPTIONS = [
@@ -50,7 +52,7 @@ def main():
     files = subprocess.run(['git', 'ls-files', '-co', '--exclude-standard'], cwd=root, capture_output=True, text=True,
                            check=True).stdout.splitlines()
     files = [f for f in files if f.split('/')[0] in ALLOWED and os.path.isfile(os.path.join(root, f))]
-    have = set(files)                                   # every file and folder of the four
+    have = set(files)                                   # every file and folder of ours
     modules = {}                                        # Python module name -> folders
     for f in files:
         parts = f.split('/')

@@ -9,9 +9,7 @@ import type {
   ClipModel, Favorite, LevelPlan, LevelResult, LevelUndo, Release, WvlibList, T3kKind, T3kState, CompareResult,
 } from './types';
 
-import type { PedalVfx } from '../../../web/src/proto/vfx.ts';
-
-export interface MarketAnswer { seq: number; n?: number; url?: string; installed_now?: string; name?: string; error?: string }
+import { ext } from './ext';
 
 export interface Backend {
   // the page's own preferences (kept between runs) and its language, for the backend's messages
@@ -99,13 +97,6 @@ export interface Backend {
   // user IRs
   irs(): Promise<IrSlot[]>;
   pickIr(): Promise<IrFile | null>;
-  /** waveod-desktop only: a .vfx file chosen and sent; its name, or null when none was chosen */
-  importVfx?(): Promise<string | null>;
-  /** the GP-150 pedal only: the VFX effects in its slots */
-  vfxInstalled?(): Promise<PedalVfx[]>;
-  /** waveod-desktop only: a marketplace command sent to the program, and its last answer (null: none yet) */
-  marketCommand?(command: string, seq: number): Promise<void>;
-  marketState?(): Promise<MarketAnswer | null>;
   irPreview(path: string, normalize: boolean): Promise<IrFile>;
   writeIr(slot: number, path: string, name: string, normalize: boolean): Promise<IrSlot[]>;
   renameIr(slot: number, name: string): Promise<string[]>;
@@ -393,16 +384,8 @@ class PyBackend implements Backend {
   levelUndo(discard: boolean) { return this.api.level_undo(discard); }
 }
 
-/** the editor's WebSocket, when the page is not the Python app's: ?ws=URL, or the build waveod-desktop serves */
-function desktopUrl(): string | null {
-  return new URLSearchParams(location.search).get('ws') ?? (import.meta.env.MODE === 'desktop' ? 'ws://127.0.0.1:8765/' : null);
-}
-
 export async function connectBackend(): Promise<Backend> {
-  const midi = new URLSearchParams(location.search).get('midi');       // ?midi: the GP-150 pedal over Web MIDI
-  if (midi !== null) return (await import('./ws')).midiBackend(midi);
-  const ws = desktopUrl();
-  if (ws) return (await import('./ws')).desktopBackend(ws);
+  if (ext.connect) return ext.connect();
   const py = await waitForPywebview(4000);
   if (py) return new PyBackend(py);
   const { DemoBackend } = await import('./demo');

@@ -1,5 +1,5 @@
 {
-  "extends": "../../../waveod/studio/web/tsconfig.json",
-  "compilerOptions": { "typeRoots": ["../../../waveod/studio/web/node_modules/@types"] },
+  "extends": "../../../wavebox-web/tsconfig.client.json",
+  "compilerOptions": { "typeRoots": ["../../../wavebox-web/node_modules/@types"] },
   "include": ["."]
 }

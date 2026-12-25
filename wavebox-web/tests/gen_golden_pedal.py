@@ -1,7 +1,7 @@
 """Reference cases for src/proto/pedal.ts, made with studio/waveod_studio/protocol.py: for each call, the answer(s) the pedal
-gives (built here field by field), the requests Python sends and what it returns. Run from studio/web: npm run golden"""
+gives (built here field by field), the requests Python sends and what it returns. Run from wavebox-web: npm run golden"""
 import json, math, os, struct, sys
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
+sys.path.insert(0, os.path.join(os.environ.get('WAVEOD_DIR') or os.path.join(os.path.dirname(__file__), '..', '..', 'waveod'), 'studio'))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import hashlib
 import media_fixtures as M

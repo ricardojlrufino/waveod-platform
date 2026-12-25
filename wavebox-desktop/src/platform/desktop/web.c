@@ -1,5 +1,5 @@
 /*
- * The web editor's files over HTTP, to this computer only: what `npm run build:desktop` (studio/ui) left in a folder.
+ * The web editor's files over HTTP, to this computer only: what `npm run build:desktop` (wavebox-web) left in a folder.
  * GET of a file in it, nothing else; the editor itself talks over the WebSocket (net/ws.h). A thread of its own, so
  * sending a file never holds the program's loop.
  */

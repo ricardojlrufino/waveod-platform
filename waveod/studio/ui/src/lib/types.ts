@@ -394,6 +394,7 @@ export interface LinkStatus {
   name: string;
   version: string;
   protocol: number;
+  wire?: string;        // the cable or radio, when it is not what the transport says
 }
 
 export interface Hello {

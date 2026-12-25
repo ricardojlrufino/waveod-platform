@@ -1,24 +1,28 @@
-# Four products, one folder each
+# One folder per product
 
 Result of the pilot of 2026-12-25 (branch `pilot/mono-repo`, from `a94de17`). It replaces the draft that proposed three
 repositories.
 
-**Recommendation: keep one repository with the four folders.** Each folder already builds with only the folders it may use,
+**Recommendation: keep one repository with the five folders.** Each folder already builds with only the folders it may use,
 so any of them can become a repository later, when there is a reason to: a public release, another licence, other people.
 
 ## Layout
 
 ```
-waveod/            our fork of waveOD: Matribox firmware, shared engine, web editor     uses nothing else
+waveod/            our fork of waveOD: Matribox firmware, shared engine, Studio         uses nothing else
+wavebox-web/       the web editor of the GP-150, the box and the desktop                uses waveod
 waveod-gp150/      GP-150 firmware, tools, documents                                    uses waveod
 wavebox/           Linux / TV box, panel, later hardware and 3D printing                uses waveod-gp150, waveod
 wavebox-desktop/   the PC program, on waveOD's engine                                   uses waveod
 ```
 
-- A folder reaches the others by `WAVEOD_DIR` and `GP150_DIR`, by default the folders beside it.
+- The three products are edited with `wavebox-web`: the GP-150's web tests use its client, and the desktop serves its page.
+- A folder reaches the others by `WAVEOD_DIR`, `GP150_DIR` and `WAVEBOX_WEB_DIR`, by default the folders beside it.
 - `python3 check_deps.py` fails when a folder names one it may not use. Its exceptions are listed in it, with reasons.
-- What waveOD asks of the desktop is in `waveod/src/platform/ext_host.h`; what the GP-150's engine asks of the box is in
-  `waveod-gp150/src/engine/gp150/fx_host.h`.
+- What waveOD asks of the desktop is in `waveod/src/platform/ext_host.h`; what its interface takes from `wavebox-web`, in
+  `waveod/studio/ui/src/lib/ext.ts`; what the GP-150's engine asks of the box, in `waveod-gp150/src/engine/gp150/fx_host.h`.
+- The interface's screens stay in `waveod/studio/ui`, with our changes to them: they are upstream's, and `wavebox-web` compiles
+  them from there. Only what upstream does not have moved: the client, the connection and the VFX screen.
 
 ## What the pilot showed
 
@@ -27,7 +31,8 @@ wavebox-desktop/   the PC program, on waveOD's engine                           
 | Is the code the same after the move? | GP-150, Matribox, desktop and 64-bit wavebox: yes. `wavebox-x32`: one function changed, builds, not run |
 | Do the tests still run? | 132218 unit checks and 277 web tests, none failed or skipped; GP-150 emulators and the box under qemu as before |
 | Does each folder build with only what it may use? | yes, exported to a separate place |
-| Commits that would touch more than one repository | 50% of 101 (48% with the desktop kept in the fork) |
+| Is the web editor the same in `wavebox-web`? | yes: old and new page gave the same screens and answers in a browser, on the desktop and the emulated GP-150 |
+| Commits that would touch more than one repository | 50% of 101 (48% with the desktop kept in the fork); measured before `wavebox-web` |
 
 ## Taking a waveOD release
 
@@ -41,15 +46,17 @@ work was in shared code, and git did not flag it:
 
 - **Matribox firmware does not link:** 2864 bytes too many in ITCM. v0.6.0 alone leaves 296 free; ours is mainly the USB Loop.
 - **The web editor had fallen behind the preset format**, and saving would have lost data. Its tests passed, because their
-  reference files were old. Run `npm run golden` in `waveod/studio/web` at every merge, before `npm test`.
+  reference files were old. Run `npm run golden` in `wavebox-web` at every merge, before `npm test`.
 - **The desktop** would have run the new Clone engines at the wrong sample rate. No test covers this.
 - **Seven of our commands had numbers that v0.6.0 uses**, four of them for its firmware update. On that branch they are
   `0x1F00F02B`-`2D` and `0x1F00F030`-`33`. GP-150 firmware, web editor, box and panel must be updated together.
 - The Matribox's update is neither offered nor answered on the GP-150 (emulated) and the desktop. The box was not probed.
 
-## One repository or four
+That branch started before `wavebox-web`. A trial merge of the two had no conflicts, and its web editor builds and passes its tests.
 
-| | One, four folders | Four repositories |
+## One repository or five
+
+| | One, five folders | Five repositories |
 |---|---|---|
 | Change to the editor protocol | one commit | one per repository, out of step for a while |
 | waveOD release | one merge, every product tested | a merge in the fork, then an update in each product |

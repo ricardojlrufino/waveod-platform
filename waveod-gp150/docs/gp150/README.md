@@ -68,10 +68,10 @@ the emulated USB MIDI port (`emu_bridge.py`; a WebSocket on `127.0.0.1`, one Sys
 
 ```sh
 $P tools/gp150/web_waveod.py $L/images/waveod.bin build/fw/gp150-min.elf --editor 8790   # leave it running
-cd ../waveod/studio/ui && npm run dev                                                   # another terminal
+cd ../wavebox-web && npm run dev                                                        # another terminal
 ```
 
-Then open <http://localhost:5173/?midi=ws://127.0.0.1:8790> (any free port, the same in both). Page and emulator work
+Then open <http://localhost:5173/?demo=ws://127.0.0.1:8790> (any free port, the same in both). Page and emulator work
 together; what is saved lasts until the emulator restarts. A change in the firmware needs a new build and image, then a
 restart of the emulator. No sound, and times and DSP load mean nothing; Web MIDI and the USB wire are only checked on the
 pedal. Without a window, `emu_editor.py IMAGE ELF` checks the editor's protocol.

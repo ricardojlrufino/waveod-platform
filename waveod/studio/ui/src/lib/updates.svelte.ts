@@ -6,6 +6,7 @@
 
 import { version as STUDIO_VERSION } from '../../package.json';
 import { errorText } from './api';
+import { ext } from './ext';
 import { t } from './i18n.svelte';
 import { pedal } from './pedal.svelte';
 import { studio } from './store.svelte';
@@ -38,7 +39,7 @@ class Updates {
 
   /** the preferences, then the first check when it is on */
   async init() {
-    if (new URLSearchParams(location.search).has('ws') || import.meta.env.MODE === 'desktop') return;   // no releases of its own
+    if (ext.connect) return;                                           // another page's: no releases of its own
     const p = await studio.direct((b) => b.prefs()).catch(() => ({} as Record<string, unknown>));
     this.auto = p.updateCheck !== false;
     this.skipped = typeof p.updateSkip === 'string' ? p.updateSkip : '';

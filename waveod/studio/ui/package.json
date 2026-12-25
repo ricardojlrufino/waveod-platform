@@ -7,7 +7,6 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "build:desktop": "vite build --mode desktop --outDir ${WEB_OUT_DIR:-../../build/desktop/web}",
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.json"
   },

@@ -1,7 +1,7 @@
 // What ToneFX Hub says of the effects imported here (cover, author, description, knobs): its listings are public, read
 // with Firestore's REST API. An imported effect is matched by its block and the effect id folded into its block id
 // (platform/desktop/vfx.c, desktop_vfx_id). The last answer is kept, so the cards also show offline.
-import type { CatalogItem } from './types';
+import type { CatalogItem } from '$studio/lib/types';
 
 const DOCS = 'https://firestore.googleapis.com/v1/projects/tonefx-marketplace/databases/(default)/documents/effects?pageSize=300';
 const FILES = 'https://firebasestorage.googleapis.com/v0/b/tonefx-marketplace.firebasestorage.app/o/';

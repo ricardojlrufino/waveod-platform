@@ -47,7 +47,7 @@
   </span>
   {#if connected && l}
     <span class="item">{studio.limited ? l.version : t('status.firmware', { version: l.version })}</span>
-    {#if l.transport === 'usb' || l.transport === 'midi'}<span class="item">USB</span>{/if}
+    {#if l.transport === 'usb' || l.transport === 'midi'}<span class="item">{l.wire ?? 'USB'}</span>{/if}
     <span class="item">{t('status.protocol', { n: l.protocol })}</span>
   {/if}
   {#if metering}

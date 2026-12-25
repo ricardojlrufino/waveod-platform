@@ -25,7 +25,7 @@ waveOD messages `rig / block / catalog / edit` (`0x1F000015..18`, `src/editor/wv
 1. **Box, messages** (`src/engine/gp150/box_msgs.c`): `rig` (the fields the GP engine has: index, dirty, volume, tempo, route mode/split/merge,
    joints, order, per slot on/menu/index/id/cell/name/parameters; the QME-only parts (scenes, lanes) zero), `block`, `catalog`, `edit`.
    Each maps to `gp_app_remote_*` (`on`, `model`, `knob`, `order`, `route`, `add`, `save`); `gen` counts what changes the chain. Unit-test with
-   the harness and `studio/web` (`Pedal.rig/block/catalog/edit`).
+   the harness and `wavebox-web` (`Pedal.rig/block/catalog/edit`).
 2. **Transport**: the panel's serial link (COBS, `platform/linux/link.c`, `bt_link_*`) carries the SysEx+LZO packets of `editor/link.c` instead of
    Suite parts. The panel firmware needs `editor/link.c` and `lzo.c` (portable C) in `platformio.ini`.
 3. **Panel** (`wavebox/panel/src/pedal.c`, 1015 lines): a box transport beside the pedal's: the same `struct pedal` and `pedal_*` API, so the UI is untouched.
@@ -34,7 +34,7 @@ waveOD messages `rig / block / catalog / edit` (`0x1F000015..18`, `src/editor/wv
 
 ## Checks to pass
 `panelcli` scripts (`tools/wavebox/panel.test`, `preset-switch.test`, `route.test`, `save.test`, `switch.test`, `blocks.test`, `vfx-arm64.test`), the C host suite,
-`studio/web` and `waveod-gp150/tests/web` `npm test`, and the box under qemu with a real VFX. The panel on hardware is not tested.
+`wavebox-web` and `waveod-gp150/tests/web` `npm test`, and the box under qemu with a real VFX. The panel on hardware is not tested.
 
 ## State (2026-12-19)
 

@@ -33,7 +33,7 @@ These are in the firmware but **have not been tested**:
 A web page edits the pedal over the same USB cable (Web MIDI: Chrome, Edge or Opera).
 
 ```sh
-cd ../waveod/studio/ui && npm install && npm run dev      # then open http://localhost:5173/?midi
+cd ../wavebox-web && npm ci && npm run dev      # then open http://localhost:5173/
 ```
 
 - **Chain**: effects (swap, add, remove, move, switch on and off), parameters, routing and saving.
@@ -41,7 +41,7 @@ cd ../waveod/studio/ui && npm install && npm run dev      # then open http://loc
 - **IRs and NAM captures**: send `.wav` and `.nam` (A2-Lite) files to the 20 slots of each.
 - **VFX**: send `.vfx` files with a GP-150 build; the pedal restarts to list them.
 - Not yet: level meters, global settings, deleting a slot, editing over Bluetooth.
-- `?midi=NAME` picks a port whose name is not "GP-150".
+- `/?midi=NAME` picks a port whose name is not "GP-150"; `/?demo` shows the interface without a pedal.
 - Without the pedal: [on the graphical emulator](docs/gp150/README.md#the-web-editor-on-the-emulator).
 
 **Mostly tested in the emulator.** On the pedal, only reading has been checked; sending IRs, NAM captures and VFX from

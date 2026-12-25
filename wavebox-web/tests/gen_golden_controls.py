@@ -1,7 +1,7 @@
 """Reference cases for src/proto/controls.ts, made with studio/waveod_studio/controls.py: control tables decoded (the links the
-firmware would drop included), queried, edited, and describe's answers. Run from studio/web: npm run golden"""
+firmware would drop included), queried, edited, and describe's answers. Run from wavebox-web: npm run golden"""
 import json, math, os, struct, sys
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
+sys.path.insert(0, os.path.join(os.environ.get('WAVEOD_DIR') or os.path.join(os.path.dirname(__file__), '..', '..', 'waveod'), 'studio'))
 from waveod_studio import controls as C
 from waveod_studio import wvpreset as W
 

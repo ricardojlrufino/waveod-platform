@@ -113,7 +113,7 @@ class Studio {
   }
 
   get online() { return this.link?.phase === 'connected'; }
-  /** waveod-desktop over its WebSocket (lib/ws.ts): no pedal hardware, and only what that backend answers */
+  /** another page's connection (lib/ext.ts), to waveod-desktop or a GP-150: only what that backend answers */
   get limited() { return this.link?.transport === 'desktop' || this.link?.transport === 'midi'; }
   /** the GP-150 pedal: presets numbered one by one, the letters A-D are its scenes */
   get numbered() { return this.link?.transport === 'midi'; }

@@ -19,4 +19,10 @@ export interface Transport {
   close(): Promise<void>;
 }
 
-export class TransportError extends Error {}
+/** why there is no link: 'none' = no such device now; 'canceled' = the person closed the browser's list */
+export type LinkFault = 'none' | 'canceled' | 'insecure' | 'unsupported' | 'denied' | 'busy' | 'silent' | 'unreachable' | 'failed';
+
+export class TransportError extends Error {
+  readonly code: LinkFault;
+  constructor(message: string, code: LinkFault = 'failed') { super(message); this.code = code; }
+}

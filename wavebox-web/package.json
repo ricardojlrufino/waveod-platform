@@ -1,0 +1,27 @@
+{
+  "name": "wavebox-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "the web editor of the GP-150, the wavebox and waveod-desktop: waveOD's interface over a client in TypeScript",
+  "scripts": {
+    "postinstall": "node install-ui.mjs",
+    "dev": "vite",
+    "build": "vite build",
+    "build:desktop": "vite build --mode desktop",
+    "preview": "vite preview",
+    "test": "node --test tests/",
+    "golden": "python3 tests/gen_golden.py > tests/golden.json && python3 tests/gen_golden_pedal.py > tests/pedal_golden.json && python3 tests/gen_golden_preset.py > tests/preset_golden.json && python3 tests/gen_golden_controls.py > tests/controls_golden.json && python3 tests/gen_golden_favorites.py > tests/favorites_golden.json && python3 tests/gen_golden_media.py > tests/media_golden.json",
+    "check": "tsc -p tsconfig.client.json && svelte-check --tsconfig ./tsconfig.json"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.3.1",
+    "@tsconfig/svelte": "^5.0.4",
+    "@types/node": "^22.0.0",
+    "@types/web-bluetooth": "^0.0.20",
+    "svelte": "^5.59.1",
+    "svelte-check": "^4.7.8",
+    "typescript": "~5.9.3",
+    "vite": "^8.3.8"
+  }
+}

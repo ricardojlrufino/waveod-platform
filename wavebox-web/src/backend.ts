@@ -1,27 +1,41 @@
-// The page without the Python app: it talks to waveod-desktop (or anything that answers waveod's editor protocol
-// over a WebSocket), or to the GP-150 pedal over Web MIDI, with studio/web's client. The files it needs are picked
-// and converted in the browser.
+// The interface's Backend without the Python app: it talks to waveod-desktop (or anything that answers waveod's editor
+// protocol over a WebSocket), or to the GP-150 pedal over Web MIDI. The files it needs are picked and converted in the
+// browser.
 // What this backend does not answer is not offered by the screens (store.svelte.ts `limited`).
 
-import type { Backend } from './api';
-import type { MarketAnswer } from './api';
-import type { CloneSlot, IrFile, IrSlot, LinkStatus, NamFile, PresetDetail, PresetFile , T3kKind, T3kState } from './types';
-import { openWebSocket } from '../../../web/src/transport/websocket.ts';
-import { openMidi } from '../../../web/src/transport/webmidi.ts';
-import type { Transport } from '../../../web/src/transport/types.ts';
-import { Link } from '../../../web/src/proto/link.ts';
-import { Pedal } from '../../../web/src/proto/pedal.ts';
-import { Preset, ROUTE, SCENES, CONTROLS, SLOTS, preset_label } from '../../../web/src/proto/wvpreset.ts';
-import { SLOTS as IR_SLOTS, pack, unpack } from '../../../web/src/proto/irs.ts';
-import { T3K_OP } from '../../../web/src/proto/pedal.ts';
-import { t } from './i18n.svelte';
-import { installedVfx, readVfx, splitContainer, vfxSlotsFor } from '../../../web/src/proto/vfx.ts';
-import { convertIr, findLite, namCapture, slotName } from '../../../web/src/proto/media.ts';
+import type { Backend } from '$studio/lib/api';
+import type { CloneSlot, IrFile, IrSlot, LinkStatus, NamFile, PresetDetail, PresetFile, T3kKind, T3kState } from '$studio/lib/types';
+import { openWebSocket } from './transport/websocket.ts';
+import { openMidi } from './transport/webmidi.ts';
+import { openBle, pickBle } from './transport/webble.ts';
+import { TransportError, type LinkFault, type Transport } from './transport/types.ts';
+import { Link, NotWaveod } from './proto/link.ts';
+import { Pedal, T3K_OP } from './proto/pedal.ts';
+import { Preset, ROUTE, SCENES, CONTROLS, SLOTS, preset_label } from './proto/wvpreset.ts';
+import { SLOTS as IR_SLOTS, pack, unpack } from './proto/irs.ts';
+import { t } from '$studio/lib/i18n.svelte';
+import { installedVfx, readVfx, splitContainer, vfxSlotsFor, type PedalVfx } from './proto/vfx.ts';
+import { convertIr, findLite, namCapture, slotName } from './proto/media.ts';
+
+export interface MarketAnswer { seq: number; n?: number; url?: string; installed_now?: string; name?: string; error?: string }
+
+/** what VfxScreen.svelte and market.svelte.ts ask for besides the interface's own calls */
+declare module '$studio/lib/api' {
+  interface Backend {
+    /** a .vfx file chosen and sent; its name, or null when none was chosen */
+    importVfx?(): Promise<string | null>;
+    /** the GP-150 pedal only: the VFX effects in its slots */
+    vfxInstalled?(): Promise<PedalVfx[]>;
+    /** waveod-desktop only: a marketplace command sent to the program, and its last answer (null: none yet) */
+    marketCommand?(command: string, seq: number): Promise<void>;
+    marketState?(): Promise<MarketAnswer | null>;
+  }
+}
 
 const RETRY_MS = 1000;
 
 /** what the page talks to: how to open it, and how the screens name it */
-interface Peer { transport: 'desktop' | 'midi'; name: string; where: string; open: () => Promise<Transport> }
+interface Peer { transport: 'desktop' | 'midi'; wire?: string; name: string; where: string; open: () => Promise<Transport> }
 const CLONE_KINDS = ['—', 'Factory', 'NAM 44.1 kHz', 'NAM 48 kHz', 'NAM (?)'];
 
 /** a file the user picks, or null when the dialog is closed */
@@ -60,7 +74,10 @@ function presetView(index: number, origin: number, data: Uint8Array): PresetDeta
 
 class DesktopBackend {
   private pedal: Pedal | null = null;
+  private live: Transport | null = null;
   private connecting = false;
+  private turn = 0;                                 // of the attempt that counts: another peer leaves the old one's behind
+  private hold = false;                             // failed over Bluetooth: not again by itself
   private tried = 0;
   private files = new Map<string, Uint8Array>();    // the picked files, by the "path" the screens pass back
   private erased: { index: number; data: Uint8Array } | null = null;
@@ -70,7 +87,20 @@ class DesktopBackend {
   constructor(peer: Peer) {
     this.peer = peer;
     this.link = { phase: 'searching', message: '', transport: peer.transport, attempts: 0, connections: 0,
-                  name: peer.name, version: '', protocol: 0 };
+                  name: peer.name, version: '', protocol: 0, wire: peer.wire };
+  }
+
+  /** the browser's list of pedals over Bluetooth, then the link to the one picked */
+  async bluetooth() {
+    const device = await pickBle();
+    void this.live?.close();
+    this.live = this.pedal = null;
+    this.peer = { transport: 'midi', wire: 'Bluetooth', name: device.name ?? 'GP-150', where: 'Bluetooth', open: () => openBle(device) };
+    this.link = { ...this.link, phase: 'searching', message: '', code: '', transport: 'midi', name: this.peer.name, wire: 'Bluetooth' };
+    this.turn++;
+    this.connecting = this.hold = false;
+    this.tried = 0;
+    await this.connect();
   }
 
   private get p(): Pedal {
@@ -80,30 +110,38 @@ class DesktopBackend {
 
   /** one attempt at a time; a hidden page does not take the server back from the one in front (it has one client) */
   private async connect() {
-    if (this.pedal || this.connecting || Date.now() - this.tried < RETRY_MS || (document.hidden && this.link.connections)) return;
+    if (this.pedal || this.connecting || this.hold || Date.now() - this.tried < RETRY_MS || (document.hidden && this.link.connections)) return;
+    const peer = this.peer, turn = ++this.turn;
     this.connecting = true;
     this.tried = Date.now();
     this.link = { ...this.link, attempts: this.link.attempts + 1 };
     let transport: Transport | null = null;
     try {
-      transport = await this.peer.open();
+      transport = await peer.open();
+      if (turn !== this.turn) return void transport.close();
+      this.live = transport;
       const link = new Link(transport);
       transport.onClose(() => {
         link.close();
+        if (turn !== this.turn) return;
         this.pedal = null;
         this.link = { ...this.link, phase: 'searching' };
       });
       const pedal = new Pedal(link);
       const info = await pedal.info();
+      if (turn !== this.turn) return;
       this.pedal = pedal;
-      this.link = { ...this.link, phase: 'connected', message: '', connections: this.link.connections + 1,
+      this.link = { ...this.link, phase: 'connected', message: '', code: '', connections: this.link.connections + 1,
                     version: info.version, protocol: info.protocol };
     } catch (e) {
       void transport?.close();
-      const why = this.peer.transport === 'midi' && e instanceof Error ? e.message : this.peer.where;
-      this.link = { ...this.link, phase: 'searching', message: `${this.peer.name}: ${why}` };
+      if (turn !== this.turn) return;
+      const code: LinkFault = e instanceof TransportError ? e.code : e instanceof NotWaveod ? 'silent' : 'failed';
+      const why = peer.transport === 'midi' && e instanceof Error ? e.message : peer.where;
+      this.hold = peer.wire === 'Bluetooth';
+      this.link = { ...this.link, phase: 'searching', message: `${peer.name}: ${why}`, code };
     } finally {
-      this.connecting = false;
+      if (turn === this.turn) this.connecting = false;
     }
   }
 
@@ -118,7 +156,7 @@ class DesktopBackend {
     void this.connect();
     return this.link;
   }
-  async retry() { this.tried = 0; void this.connect(); }
+  async retry() { this.tried = 0; this.hold = false; void this.connect(); }
   /** the pedal does not answer them: asking would only hold the queue until the timeout */
   async meters() { return this.pedal && this.peer.transport === 'desktop' ? this.pedal.meters().catch(() => null) : null; }
   async progress() { return null; }
@@ -331,17 +369,23 @@ export function desktopBackend(url: string): Backend {
   return backendFor({ transport: 'desktop', name: 'waveOD Desktop', where: url, open: () => openWebSocket(url) });
 }
 
-/** the GP-150 pedal on its USB MIDI port; `name` picks another port, or is the WebSocket of the emulated pedal
- *  (tools/gp150/emu_bridge.py) */
+/** the emulated GP-150, on the WebSocket of its tools/gp150/emu_bridge.py */
+export function emulatorBackend(url: string): Backend {
+  return backendFor({ transport: 'midi', wire: 'WebSocket', name: 'GP-150 (emulator)', where: url, open: () => openWebSocket(url) });
+}
+
+/** the GP-150 pedal on its USB MIDI port; `name` picks another port */
 export function midiBackend(name?: string): Backend {
-  if (name?.startsWith('ws://'))
-    return backendFor({ transport: 'midi', name: 'GP-150 (emulator)', where: name, open: () => openWebSocket(name) });
   const want = new RegExp(name || 'GP-150', 'i');
   return backendFor({ transport: 'midi', name: 'GP-150', where: 'USB MIDI', open: () => openMidi(want) });
 }
 
+let current: DesktopBackend | null = null;          // the page's one
+/** Connect.svelte's button: another way in while the page is open; only from a click */
+export const connectBluetooth = async () => current?.bluetooth();
+
 function backendFor(peer: Peer): Backend {
-  const backend = new DesktopBackend(peer);
+  const backend = current = new DesktopBackend(peer);
   // every other call of the interface: said plainly if something still reaches it
   return new Proxy(backend, {
     get(target, name) {

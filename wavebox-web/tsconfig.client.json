@@ -4,5 +4,5 @@
     "strict": true, "noEmit": true, "allowImportingTsExtensions": true, "erasableSyntaxOnly": true,
     "types": ["node", "web-bluetooth"]
   },
-  "include": ["src", "tests"]
+  "include": ["src/proto", "src/transport", "tests"]
 }

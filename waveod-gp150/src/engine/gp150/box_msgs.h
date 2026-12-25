@@ -1,7 +1,7 @@
 /*
  * waveod's editor protocol on the GP-150's engine (the pedal's and the box's): the group 0xF messages of editor/wv_msgs.c that
  * the engine can answer, in the same wire (editor/link.c: SysEx packets, LZO) and the same formats (fw/wv_preset.h), so that
- * waveod Studio (studio/web) talks to it as to the QME-200. What the engine has no counterpart of is left unanswered.
+ * the web editor (wavebox-web) talks to it as to the QME-200. What the engine has no counterpart of is left unanswered.
  *
  *   0x1F000001 info, 02 list, 03 get, 04 put, 05 load, 06 move, 07 copy, 29 erase     as wv_msgs.c (erase: the place holds nothing
  *   stored from then on, so the first ones show the factory's preset again)

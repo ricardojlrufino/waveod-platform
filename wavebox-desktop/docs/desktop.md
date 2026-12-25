@@ -21,7 +21,7 @@ A store keeps its rate: another rate takes another store. A store made before th
 48 kHz the converters' input / output filters of the pedal are left out, and a 48 kHz NAM capture runs without resampling.
 
     cmake --preset desktop && cmake --build --preset desktop          # needs libasound2-dev libgtk-3-dev
-    (cd ../waveod/studio/ui && npm ci && WEB_OUT_DIR=../../../wavebox-desktop/build/desktop/web npm run build:desktop)
+    (cd ../wavebox-web && npm ci && WEB_OUT_DIR=../wavebox-desktop/build/desktop/web npm run build:desktop)
     build/desktop/waveod-desktop                                        # everything else is chosen in the window
 
 The commands run from `wavebox-desktop/`. The sources named below are in `waveod/` (`WAVEOD_DIR` if it is elsewhere),
@@ -112,14 +112,14 @@ or with `--no-window`, it runs without one.
 
 ## The web editor
 
-The interface of waveOD Studio (`studio/ui`) over `studio/web`'s client (`studio/ui/src/lib/ws.ts`). The program serves
+[wavebox-web](../../wavebox-web): the interface of waveOD Studio (`studio/ui`) over a client of its own. The program serves
 the folder `web/` beside it (or `--web DIR`) on `http://127.0.0.1:8766` (`--web-port`), to this computer only, and prints
 the address. It has:
 
 - **the chain**: blocks, parameters, routing, lanes, scenes, preset volume and BPM, save;
 - **presets**: load, rename, move, copy, duplicate, delete and undo, export and import of `.wvp`;
 - **NAM** (`.nam` with an A2-Lite network) and **IRs** (`.wav`): picked and converted in the browser
-  (`studio/web/src/proto/media.ts`).
+  (`wavebox-web/src/proto/media.ts`).
 
 **TONE3000** (the rail's item, or **Browse TONE3000** on the NAM and IRs pages): the flow of [tone3000.md](../../waveod/docs/tone3000.md),
 run by the program with `python3` (`t3k/` beside it: that document's `tone3000.py` and a helper). The sign-in opens in a

@@ -1,5 +1,5 @@
 """The web editor on the emulated pedal: a WebSocket server on this computer only, each binary message one SysEx of the emulated USB
-MIDI port. The page: studio/ui with ?midi=ws://127.0.0.1:8766 (web_waveod.py --editor 8766)."""
+MIDI port. The page: wavebox-web with ?demo=ws://127.0.0.1:8766 (web_waveod.py --editor 8766)."""
 import base64
 import hashlib
 import queue
