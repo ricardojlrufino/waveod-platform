@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Which of waveod's blocks is which of the original's effects: src/platform/desktop/stock_blocks.h, from the header
-comment of every port (the folders of src/blocks, docs/stock_port.md), which names the id of the effect it was written from."""
+"""Which of waveod's blocks is which of the original's effects: the desktop program's src/platform/desktop/stock_blocks.h
+(DESKTOP_DIR, else ../wavebox-desktop), from the header comment of every port (the folders of src/blocks,
+docs/stock_port.md), which names the id of the effect it was written from."""
 import glob
 import os
 import re
@@ -23,7 +24,8 @@ for path in sorted(glob.glob(os.path.join(SRC, 'blocks', '*', '*.c'))):
         raise SystemExit(f'{path}: the id of {rows[n]}')
     rows[n] = block[0]
 
-out = os.path.join(SRC, 'platform', 'desktop', 'stock_blocks.h')
+desktop = os.environ.get('DESKTOP_DIR') or os.path.join(SRC, '..', '..', 'wavebox-desktop')
+out = os.path.join(desktop, 'src', 'platform', 'desktop', 'stock_blocks.h')
 with open(out, 'w') as f:
     f.write("/* tools/gen_stock_ids.py: the original's effects and the blocks ported from them */\n")
     f.writelines(f'STOCK(0x{n:08X}u, {rows[n]})\n' for n in sorted(rows))

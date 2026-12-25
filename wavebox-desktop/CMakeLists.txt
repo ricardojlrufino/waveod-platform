@@ -2,6 +2,18 @@
 # simulator build them, without the screens, over a platform layer of its own. No firmware of the pedal's maker in it.
 # Needs the headers of ALSA and GTK 3 (libasound2-dev libgtk-3-dev).
 #   cmake --preset desktop && cmake --build --preset desktop      build/desktop/waveod-desktop
+# It uses only waveOD's tree: ../waveod, or -DWAVEOD_DIR=PATH, or WAVEOD_DIR in the environment.
+cmake_minimum_required(VERSION 3.25)
+project(waveod-desktop C)
+
+if(NOT WAVEOD_DIR AND DEFINED ENV{WAVEOD_DIR})
+    set(WAVEOD_DIR "$ENV{WAVEOD_DIR}")
+elseif(NOT WAVEOD_DIR)
+    set(WAVEOD_DIR "${CMAKE_SOURCE_DIR}/../waveod")
+endif()
+get_filename_component(WAVEOD_DIR "${WAVEOD_DIR}" ABSOLUTE)
+set(WAVEOD_DIR "${WAVEOD_DIR}" CACHE PATH "waveOD tree" FORCE)
+
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
     message(FATAL_ERROR "waveod-desktop: x86-64 Linux only for now")
 endif()
@@ -11,30 +23,31 @@ find_package(Threads REQUIRED)
 # the least CPU it runs on: x86-64-v3 is AVX2 and FMA (2013 on), fmaf the FMA instruction as on the pedal
 set(WAVEOD_DESKTOP_ARCH "x86-64-v3" CACHE STRING "-march of waveod-desktop")
 
-include(cmake/sources.cmake)
+include(${WAVEOD_DIR}/cmake/sources.cmake)
 # the application without what is the pedal's own: the screens (only the texts, for the notices), app/app.c (its main
 # loop is platform/desktop/main.c), the panel and the USB stack
 set(DESKTOP_SOURCES ${WAVEOD_APP_SOURCES})
 list(FILTER DESKTOP_SOURCES EXCLUDE REGEX "^(ui|app|input|usb)/")
 # every effect block of waveod's built in (engine/blocks.c)
-file(GLOB BLOCKS RELATIVE "${CMAKE_SOURCE_DIR}/src" CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/blocks/*.c")
+file(GLOB BLOCKS RELATIVE "${WAVEOD_DIR}/src" CONFIGURE_DEPENDS "${WAVEOD_DIR}/src/blocks/*.c")
 # and the ports of the original's effects (their ids: tools/gen_stock_ids.py)
-file(GLOB PORTS RELATIVE "${CMAKE_SOURCE_DIR}/src" CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/blocks/*/*.c")
+file(GLOB PORTS RELATIVE "${WAVEOD_DIR}/src" CONFIGURE_DEPENDS "${WAVEOD_DIR}/src/blocks/*/*.c")
 list(FILTER PORTS EXCLUDE REGEX "^blocks/(gp150|clone)/")
 list(APPEND DESKTOP_SOURCES ${BLOCKS} ${PORTS})
 list(REMOVE_DUPLICATES DESKTOP_SOURCES)
-list(APPEND DESKTOP_SOURCES ui/i18n.c ui/i18n_msgs.c net/ws.c
-    platform/desktop/main.c platform/desktop/audio.c platform/desktop/flash.c platform/desktop/hw.c platform/desktop/vfx.c platform/desktop/gp150_prst.c
-    platform/desktop/media.c platform/desktop/storage.c platform/desktop/t3k.c platform/desktop/child.c platform/desktop/market.c
-    platform/desktop/audio_settings.c platform/desktop/window.c platform/desktop/web.c platform/desktop/watch.c
-    platform/linux/a64load.c)
-list(TRANSFORM DESKTOP_SOURCES PREPEND src/)
+list(APPEND DESKTOP_SOURCES ui/i18n.c ui/i18n_msgs.c net/ws.c)
+list(TRANSFORM DESKTOP_SOURCES PREPEND "${WAVEOD_DIR}/src/")
+# the program's own platform layer, then the loader of 64-bit effect code (waveOD's)
+set(PLATFORM_SOURCES main.c audio.c flash.c hw.c vfx.c gp150_prst.c media.c storage.c t3k.c child.c market.c
+    audio_settings.c window.c web.c watch.c)
+list(TRANSFORM PLATFORM_SOURCES PREPEND src/platform/desktop/)
+list(APPEND DESKTOP_SOURCES ${PLATFORM_SOURCES} "${WAVEOD_DIR}/src/platform/linux/a64load.c")
 
 set(VERSION_H "${CMAKE_BINARY_DIR}/generated/waveod_version.h")
 add_custom_target(waveod_version
-    COMMAND "${CMAKE_COMMAND}" -DSRC=${CMAKE_SOURCE_DIR} -DOUT=${VERSION_H} -P "${CMAKE_SOURCE_DIR}/cmake/version.cmake"
+    COMMAND "${CMAKE_COMMAND}" -DSRC=${WAVEOD_DIR} -DOUT=${VERSION_H} -P "${WAVEOD_DIR}/cmake/version.cmake"
     BYPRODUCTS "${VERSION_H}" VERBATIM)
-list(TRANSFORM WAVEOD_VERSION_SOURCES PREPEND src/)
+list(TRANSFORM WAVEOD_VERSION_SOURCES PREPEND "${WAVEOD_DIR}/src/")
 set_source_files_properties(${WAVEOD_VERSION_SOURCES} PROPERTIES
     COMPILE_OPTIONS "-include;${VERSION_H}" OBJECT_DEPENDS "${VERSION_H}")
 
@@ -44,7 +57,8 @@ pkg_check_modules(GTK3 REQUIRED IMPORTED_TARGET gtk+-3.0)
 
 add_executable(waveod-desktop ${DESKTOP_SOURCES})
 add_dependencies(waveod-desktop waveod_version)
-target_include_directories(waveod-desktop PRIVATE src config third_party/lvgl "${CMAKE_BINARY_DIR}/generated")
+target_include_directories(waveod-desktop PRIVATE src ${WAVEOD_DIR}/src ${WAVEOD_DIR}/config
+    ${WAVEOD_DIR}/third_party/lvgl "${CMAKE_BINARY_DIR}/generated")
 # WAVEOD_HOST: a PC build (no firmware sections; the ARM code of a module is not run)
 target_compile_definitions(waveod-desktop PRIVATE WAVEOD_HOST WAVEOD_DESKTOP LV_CONF_INCLUDE_SIMPLE LV_LVGL_H_INCLUDE_SIMPLE)
 set_target_properties(waveod-desktop PROPERTIES C_STANDARD 11 C_EXTENSIONS ON)
@@ -54,6 +68,6 @@ target_compile_options(waveod-desktop PRIVATE -march=${WAVEOD_DESKTOP_ARCH} -O2 
 target_link_libraries(waveod-desktop PRIVATE PkgConfig::GTK3 ALSA::ALSA Threads::Threads m)
 
 # TONE3000's flow, run by the program as a child (platform/desktop/t3k.c): the Studio's own code and its helper
-configure_file(studio/waveod_studio/tone3000.py t3k/tone3000.py COPYONLY)
+configure_file(${WAVEOD_DIR}/studio/waveod_studio/tone3000.py t3k/tone3000.py COPYONLY)
 configure_file(src/platform/desktop/t3k_helper.py t3k/t3k_helper.py COPYONLY)
 configure_file(src/platform/desktop/market_helper.py t3k/market_helper.py COPYONLY)

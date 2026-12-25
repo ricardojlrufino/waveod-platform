@@ -12,10 +12,12 @@ waveOD as a Linux program. Both builds keep presets in waveOD's format and are e
 
 ## wavebox
 
+From `wavebox/`, with `waveod` and `waveod-gp150` beside it (`WAVEOD_DIR`, `GP150_DIR` elsewhere):
+
     tools/wavebox/fxprobe/nambench.sh <namhost folder>   # once: the NAM sources and objects, in .local/nam
     tools/wavebox/arm64/build-box.sh                     # .local/arm64/wavebox (needs Docker)
     tools/wavebox/test.sh                                # under qemu, driven by the panel's own code
-    (cd wavebox/panel && pio run -e cabo)                   # the panel's firmware
+    (cd panel && pio run -e cabo)                        # the panel's firmware
 
 `tools/wavebox/build.sh` makes the older 32-bit engine, `wavebox-x32`, which runs the factory modules as they are.
 
@@ -28,18 +30,19 @@ redistributed.
 
 ## waveod-desktop
 
+    cd ../wavebox-desktop
     cmake --preset desktop && cmake --build --preset desktop          # needs libasound2-dev libgtk-3-dev
-    (cd studio/ui && npm ci && npm run build:desktop)                  # the web editor, into build/desktop/web
+    (cd ../waveod/studio/ui && npm ci && DESKTOP_WEB_DIR=../../../wavebox-desktop/build/desktop/web npm run build:desktop)
     build/desktop/waveod-desktop
 
-The files and the sound devices are chosen in the program's window. See [docs/desktop.md](docs/desktop.md).
+The files and the sound devices are chosen in the program's window. See [docs/desktop.md](../wavebox-desktop/docs/desktop.md).
 
 ## The web editor
 
-[studio/web](studio/web) is the editor's protocol client, with no Python behind it; `studio/ui` is the interface. See
-[studio/web/README.md](studio/web/README.md).
+[studio/web](../waveod/studio/web) is the editor's protocol client, with no Python behind it; `studio/ui` is the interface. See
+[studio/web/README.md](../waveod/studio/web/README.md).
 
 ## Licence and credits
 
-MIT ([LICENSE](LICENSE)); parts that come from others keep their own terms ([THIRD_PARTY.md](THIRD_PARTY.md)).
+MIT ([LICENSE](../waveod/LICENSE)); parts that come from others keep their own terms ([THIRD_PARTY.md](../waveod/THIRD_PARTY.md)).
 Based on **waveOD** by Marcos Medeiros. Not affiliated with or endorsed by Valeton or Sonicake.

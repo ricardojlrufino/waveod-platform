@@ -1,6 +1,6 @@
 """Rasterize the UI fonts (Barlow Semi Condensed, SIL OFL 1.1) into LVGL C fonts.
 
-Needs Node.js (runs lv_font_conv through npx). Output: src/ui/fonts/*.c and src/ui/gp150/fonts/*.c, then commit them, so that a
+Needs Node.js (runs lv_font_conv through npx). Output: src/ui/fonts/*.c and the GP-150's src/ui/gp150/fonts/*.c (GP150_DIR, else ../waveod-gp150), then commit them, so that a
 normal build does not need Node.
 
     python tools/mkfonts.py [font_name ...]
@@ -34,7 +34,7 @@ FONTS = [
     ('font_note_140', 'Bold', 140, NOTE),
 ]
 
-# the GP-150's screen (320 x 240), sizes of its approved drawings; output in src/ui/gp150/fonts
+# the GP-150's screen (320 x 240), sizes of its approved drawings; output in the GP-150's src/ui/gp150/fonts
 GP150_FONTS = [
     ('gp_tag_10', 'SemiBold', 10, TEXT),
     ('gp_label_11', 'Bold', 11, TEXT),
@@ -54,7 +54,7 @@ def main():
     npx = shutil.which('npx') or shutil.which('npx.cmd')
     if not npx:
         sys.exit('npx (Node.js) not found')
-    gp150 = os.path.join(ROOT, 'src', 'ui', 'gp150', 'fonts')
+    gp150 = os.path.join(os.environ.get('GP150_DIR') or os.path.join(ROOT, '..', 'waveod-gp150'), 'src', 'ui', 'gp150', 'fonts')
     os.makedirs(OUT, exist_ok=True)
     os.makedirs(gp150, exist_ok=True)
     for name, weight, size, ranges in FONTS + GP150_FONTS:

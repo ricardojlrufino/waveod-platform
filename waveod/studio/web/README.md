@@ -60,7 +60,7 @@ texts) are not ported yet: they belong to the `Backend` adapter (step 5).
 
 `studio/ui` (Svelte) uses this client through `studio/ui/src/lib/ws.ts`, a `Backend` for waveod-desktop with the screens
 it covers (chain, presets, NAM, IRs): `?ws=ws://...` on its page, or `npm run build:desktop` there
-([desktop.md](../../docs/desktop.md)). `src/proto/media.ts` turns a `.wav` into a user IR and a `.nam` into a Clone
+([desktop.md](../../../wavebox-desktop/docs/desktop.md)). `src/proto/media.ts` turns a `.wav` into a user IR and a `.nam` into a Clone
 capture, byte for byte as `irs.py` and `nam.py`.
 
 ## Next

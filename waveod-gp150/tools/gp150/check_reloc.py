@@ -39,7 +39,7 @@ class Region(ctypes.Structure):
 def build(folder):
     so = os.path.join(folder, 'reloc.so')
     subprocess.run([os.environ.get('WAVEOD_HOST_CC', 'clang-18'), '-shared', '-fPIC', '-O2', '-DWAVEOD_HOST', '-I',
-                    os.path.join(paths.REPO, 'src'), '-o', so, os.path.join(paths.REPO, 'src/engine/gp150/reloc.c')],
+                    os.path.join(paths.REPO, 'src'), '-I', os.path.join(paths.WAVEOD, 'src'), '-o', so, os.path.join(paths.REPO, 'src/engine/gp150/reloc.c')],
                    check=True)
     return so
 

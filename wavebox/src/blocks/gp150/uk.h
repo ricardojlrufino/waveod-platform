@@ -9,7 +9,7 @@ static const float AMP_FIR[20] = {      /* the pairs k and 39 - k */
     -0.0153175257f, -0.00184732967f, 0.0205287617f, 0.0501641892f, 0.0834245086f, 0.115288086f, 0.140384838f,
     0.154214114f,
 };
-#include "../amps/amp.h"
+#include "blocks/amps/amp.h"      /* waveOD's */
 #include "gp150.h"
 
 /* the taper tables' point; the modules read past them outside 0..100 */

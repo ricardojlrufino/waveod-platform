@@ -4,7 +4,7 @@ and the registers are compared at every ARM instruction (the translation puts a 
     python3 a64trace.py FIRMWARE.bin NAME WORKDIR [BLOCKS]"""
 import math, os, re, struct, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, '..', 'gp150'))
+sys.path.insert(0, os.path.join(os.environ.get('GP150_DIR') or os.path.join(HERE, '..', '..', '..', 'waveod-gp150'), 'tools', 'gp150'))
 sys.path.insert(0, HERE)
 import a64xlate, a64check
 from core.project import GP150

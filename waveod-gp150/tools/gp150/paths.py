@@ -1,4 +1,4 @@
-"""Where the tools find the files that are not in git (.local/gp150 of the repository): the manufacturer's firmware,
+"""Where the tools find the files that are not in git (.local/gp150 of waveod-gp150): the manufacturer's firmware,
 the reference capture, presets and traces. Each path can be changed by the environment variable named here."""
 import os
 
@@ -7,6 +7,9 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 
 def _env(name, *default):
     return os.environ.get(name) or os.path.join(*default)
+
+
+WAVEOD = _env('WAVEOD_DIR', REPO, '..', 'waveod')                          # waveOD's tree (studio/, src/)
 
 
 LOCAL = _env('GP150_LOCAL', REPO, '.local', 'gp150')

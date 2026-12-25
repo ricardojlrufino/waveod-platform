@@ -2,7 +2,7 @@
 
 waveOD running on a PC: the same **rig** as the pedal (presets, series / parallel / dual, lanes, scenes, controls,
 modulators), edited by a page over a WebSocket with waveOD's editor protocol. x86-64 Linux only for now. How it relates to
-the other targets: [targets.md](targets.md).
+the other targets: [targets.md](../../waveod/docs/targets.md).
 
 ## Two sample rates
 
@@ -21,8 +21,11 @@ A store keeps its rate: another rate takes another store. A store made before th
 48 kHz the converters' input / output filters of the pedal are left out, and a 48 kHz NAM capture runs without resampling.
 
     cmake --preset desktop && cmake --build --preset desktop          # needs libasound2-dev libgtk-3-dev
-    (cd studio/ui && npm ci && npm run build:desktop)                  # the web editor, into build/desktop/web
+    (cd ../waveod/studio/ui && npm ci && DESKTOP_WEB_DIR=../../../wavebox-desktop/build/desktop/web npm run build:desktop)
     build/desktop/waveod-desktop                                        # everything else is chosen in the window
+
+The commands run from `wavebox-desktop/`. The sources named below are in `waveod/` (`WAVEOD_DIR` if it is elsewhere),
+except `src/platform/desktop/`.
 
 No option is needed: the files are chosen in the window's **Storage** page, the sound devices in its **Audio** page. The
 options below set the same things from a terminal and win over what was kept.
@@ -67,7 +70,7 @@ added or removed.
 - `--factory FILE` (44100 Hz) copies the 120 factory presets and the factory cabinets out of the original pedal's firmware file (an
   `FRMW` container, the user's own copy) into the store. Once is enough. The presets show in every place without a preset
   of its own. The original's effect modules are ARM code and do not run here; the blocks ported from them to C
-  (`src/blocks/*/`, [stock_port.md](stock_port.md)) play in their place. `tools/gen_stock_ids.py` writes the table that
+  (`src/blocks/*/`, [stock_port.md](../../waveod/docs/stock_port.md)) play in their place. `tools/gen_stock_ids.py` writes the table that
   says which block is which effect (`src/platform/desktop/stock_blocks.h`); run it after adding a port.
 - `--store` is an 8 MB file laid out like the pedal's flash, created at the first start. Without `--factory` there are no
   factory presets: all 240 start empty.
@@ -118,7 +121,7 @@ the address. It has:
 - **NAM** (`.nam` with an A2-Lite network) and **IRs** (`.wav`): picked and converted in the browser
   (`studio/web/src/proto/media.ts`).
 
-**TONE3000** (the rail's item, or **Browse TONE3000** on the NAM and IRs pages): the flow of [tone3000.md](tone3000.md),
+**TONE3000** (the rail's item, or **Browse TONE3000** on the NAM and IRs pages): the flow of [tone3000.md](../../waveod/docs/tone3000.md),
 run by the program with `python3` (`t3k/` beside it: that document's `tone3000.py` and a helper). The sign-in opens in a
 window of the browser, and the model chosen is saved into the NAM or IRs folder, not into a slot.
 

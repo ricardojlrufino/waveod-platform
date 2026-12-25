@@ -4,7 +4,7 @@
 needs: unicorn, capstone (a venv), docker with the wavebox image (the assembler and qemu-aarch64-static)."""
 import math, os, random, shutil, struct, subprocess, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, '..', 'gp150'))
+sys.path.insert(0, os.path.join(os.environ.get('GP150_DIR') or os.path.join(HERE, '..', '..', '..', 'waveod-gp150'), 'tools', 'gp150'))
 sys.path.insert(0, HERE)
 import a64xlate
 from core.project import GP150
@@ -23,8 +23,9 @@ def sh_docker(d, cmd):
 
 def build_runner(d):
     if os.environ.get('A64_RECORD'):
+        waveod = os.environ.get('WAVEOD_DIR') or os.path.join(HERE, '..', '..', '..', 'waveod')
         for f in ('a64load.c', 'a64load.h'):
-            shutil.copy(os.path.join(HERE, '..', '..', 'src', 'platform', 'linux', f), d)
+            shutil.copy(os.path.join(waveod, 'src', 'platform', 'linux', f), d)
         shutil.copy(os.path.join(HERE, 'a64lrun.c'), d)
         r = sh_docker(d, 'aarch64-linux-gnu-gcc -static -O1 -o a64lrun a64lrun.c a64load.c')
         if r.returncode:

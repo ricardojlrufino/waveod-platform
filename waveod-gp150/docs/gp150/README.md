@@ -44,7 +44,7 @@ preset 01, or use `--at 5`).
 
 ## Building and testing
 
-From the repository root:
+From `waveod-gp150/`, with waveOD's tree beside it (`WAVEOD_DIR` elsewhere):
 
 ```sh
 P=.local/venv/bin/python; L=.local/gp150
@@ -68,7 +68,7 @@ the emulated USB MIDI port (`emu_bridge.py`; a WebSocket on `127.0.0.1`, one Sys
 
 ```sh
 $P tools/gp150/web_waveod.py $L/images/waveod.bin build/fw/gp150-min.elf --editor 8790   # leave it running
-cd studio/ui && npm run dev                                                             # another terminal
+cd ../waveod/studio/ui && npm run dev                                                   # another terminal
 ```
 
 Then open <http://localhost:5173/?midi=ws://127.0.0.1:8790> (any free port, the same in both). Page and emulator work

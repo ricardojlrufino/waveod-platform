@@ -3,17 +3,17 @@ out/
 __pycache__/
 *.pyc
 *.egg-info/
-# waveod Studio's new interface: dependencies and the build (cd studio/ui && npm install && npm run build)
-studio/ui/node_modules/
-studio/waveod_studio/web/
-# fwports' interface: the same (cd fwports/ui && npm install && npm run build)
-fwports/ui/node_modules
-fwports/fwports/web/
+# waveod Studio's new interface: dependencies and the build (cd waveod/studio/ui && npm install && npm run build)
+waveod/studio/ui/node_modules/
+waveod/studio/waveod_studio/web/
+# fwports' interface: the same (cd waveod/fwports/ui && npm install && npm run build)
+waveod/fwports/ui/node_modules
+waveod/fwports/fwports/web/
 dist/
 work/
 
 # superpowers: specs, plans and sdd ledgers stay local
-docs/superpowers/
+**/docs/superpowers/
 
 # GP-150: files that stay out of git (manufacturer firmware, captures, traces, screenshots)
 .local/

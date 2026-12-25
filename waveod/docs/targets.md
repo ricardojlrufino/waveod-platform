@@ -17,7 +17,7 @@ waveOD family (the "rig")            GP-150 family (the "gp150" engine)
 | Chain | `engine/chain.c` | `engine/chain.c` | `engine/gp150/fx.c` | `engine/gp150/fx.c` (32-bit) or `platform/linux/a64_fx.c` (64-bit) |
 | Presets | `model/rig.c` | `model/rig.c` | `ui/gp150/gp_presets.c` | `ui/gp150/gp_presets.c` |
 | Editor | waveOD protocol (USB) | waveOD protocol (WebSocket) | waveOD group 0xF and the Valeton Suite's protocol (USB) | waveOD group 0xF with the box's own messages (`docs/wavebox/editor.md`) |
-| Build | `cmake --preset fw` | `cmake --preset desktop` | `cmake --build --preset fw --target gp150-min` | `tools/wavebox/build.sh` (32-bit), `tools/wavebox/arm64/build-box.sh` (64-bit) |
+| Build (from) | `cmake --preset fw` (`waveod/`) | `cmake --preset desktop` (`wavebox-desktop/`) | `cmake --preset fw` (`waveod-gp150/`) | `tools/wavebox/build.sh` (32-bit), `tools/wavebox/arm64/build-box.sh` (64-bit) (`wavebox/`) |
 
 The wavebox has **two binaries**: `wavebox-x32` (armhf, runs the factory modules as they are) and `wavebox` (64-bit, runs
 them translated to aarch64).

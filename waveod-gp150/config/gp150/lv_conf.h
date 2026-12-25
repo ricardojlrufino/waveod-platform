@@ -1,5 +1,5 @@
 /* LVGL for the GP-150: waveod's configuration (config/lv_conf.h) with what the 320 x 240 RGB565 screen changes. */
-#include "../lv_conf.h"
+#include_next "lv_conf.h"       /* waveOD's, further down the include path */
 
 #ifndef GP150_LV_CONF_H
 #define GP150_LV_CONF_H

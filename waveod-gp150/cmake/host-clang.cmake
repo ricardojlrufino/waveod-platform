@@ -1,0 +1,10 @@
+# waveOD's toolchain (host-clang.cmake), from WAVEOD_DIR (cache or environment), else ../waveod.
+if(NOT WAVEOD_DIR AND DEFINED ENV{WAVEOD_DIR})
+    set(WAVEOD_DIR "$ENV{WAVEOD_DIR}")
+elseif(NOT WAVEOD_DIR)
+    set(WAVEOD_DIR "${CMAKE_CURRENT_LIST_DIR}/../../waveod")
+endif()
+get_filename_component(WAVEOD_DIR "${WAVEOD_DIR}" ABSOLUTE)
+set(WAVEOD_DIR "${WAVEOD_DIR}" CACHE PATH "waveOD tree" FORCE)
+list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES WAVEOD_DIR)
+include("${WAVEOD_DIR}/cmake/host-clang.cmake")

@@ -24,19 +24,11 @@
       "binaryDir": "${sourceDir}/build/host",
       "toolchainFile": "${sourceDir}/cmake/host-clang.cmake",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "CMAKE_EXPORT_COMPILE_COMMANDS": "ON" }
-    },
-    {
-      "name": "desktop",
-      "displayName": "waveod-desktop: the engine as a program (x86-64 Linux, the system's compiler)",
-      "generator": "Ninja",
-      "binaryDir": "${sourceDir}/build/desktop",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "CMAKE_EXPORT_COMPILE_COMMANDS": "ON", "WAVEOD_DESKTOP": "ON" }
     }
   ],
   "buildPresets": [
     { "name": "fw", "configurePreset": "fw" },
     { "name": "fw-locktest", "configurePreset": "fw-locktest" },
-    { "name": "host", "configurePreset": "host" },
-    { "name": "desktop", "configurePreset": "desktop" }
+    { "name": "host", "configurePreset": "host" }
   ]
 }

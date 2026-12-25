@@ -1,5 +1,5 @@
 """The web editor's protocol (waveOD's group 0xF, engine/gp150/box_msgs.c) on the packed firmware in the emulator, over its USB
-MIDI port, with waveod Studio's own client (studio/waveod_studio/protocol.py) and, at the end, the VFX specification's commands on
+MIDI port, with waveod Studio's own client (waveod/studio/waveod_studio/protocol.py) and, at the end, the VFX specification's commands on
 the same port.
 
     python emu_editor.py IMAGE.bin ELF
@@ -10,7 +10,9 @@ import struct
 import sys
 import zlib
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'studio'))
+import paths  # noqa: E402  (same folder)
+
+sys.path.insert(0, os.path.join(paths.WAVEOD, 'studio'))
 
 from waveod_studio import irs, nam, protocol  # noqa: E402
 from waveod_studio.usb import htmidi  # noqa: E402

@@ -1,16 +1,18 @@
 #!/bin/sh
 # wavebox-x32 for armhf and waveod-nam (NAM Full) for aarch64, static, in containers: .local/box/. After fxprobe/nambench.sh (NAM sources and
-# objects in .local/nam).
+# objects in .local/nam). The other trees: WAVEOD_DIR and GP150_DIR, else ../waveod and ../waveod-gp150 beside wavebox/.
 set -e
 repo=$(cd "$(dirname "$0")/../.." && pwd)
+WAVEOD_DIR=$(cd "${WAVEOD_DIR:-$repo/../waveod}" && pwd)
+GP150_DIR=$(cd "${GP150_DIR:-$repo/../waveod-gp150}" && pwd)
 docker build -q -t wavebox-x32 "$repo/tools/wavebox"
 mkdir -p "$repo/.local/box/obj" "$repo/.local/ver"
-printf '#define WAVEOD_VERSION "%s"\n' "$(cat "$repo/VERSION")" > "$repo/.local/ver/waveod_version.h"
-docker run --rm -u "$(id -u):$(id -g)" -v "$repo:/w" -w /w wavebox-x32 sh -ec '
+printf '#define WAVEOD_VERSION "%s"\n' "$(cat "$WAVEOD_DIR/VERSION")" > "$repo/.local/ver/waveod_version.h"
+docker run --rm -u "$(id -u):$(id -g)" -v "$repo:/w" -v "$WAVEOD_DIR:/waveod:ro" -v "$GP150_DIR:/waveod-gp150:ro" -w /w wavebox-x32 sh -ec '
 cc=arm-linux-gnueabihf-gcc cxx=arm-linux-gnueabihf-g++
 arch="-march=armv8-a -mtune=cortex-a35 -mfpu=neon-fp-armv8 -mfloat-abi=hard"
 def="-DWAVEOD_LINUX -DFLASH_WV_STORE=0xd00000u -DFLASH_WV_STORE_SIZE=0x80000u"
-inc="-Isrc -Iconfig/gp150 -I/opt/alsa/include -I.local/ver"
+inc="-Isrc -I/waveod-gp150/src -I/waveod/src -I/waveod-gp150/config/gp150 -I/opt/alsa/include -I.local/ver"
 obj=.local/box/obj
 for f in engine/gp150/fx engine/gp150/reloc engine/gp150/vfx board/gp150/suite board/gp150/bt_suite \
          ui/gp150/gp_app ui/gp150/gp_presets ui/gp150/gp_midi ui/gp150/gp_eq ui/gp150/gp_battery ui/gp150/gp_looper \
@@ -19,11 +21,16 @@ for f in engine/gp150/fx engine/gp150/reloc engine/gp150/vfx board/gp150/suite b
          platform/linux/memory platform/linux/flash platform/linux/link net/ws net/midi_ws engine/gp150/box_msgs editor/link editor/lzo platform/linux/audio \
          platform/linux/nam_block platform/linux/ir platform/linux/settings platform/linux/main \
          model/route model/route_prog engine/chain_prog; do
-    $cc -std=gnu11 -O2 $arch -mthumb $def $inc -Wall -Wno-unused-function -c src/$f.c -o $obj/$(echo $f | tr / _).o
+    case $f in                                  # which tree the source is in
+    engine/gp150/*|board/gp150/*|ui/gp150/*) d=/waveod-gp150/src ;;
+    platform/*) d=src ;;
+    *) d=/waveod/src ;;
+    esac
+    $cc -std=gnu11 -O2 $arch -mthumb $def $inc -Wall -Wno-unused-function -c $d/$f.c -o $obj/$(echo $f | tr / _).o
 done
 # the effects in C: every fused product written out (tools/wavebox/native checks them against the modules)
 for f in src/blocks/gp150/*.c; do
-    $cc -std=gnu11 -O3 -ffp-contract=off -fno-math-errno $arch -mthumb -Isrc -Wall -Wno-unknown-pragmas -Wno-unused \
+    $cc -std=gnu11 -O3 -ffp-contract=off -fno-math-errno $arch -mthumb -Isrc -I/waveod/src -Wall -Wno-unknown-pragmas -Wno-unused \
         -c $f -o $obj/$(basename $f .c).o
 done
 n=.local/nam

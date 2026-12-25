@@ -8,7 +8,7 @@ Código: `src/platform/linux/` (armhf), painel em `wavebox/panel/` (cópia do wt
     tools/wavebox/build.sh                                            # .local/box/wavebox-x32
     tools/wavebox/test.sh                                             # qemu + pedal.c do painel por um pty
     tools/wavebox/test.sh tools/wavebox/switch.test                     # trocas seguidas com e sem NAM
-    (cd wavebox/panel && pio run -e cabo)
+    (cd panel && pio run -e cabo)
 
 `.local/probe` (library.bin, cabs.bin) vem de `fxprobe/make_ref.py`: firmware de fábrica, não redistribuir.
 
@@ -69,7 +69,7 @@ só com o bloco USB Loop ligado, e o som chega à mistura final ~12 dB abaixo do
 
 ## Cópia dos presets de uma pedaleira
 
-    python3 tools/gp150/backup_presets.py DIR [--from 1 --to 12]     # no PC, com a GP-150 (firmware de fábrica) na USB
+    python3 ../waveod-gp150/tools/gp150/backup_presets.py DIR [--from 1 --to 12]     # no PC, com a GP-150 (firmware de fábrica) na USB
 
 Um `.prst` por preset em `DIR` (que não pode existir), no formato que o `preset-converter.py` lê. Nada é gravado na pedaleira, mas ler
 um preset o seleciona: edições não salvas nela se perdem. Só Linux.
@@ -98,16 +98,16 @@ Os do waveOD (`model/route.c`, `engine/chain_prog.c`), com as 12 posições da p
 gravados no preset no formato do waveOD. Pelo cabo, o painel pede a mensagem `T_ROUTE` (0x3090, `struct
 gp_route_view`) e a partir daí os índices do protocolo são blocos, não menus: é o que permite blocos repetidos. Pela
 pedaleira (BLE, Suite) nada muda. Testes: `tools/wavebox/route.test`, `tools/wavebox/blocks.test`,
-`fxprobe DIR route MENU:ID MENU:ID`; telas: `make -C wavebox/panel/sim BOX=1` e `wavebox/panel/sim/cadeia.txt`.
+`fxprobe DIR route MENU:ID MENU:ID`; telas: `make -C panel/sim BOX=1` e `panel/sim/cadeia.txt`.
 A opção "saída R = cópia de L" anula a segunda linha no dual.
 
 ## Gravar o painel pela box no kernel 6.18.55
 
 Forma de atualizar o painel (ESP32, ligado na box pela USB, o CP2104 em `/dev/ttyUSB0`):
 
-    wavebox/panel/tools/flash-panel.sh root@IP              # compila o env cabo, envia e grava a aplicação
-    wavebox/panel/tools/flash-panel.sh root@IP --previous   # grava de volta a versão anterior
-    BAUD=115200 wavebox/panel/tools/flash-panel.sh root@IP  # mais lento, se a 921600 falhar
+    panel/tools/flash-panel.sh root@IP              # compila o env cabo, envia e grava a aplicação
+    panel/tools/flash-panel.sh root@IP --previous   # grava de volta a versão anterior
+    BAUD=115200 panel/tools/flash-panel.sh root@IP  # mais lento, se a 921600 falhar
 
 O script grava só a aplicação (0x10000): bootloader e tabela de partições não mudam. Para a box, ele para o
 `wavebox` (e o `usbsr-web`/`usbsr`, se estiverem rodando) e os religa ao sair, mesmo com erro. Tenta 3 vezes com
@@ -174,7 +174,7 @@ os presets guardam 15.
 
 ### Gabinetes de fábrica
 
-    python3 tools/gp150/export_cabs.py "GP-150 Firmware V1.1.1.bin" SAIDA     # 35 WAVs e cabs.tsv; SAIDA não pode existir
+    python3 ../waveod-gp150/tools/gp150/export_cabs.py "GP-150 Firmware V1.1.1.bin" SAIDA     # 35 WAVs e cabs.tsv; SAIDA não pode existir
 
 Copie o conteúdo de `SAIDA` para `irs/factory/` na box (o `install-box.sh` não faz isso) e reinicie. Entram os 35 ou nenhum, antes dos
 IRs do usuário, na ordem em que os presets os citam. Saem do firmware de fábrica: uso local, sem redistribuir.
@@ -182,6 +182,6 @@ IRs do usuário, na ordem em que os presets os citam. Saem do firmware de fábri
 Na box, o `waveboxctl` sobe o `wavebox` (64 bits) com os presets em `data/vfx-arm64-store`. O `wavebox-x32` (32 bits, presets em `data/store`)
 não tem mais escolha no `wavebox.conf`: roda-se à mão, por `run-box.sh`.
 
-O painel precisa do firmware desta branch (`wavebox/panel/tools/flash-panel.sh root@IP`): a box avisa que o catálogo é todo dela
+O painel precisa do firmware desta branch (`panel/tools/flash-panel.sh root@IP`): a box avisa que o catálogo é todo dela
 (bit 1 da resposta de cada lista) e o painel esconde a lista embutida da GP-150 e a loja VFX. Com o `wavebox-x32` o
 painel continua como antes.

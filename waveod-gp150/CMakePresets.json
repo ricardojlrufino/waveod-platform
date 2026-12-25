@@ -1,0 +1,42 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 25,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "fw",
+      "displayName": "GP-150 firmware (Arm Toolchain for Embedded)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/fw",
+      "toolchainFile": "${sourceDir}/cmake/atfe.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    },
+    {
+      "name": "host",
+      "displayName": "PC simulator of the screens and unit tests (clang)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/host",
+      "toolchainFile": "${sourceDir}/cmake/host-clang.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "fw",
+      "configurePreset": "fw"
+    },
+    {
+      "name": "host",
+      "configurePreset": "host"
+    }
+  ]
+}

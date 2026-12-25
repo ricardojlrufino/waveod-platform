@@ -7,7 +7,8 @@ set -eu
 box=${1:?usage: install-box.sh root@IP}
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
-gp=${LINUX_GP150:-$(dirname "$repo")}
+gp150=${GP150_DIR:-$repo/../waveod-gp150}
+gp=${LINUX_GP150:-$(dirname "$(dirname "$repo")")}
 dir=/root/wavebox
 q="-o LogLevel=ERROR"
 
@@ -57,7 +58,7 @@ ssh $q "$box" "DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-instal
 # wavebox converts the GP-150 effects the panel installs (container gp150) with these, at its start (a64/a64convert.py)
 ssh $q "$box" "mkdir -p $dir/a64/core"
 scp -q $q "$here"/a64convert.py "$here"/a64pack.py "$here"/a64xlate.py "$box:$dir/a64/"
-scp -q $q "$repo"/tools/gp150/core/library.py "$repo"/tools/gp150/core/__init__.py "$box:$dir/a64/core/"
+scp -q $q "$gp150"/tools/gp150/core/library.py "$gp150"/tools/gp150/core/__init__.py "$box:$dir/a64/core/"
 b=$gp/box-files
 scp -q $q "$b"/stv3000-*.sh "$box:/usr/local/sbin/"
 scp -q $q "$b"/9*.rules "$box:/etc/udev/rules.d/"

@@ -29,8 +29,6 @@ void test_tuner(void);
 void test_overload(void);
 void test_safety(void);
 void test_globals(void);
-void test_bt(void);
-void test_vfx(void);
 void test_assign(void);
 void test_route(void);
 void test_route_insert(void);

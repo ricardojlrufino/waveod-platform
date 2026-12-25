@@ -33,7 +33,7 @@ These are in the firmware but **have not been tested**:
 A web page edits the pedal over the same USB cable (Web MIDI: Chrome, Edge or Opera).
 
 ```sh
-cd studio/ui && npm install && npm run dev      # then open http://localhost:5173/?midi
+cd ../waveod/studio/ui && npm install && npm run dev      # then open http://localhost:5173/?midi
 ```
 
 - **Chain**: effects (swap, add, remove, move, switch on and off), parameters, routing and saving.
@@ -47,7 +47,7 @@ cd studio/ui && npm install && npm run dev      # then open http://localhost:517
 **Mostly tested in the emulator.** On the pedal, only reading has been checked; sending IRs, NAM captures and VFX from
 the page has not.
 
-The messages are those of waveOD's editor ([docs/wavebox/editor.md](docs/wavebox/editor.md), group `0xF`), beside the
+The messages are those of waveOD's editor ([docs/wavebox/editor.md](../wavebox/docs/wavebox/editor.md), group `0xF`), beside the
 VFX specification's on the same port.
 
 ## Installing new effects (VFX)
@@ -109,11 +109,11 @@ have to supply. The rest of the documentation is in [docs/gp150](docs/gp150/READ
 ## Disclaimer
 
 This is an independent, open-source project, **provided as is, without warranty of any kind** (see
-[LICENSE](LICENSE)). The authors are not responsible for any damage to your equipment, loss of data or other harm.
+[LICENSE](../waveod/LICENSE)). The authors are not responsible for any damage to your equipment, loss of data or other harm.
 You install and use it at your own risk. Back up your presets and keep the manufacturer's firmware at hand before
 flashing. Not affiliated with or endorsed by Valeton; installing it may affect the manufacturer's warranty.
 
 ## Licence and credits
 
-MIT ([LICENSE](LICENSE)); parts that come from others keep their own terms ([THIRD_PARTY.md](THIRD_PARTY.md)).
+MIT ([LICENSE](../waveod/LICENSE)); parts that come from others keep their own terms ([THIRD_PARTY.md](../waveod/THIRD_PARTY.md)).
 Based on **waveOD** by Marcos Medeiros; interface drawn with **LVGL**; captures in the **Neural Amp Modeler** format.

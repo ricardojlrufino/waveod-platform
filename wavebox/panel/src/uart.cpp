@@ -3,7 +3,7 @@
 #ifdef PEDAL_UART
 #include <Arduino.h>
 
-#include "../../../src/platform/linux/cobs.h"
+#include "../../src/platform/linux/cobs.h"
 #include "ble.h"
 
 // TEXT: the box sends the kernel log in one burst ("!log", up to 80 lines of ~200 bytes): it must fit

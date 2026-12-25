@@ -26,7 +26,7 @@
 #include "engine/gp150/vfx.h"
 #include "fw/bytes.h"
 #include "engine/chain.h"
-#include "a64load.h"
+#include "platform/linux/a64load.h"
 #include "engine/cabir.h"
 #include "linux.h"
 #include "ui/gp150/gp_app.h"

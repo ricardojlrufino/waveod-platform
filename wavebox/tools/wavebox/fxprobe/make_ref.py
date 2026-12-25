@@ -9,7 +9,8 @@ import random
 import struct
 import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'gp150'))
+sys.path.insert(0, os.path.join(os.environ.get('GP150_DIR') or os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', '..', 'waveod-gp150'),
+                                'tools', 'gp150'))
 from unicorn import arm_const as A
 
 import paths

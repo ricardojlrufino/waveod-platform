@@ -5,6 +5,7 @@
 #   build.sh UnpackedEffects        the folder with NN-MENU/NN-Name/{code.bin,effect.json}
 set -e
 repo=$(cd "$(dirname "$0")/../../.." && pwd)
+WAVEOD_DIR=$(cd "${WAVEOD_DIR:-$repo/../waveod}" && pwd)
 out="$repo/.local/native"
 mkdir -p "$out"
 # id, init, process of each port; its code.bin as <id>.bin
@@ -24,8 +25,8 @@ with open(sys.argv[2] + '/ports.txt', 'w') as o:
         shutil.copy(d + '/code.bin', '%s/%08x.bin' % (sys.argv[2], i))
         print('%08x %s %s' % (i, e['init'], e['process']), file=o)
 P
-run() { docker run --rm -u "$(id -u):$(id -g)" -v "$repo:/w" -w /w "$@"; }
-flags="-std=gnu11 -O3 -ffp-contract=off -fno-math-errno -static -Isrc -Wall -Wno-unknown-pragmas -Wno-unused"
+run() { docker run --rm -u "$(id -u):$(id -g)" -v "$repo:/w" -v "$WAVEOD_DIR:/waveod:ro" -w /w "$@"; }
+flags="-std=gnu11 -O3 -ffp-contract=off -fno-math-errno -static -Isrc -I/waveod/src -Wall -Wno-unknown-pragmas -Wno-unused"
 src="tools/wavebox/native/verify.c $(cd "$repo" && echo src/blocks/gp150/*.c)"
 run waveod-armhf arm-linux-gnueabihf-gcc $flags -march=armv8-a -mtune=cortex-a35 -mfpu=neon-fp-armv8 -mfloat-abi=hard \
     -mthumb -Wl,-Ttext-segment=0x50000000 -o .local/native/verify $src

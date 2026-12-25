@@ -9,13 +9,13 @@ import os
 import struct
 import sys
 
+import paths
 from core import cab, flash
 from peek import GROUP, Pedal
 
 SLOT_CMD = 0x0020
 ERASE, WRITE, INFO = 0, 1, 2
 IRS = 20
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 def index(kind, number):
@@ -34,7 +34,7 @@ def contents(kind, path):
     if kind == 'ir':
         with open(path, 'rb') as f:
             return cab.from_wav(f.read())
-    sys.path.insert(0, os.path.join(ROOT, 'studio'))
+    sys.path.insert(0, os.path.join(paths.WAVEOD, 'studio'))
     from waveod_studio import nam
     return nam.capture(path)[0]
 

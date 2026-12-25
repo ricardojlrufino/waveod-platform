@@ -18,9 +18,9 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, '..', 'gp150'))
+sys.path.insert(0, os.path.join(os.environ.get('GP150_DIR') or os.path.join(HERE, '..', '..', '..', 'waveod-gp150'), 'tools', 'gp150'))
 sys.path.insert(0, HERE)
-SDK = os.environ.get('VFX_SDK') or os.path.join(HERE, '..', '..', '..', '..', 'tonefx-vfx-effects-sdk')
+SDK = os.environ.get('VFX_SDK') or os.path.join(HERE, '..', '..', '..', '..', '..', 'tonefx-vfx-effects-sdk')
 sys.path.insert(0, os.path.join(SDK, 'src', 'spec', 'tools'))
 
 import a64xlate
