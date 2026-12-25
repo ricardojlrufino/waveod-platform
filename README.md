@@ -125,5 +125,5 @@ repository. All the options: [docs/desktop.md](wavebox-desktop/docs/desktop.md).
 
 ## Licence and credits
 
-MIT ([LICENSE](waveod/LICENSE)); parts that come from others keep their own terms ([THIRD_PARTY.md](waveod/THIRD_PARTY.md)). Based on
+MIT ([LICENSE](LICENSE)); parts that come from others keep their own terms ([THIRD_PARTY.md](waveod/THIRD_PARTY.md)). Based on
 **waveOD** by Marcos Medeiros. Not affiliated with or endorsed by Valeton or Sonicake.
