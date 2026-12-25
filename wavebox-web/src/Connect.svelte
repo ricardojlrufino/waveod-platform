@@ -15,6 +15,9 @@
   type Way = 'usb' | 'ble' | 'ws';
   const WAYS: { id: Way; name: string }[] = [{ id: 'usb', name: 'USB' }, { id: 'ble', name: 'Bluetooth' }, { id: 'ws', name: 'WebSocket' }];
   const KEPT = 'wavebox.ws';
+  /** what the browser says this page's address is, to a WebSocket; a file has none */
+  const origin = location.protocol === 'file:' ? 'null' : location.origin;
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);     // the pages waveod-desktop lets in by itself
   const asked = new URLSearchParams(location.search).get('ws');
 
   /** the way in use: the one that is being tried now */
@@ -25,10 +28,11 @@
   let address = $state(asked ?? localStorage.getItem(KEPT) ?? `127.0.0.1:${WS_PORT}`);
   let bad = $state(false);
 
+  // on https the browser asks before it lets a page reach this computer or the network
   const FAULTS: Record<Way, Record<string, TextKey>> = {
     usb: { insecure: 'insecure', unsupported: 'usb_unsupported', denied: 'usb_denied', busy: 'usb_busy', silent: 'usb_silent' },
     ble: { insecure: 'insecure', unsupported: 'ble_unsupported', denied: 'ble_failed', unreachable: 'ble_failed', silent: 'ble_silent', failed: 'ble_failed' },
-    ws: { unreachable: 'ws_failed', silent: 'ws_silent', failed: 'ws_failed' },
+    ws: { unreachable: location.protocol === 'https:' ? 'ws_https' : 'ws_failed', silent: 'ws_silent', failed: 'ws_failed' },
   };
   /** what went wrong and a person can do something about; just not being there is what the screen says already */
   const fault = $derived.by(() => {
@@ -91,8 +95,8 @@
     <li><b>{say('ble_on_b')}</b> {say('ble_on')}</li>
     <li><b>{say('ble_pick_b')}</b> {say('ble_pick')}</li>
   {:else}
-    <li><b>waveod-desktop:</b> {say('ws_desktop')}</li>
-    <li><b>wavebox:</b> {say('ws_box')} <code>--ws 0.0.0.0:{WS_PORT} --ws-origin {location.origin}</code></li>
+    <li><b>waveod-desktop:</b> {#if local}{say('ws_desktop')}{:else}{say('ws_box')} <code>--ws-origin {origin}</code>{/if}</li>
+    <li><b>wavebox:</b> {say('ws_box')} <code>--ws 0.0.0.0:{WS_PORT} --ws-origin {origin}</code></li>
   {/if}
 </ol>
 

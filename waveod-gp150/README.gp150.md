@@ -44,8 +44,10 @@ cd ../wavebox-web && npm ci && npm run dev      # then open http://localhost:517
 - `/?midi=NAME` picks a port whose name is not "GP-150"; `/?demo` shows the interface without a pedal.
 - Without the pedal: [on the graphical emulator](docs/gp150/README.md#the-web-editor-on-the-emulator).
 
-**Mostly tested in the emulator.** On the pedal, only reading has been checked; sending IRs, NAM captures and VFX from
-the page has not.
+Published at https://ricardojlrufino.github.io/waveod-studio-web/, also as a ZIP. It needs a firmware with the messages below.
+
+On the pedal, over USB (2026-12-25), most commands worked, and so did installing an effect from ToneFX Hub. Sending IRs and NAM
+captures was not reported apart, and is known to work in the emulator only.
 
 The messages are those of waveOD's editor ([docs/wavebox/editor.md](../wavebox/docs/wavebox/editor.md), group `0xF`), beside the
 VFX specification's on the same port.

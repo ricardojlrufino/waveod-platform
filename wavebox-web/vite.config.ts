@@ -1,12 +1,19 @@
 import { resolve } from 'node:path';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 
 // waveOD's interface, `$studio` in the imports: WAVEOD_DIR, else ../waveod. tsconfig.json has the folder beside only.
 const ui = resolve(import.meta.dirname, process.env.WAVEOD_DIR || '../waveod', 'studio/ui');
 
-export default defineConfig(({ mode }) => ({
-  plugins: [svelte()],
+/** the published page is one plain script: a browser does not load modules from a file, and the ZIP opens with a double click */
+const plainScript: Plugin = {
+  name: 'plain-script',
+  transformIndexHtml: { order: 'post', handler: (html) => html.replace(/<script type="module" crossorigin/g, '<script defer')
+    .replace(/<link rel="stylesheet" crossorigin/g, '<link rel="stylesheet"') },
+};
+
+export default defineConfig(({ mode, command }) => ({
+  plugins: [svelte(), command === 'build' && mode !== 'desktop' && plainScript],
   base: './',
   resolve: {
     alias: { $studio: resolve(ui, 'src') },
@@ -16,6 +23,13 @@ export default defineConfig(({ mode }) => ({
     outDir: mode === 'desktop' ? process.env.WEB_OUT_DIR || 'build/desktop' : 'build/web',
     emptyOutDir: true,
     target: 'es2022',
+    ...(mode !== 'desktop' && {
+      cssCodeSplit: false,                    // a style sheet beside the script, not inside it
+      modulePreload: false,
+      chunkSizeWarningLimit: 2500,
+      license: { fileName: 'licenses/packages.md' },
+      rolldownOptions: { output: { format: 'iife' as const, codeSplitting: false }, checks: { emptyImportMeta: false } },
+    }),
   },
   server: { port: 5173, strictPort: true, fs: { allow: ['.', ui] } },
 }));

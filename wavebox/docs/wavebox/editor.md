@@ -8,7 +8,8 @@ the group 0xF of `src/editor/wv_msgs.c`, the one waveod Studio uses with the QME
                                                                                                --> engine/gp150/box_msgs.c --> gp_app, vfx.c
 
 `--ws [ADDR:]PORT [--ws-origin ORIGIN]` turns it on (off otherwise; the loopback if no ADDR). There is no password: for any other address give
-`--ws-origin`, and only a page from that origin is let in. A page on HTTPS cannot open `ws://`.
+`--ws-origin`, and only a page from that origin is let in. A page on HTTPS needs the browser's
+permission for the local network, which it asks for.
 
 ## Messages
 

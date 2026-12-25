@@ -8,6 +8,7 @@ waveOD's own folder, over a client of the pedals' protocol written in TypeScript
     npm run build                   # the page, in build/web
     npm run build:desktop           # the page waveod-desktop serves, in WEB_OUT_DIR (build/desktop if not given)
     npm test && npm run check       # the tests and the types
+    python3 package.py              # the ZIP to publish: see Publishing
     npm run golden                  # the tests' reference files again, from waveOD's Python: at every waveOD release
 
 waveOD's tree is `../waveod`, or `WAVEOD_DIR` (`npm run check` takes only the folder beside).
@@ -98,10 +99,24 @@ when it restarts, and only pages of this computer are let in.
 ### Good to know
 
 - A WebSocket takes one page at a time, and the newest one wins.
-- A page on `https://` cannot open the `ws://` of another machine: use one on `http://`.
+- A page on `https://` reaches a `ws://` on this computer or on the network only with the browser's permission for the local network,
+  which it asks for (Chrome 159; it calls this deprecated). A page on `http://localhost`, or opened from a file, needs none.
 
 All of them carry the same packets: waveOD's own protocol, group `0xF` (`src/editor/` in waveOD), one SysEx per message, framed by
 `src/proto/sysex.ts`. Valeton's Suite protocol is not used.
+
+## Publishing
+
+The site is https://ricardojlrufino.github.io/waveod-studio-web/, served by GitHub Pages from
+[a repository](https://github.com/ricardojlrufino/waveod-studio-web) with only the built page. The ZIP of its releases has the same
+files, and its page also opens from a file, with no server: `npm run build` makes it one plain script, because browsers do not load
+modules from a file. `package.py` puts it together, with `publish/README.md` and the licences.
+
+1. Raise `version` in `package.json` (`npm version --no-git-tag-version 0.2.0`), then `npm test && npm run check`.
+2. With a clone of the site's repository in `SITE`: `python3 package.py --site SITE`. It replaces every file there.
+3. Look at the page: `python3 -m http.server 8000 -d SITE`, then http://localhost:8000/?demo.
+4. In `SITE`: `git add -A && git commit -m v0.2.0 && git push`. Pages takes a minute or two.
+5. `gh release create v0.2.0 build/release/waveod-studio-web-v0.2.0.zip -R ricardojlrufino/waveod-studio-web`
 
 ## State
 
