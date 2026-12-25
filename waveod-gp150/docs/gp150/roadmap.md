@@ -174,7 +174,7 @@ for approval (see "Cautions").
 1. Measure how much ITCM and SDRAM a minimal LVGL takes (16 bits). Decide LVGL or own drawing with an anti-aliased font.
 2. Run code from SDRAM: extend `gp150.ld` and the packer, check MPU and cache (`system_memory_init`).
 3. eDMA flush with the column transposition.
-4. Fonts in the drawings' sizes (`tools/mkfonts.py`) and the icons used.
+4. Fonts in the drawings' sizes (`tools/gp150/fonts.py`) and the icons used.
 5. **PC simulator for the GP-150 screens** (script of controls, 320×240 PNG). The ARM emulator still checks the firmware,
    but it is slow and has defects with IT blocks: it must not be the only visual proof.
 

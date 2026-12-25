@@ -1,0 +1,5 @@
+{
+  "extends": "../../../waveod/studio/web/tsconfig.json",
+  "compilerOptions": { "typeRoots": ["../../../waveod/studio/web/node_modules/@types"] },
+  "include": ["."]
+}

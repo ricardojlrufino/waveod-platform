@@ -34,7 +34,7 @@ waveOD messages `rig / block / catalog / edit` (`0x1F000015..18`, `src/editor/wv
 
 ## Checks to pass
 `panelcli` scripts (`tools/wavebox/panel.test`, `preset-switch.test`, `route.test`, `save.test`, `switch.test`, `blocks.test`, `vfx-arm64.test`), the C host suite,
-`studio/web` `npm test`, and the box under qemu with a real VFX. The panel on hardware is not tested.
+`studio/web` and `waveod-gp150/tests/web` `npm test`, and the box under qemu with a real VFX. The panel on hardware is not tested.
 
 ## State (2026-12-19)
 

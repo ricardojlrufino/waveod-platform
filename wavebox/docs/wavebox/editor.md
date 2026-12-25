@@ -45,8 +45,8 @@ Not there yet: removing an effect.
 
 ## Tests
 
-- `studio/web/tests/box.e2e.test.ts`: compiles the firmware's server (`box_msgs.c`, `editor/link.c`, `lzo.c`, `ws.c`) with the engine stubbed
-  (`tests/box/harness.c`), and plays it with the Pedal over a real WebSocket. It found two defects of `ws.c` on its way (a full queue dropping the
+- `tests/web/box.e2e.test.ts` (of `waveod-gp150/`): compiles the firmware's server (`box_msgs.c`, `editor/link.c`, `lzo.c`, `ws.c`) with the engine stubbed
+  (`tests/web/box/harness.c`), and plays it with the Pedal over a real WebSocket. It found two defects of `ws.c` on its way (a full queue dropping the
   link, a frame unmasked twice).
 - By hand, 2026-12-19: `wavebox` (`tools/wavebox/arm64/build-box.sh`) under `qemu-aarch64-static`, `--card none`: info, the 240 presets, get / put /
   load, copy, move (114 ms for 4 places, the active preset follows), erase, describe's table, the slots of the target `vfx-arm64`. Then, with a real effect

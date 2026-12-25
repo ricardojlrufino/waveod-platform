@@ -1,8 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { openWebSocket } from '../../src/transport/websocket.ts';
-import { Link } from '../../src/proto/link.ts';
-import { Pedal } from '../../src/proto/pedal.ts';
-import { Preset } from '../../src/proto/wvpreset.ts';
+import { openWebSocket, Link, Pedal, Preset } from '../client.ts';
 const dir = '/media/ricardo/Work/Testes/Matribox1_WebController/Fw_RevEng/GP-150_V1.1.1/UnpackedEffects/CONVERTE_VFX/';
 function container(f: string): Uint8Array {
   const doc = JSON.parse(readFileSync(dir + f, 'utf8'));

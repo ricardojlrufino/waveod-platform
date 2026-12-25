@@ -1,22 +1,17 @@
 // The box's editor server (engine/gp150/box_msgs.c: link, LZO, WebSocket, the messages) as it is in the firmware, with the engine stubbed
-// (tests/box/harness.c), played by this package's Pedal over a real WebSocket. The GP-150's sources are in GP150_DIR, else
-// ../waveod-gp150 beside waveOD's tree: without them it fails. Skipped only where there is no C compiler.
+// (box/harness.c), played by the web editor's Pedal over a real WebSocket. waveOD's tree: client.ts. Without one of the sources it
+// fails; skipped only where there is no C compiler.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openWebSocket } from '../src/transport/websocket.ts';
-import { Link, PedalError } from '../src/proto/link.ts';
-import { Pedal, EDIT_OP } from '../src/proto/pedal.ts';
-import { MAIN, Preset, SLOT } from '../src/proto/wvpreset.ts';
-import { VFX_ROOM } from '../src/proto/vfx.ts';
-import type { Transport } from '../src/transport/types.ts';
+import { fileURLToPath } from 'node:url';
+import { EDIT_OP, Link, MAIN, openWebSocket, Pedal, PedalError, Preset, SLOT, VFX_ROOM, waveod, type Transport } from './client.ts';
 
-const root = new URL('../../../', import.meta.url).pathname;
-const gp150 = process.env.GP150_DIR || join(root, '..', 'waveod-gp150');
-const src = (f: string) => join(/(^|\/)gp150\//.test(f) ? gp150 : root, 'src', f);
+const gp150 = fileURLToPath(new URL('../../', import.meta.url));
+const src = (f: string) => join(/(^|\/)gp150\//.test(f) ? gp150 : waveod, 'src', f);
 const sources = ['engine/gp150/box_msgs.c', 'editor/link.c', 'editor/lzo.c', 'net/ws.c', 'net/midi_ws.c', 'fw/preset_format.c',
   'fw/preset_default.c', 'fw/wv_preset.c', 'fw/crc32.c', 'fw/preset_controls.c'];
 const can = spawnSync('cc', ['--version']).status === 0;
@@ -34,9 +29,9 @@ async function connect(): Promise<Pedal> {
 
 before(async () => {
   if (!can) return;
-  for (const f of sources) assert.ok(existsSync(src(f)), `missing ${src(f)}: set GP150_DIR to the GP-150's tree`);
+  for (const f of sources) assert.ok(existsSync(src(f)), `missing ${src(f)}: set WAVEOD_DIR to waveOD's tree`);
   const bin = join(mkdtempSync(join(tmpdir(), 'box-')), 'harness');
-  const cc = spawnSync('cc', ['-std=gnu11', '-w', '-DWAVEOD_HOST', `-I${join(gp150, 'src')}`, `-I${join(root, 'src')}`, `-I${join(root, 'config')}`, join(import.meta.dirname, 'box/harness.c'),
+  const cc = spawnSync('cc', ['-std=gnu11', '-w', '-DWAVEOD_HOST', `-I${join(gp150, 'src')}`, `-I${join(waveod, 'src')}`, `-I${join(waveod, 'config')}`, join(import.meta.dirname, 'box/harness.c'),
     ...sources.map(src), '-lm', '-o', bin], { encoding: 'utf8' });
   assert.equal(cc.status, 0, cc.stderr);
   server = spawn(bin, [String(port)], { stdio: ['ignore', 'pipe', 'inherit'] });

@@ -1,7 +1,4 @@
-import { openWebSocket } from '../../src/transport/websocket.ts';
-import { Link } from '../../src/proto/link.ts';
-import { Pedal } from '../../src/proto/pedal.ts';
-import { Preset } from '../../src/proto/wvpreset.ts';
+import { openWebSocket, Link, Pedal, Preset } from '../client.ts';
 const t = await openWebSocket('ws://127.0.0.1:18772/');
 const p = new Pedal(new Link(t, 20000));
 const r = Preset.decode((await p.get(0)).data);

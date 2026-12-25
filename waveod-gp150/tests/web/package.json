@@ -1,0 +1,10 @@
+{
+  "name": "waveod-gp150-web-tests",
+  "private": true,
+  "type": "module",
+  "description": "the GP-150's editor server against waveOD's web client (WAVEOD_DIR); Node.js 22+, a C compiler",
+  "scripts": {
+    "test": "node --test",
+    "check": "node ${WAVEOD_DIR:-../../../waveod}/studio/web/node_modules/typescript/bin/tsc -p ."
+  }
+}
