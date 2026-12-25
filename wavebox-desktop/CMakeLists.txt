@@ -60,7 +60,8 @@ add_dependencies(waveod-desktop waveod_version)
 target_include_directories(waveod-desktop PRIVATE src ${WAVEOD_DIR}/src ${WAVEOD_DIR}/config
     ${WAVEOD_DIR}/third_party/lvgl "${CMAKE_BINARY_DIR}/generated")
 # WAVEOD_HOST: a PC build (no firmware sections; the ARM code of a module is not run)
-target_compile_definitions(waveod-desktop PRIVATE WAVEOD_HOST WAVEOD_DESKTOP LV_CONF_INCLUDE_SIMPLE LV_LVGL_H_INCLUDE_SIMPLE)
+target_compile_definitions(waveod-desktop PRIVATE WAVEOD_HOST WAVEOD_EXT_HOST
+    "EXT_STOCK_BLOCKS=\"platform/desktop/stock_blocks.h\"" LV_CONF_INCLUDE_SIMPLE LV_LVGL_H_INCLUDE_SIMPLE)
 set_target_properties(waveod-desktop PROPERTIES C_STANDARD 11 C_EXTENSIONS ON)
 target_compile_options(waveod-desktop PRIVATE -march=${WAVEOD_DESKTOP_ARCH} -O2 -g -Wall -Wextra -Wno-unused-parameter
     -fno-strict-aliasing -ffp-contract=off

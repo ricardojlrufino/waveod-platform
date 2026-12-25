@@ -1,8 +1,8 @@
 #include "engine/blocks.h"
 #include "engine/cabir.h"
 #include "nam/capture.h"
-#ifdef WAVEOD_DESKTOP
-#include "platform/desktop/desktop.h"    /* the VFX installed, blocks too */
+#ifdef WAVEOD_EXT_HOST
+#include "platform/ext_host.h"       /* the VFX installed, blocks too */
 #endif
 
 _Static_assert(WVFX_VOL == MENU_VOL && WVFX_CAB == MENU_CAB && WVFX_IR == MENU_IR && WVFX_DLY == MENU_DLY,
@@ -18,9 +18,9 @@ extern const struct wvfx_desc nam_block;            /* engine/nam_block.c */
 extern const struct wvfx_desc fx_loop_block;        /* blocks/fx_loop.c */
 extern const struct wvfx_desc fx_send_block;
 extern const struct wvfx_desc fx_return_block;
-#ifdef WAVEOD_DESKTOP
+#ifdef WAVEOD_EXT_HOST
 /* the blocks the pedal takes as modules of waveod's library (blocks/{name}.c built for its ARM): a PC cannot run
-   those, so waveod-desktop has them built in */
+   those, so an extended host has them built in */
 extern const struct wvfx_desc dark_muff_block;
 extern const struct wvfx_desc dark_muff_lite_block;
 extern const struct wvfx_desc green_drive_block;
@@ -48,7 +48,7 @@ extern const struct wvfx_desc poly_synth_block;
 extern const struct wvfx_desc vol_volume_block;
 /* and the original's effects as ported to C (the folders of blocks, docs/stock_port.md): what its factory presets name */
 #define STOCK(id, block) extern const struct wvfx_desc block;
-#include "platform/desktop/stock_blocks.h"
+#include EXT_STOCK_BLOCKS
 #undef STOCK
 #endif
 extern const struct wvfx_desc usb_loop_block;
@@ -65,7 +65,7 @@ static const struct wvfx_desc *const builtins[] = {
     &fx_loop_block,
     &fx_send_block,
     &fx_return_block,
-#ifdef WAVEOD_DESKTOP
+#ifdef WAVEOD_EXT_HOST
     &dark_muff_block,
     &dark_muff_lite_block,
     &green_drive_block,
@@ -92,7 +92,7 @@ static const struct wvfx_desc *const builtins[] = {
     &poly_synth_block,
     &vol_volume_block,
 #define STOCK(id, block) &block,
-#include "platform/desktop/stock_blocks.h"
+#include EXT_STOCK_BLOCKS
 #undef STOCK
 #endif
     &usb_loop_block,
@@ -102,24 +102,24 @@ static const struct wvfx_desc *const builtins[] = {
 
 #define BUILTINS ((int)(sizeof builtins / sizeof builtins[0]))
 
-#ifdef WAVEOD_DESKTOP
+#ifdef WAVEOD_EXT_HOST
 /* the ones that do not count on 44.1 kHz: at 48 kHz the others are not there, and a preset shows them missing */
 static const struct wvfx_desc *const at48[] = {
     &cabir_block, &nam_block, &fx_loop_block, &fx_send_block, &fx_return_block, &vol_volume_block,
 };
-static const struct wvfx_desc *const *own(void) { return desktop_rate == 48000 ? at48 : builtins; }
-static int nown(void) { return desktop_rate == 48000 ? (int)(sizeof at48 / sizeof at48[0]) : BUILTINS; }
+static const struct wvfx_desc *const *own(void) { return ext_rate == 48000 ? at48 : builtins; }
+static int nown(void) { return ext_rate == 48000 ? (int)(sizeof at48 / sizeof at48[0]) : BUILTINS; }
 #else
 static const struct wvfx_desc *const *own(void) { return builtins; }
 static int nown(void) { return BUILTINS; }
 #endif
 
-#ifdef WAVEOD_DESKTOP
-uint32_t desktop_stock_id(uint32_t id)
+#ifdef WAVEOD_EXT_HOST
+uint32_t ext_stock_id(uint32_t id)
 {
     static const struct { uint32_t id; const struct wvfx_desc *block; } stock[] = {
 #define STOCK(id, block) { id, &block },
-#include "platform/desktop/stock_blocks.h"
+#include EXT_STOCK_BLOCKS
 #undef STOCK
         { 0x06000003u, &vol_volume_block },
     };
@@ -132,8 +132,8 @@ uint32_t desktop_stock_id(uint32_t id)
 
 int blocks_builtin_count(void)
 {
-#ifdef WAVEOD_DESKTOP
-    return nown() + desktop_vfx_count();
+#ifdef WAVEOD_EXT_HOST
+    return nown() + ext_vfx_count();
 #else
     return nown();
 #endif
@@ -141,9 +141,9 @@ int blocks_builtin_count(void)
 
 const struct wvfx_desc *blocks_builtin(int i)
 {
-#ifdef WAVEOD_DESKTOP
+#ifdef WAVEOD_EXT_HOST
     if (i >= nown())
-        return desktop_vfx_block(i - nown());
+        return ext_vfx_block(i - nown());
 #endif
     return i >= 0 && i < nown() ? own()[i] : 0;
 }

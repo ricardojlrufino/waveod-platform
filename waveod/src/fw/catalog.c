@@ -8,9 +8,9 @@
 #include "ui/i18n.h"
 #include "platform/flash.h"
 #include <string.h>
-#ifdef WAVEOD_DESKTOP
+#ifdef WAVEOD_EXT_HOST
 #include "platform/audio.h"
-#include "platform/desktop/media.h"
+#include "platform/ext_host.h"
 #endif
 
 int catalog_open(struct catalog *c)
@@ -50,9 +50,9 @@ static int dir_index(const struct catalog *c, int menu, int index)
 static int own_count(const struct catalog *c, int menu);
 static int special_entry(const struct catalog *c, int menu, int index, uint32_t *id, char name[IR_NAME_LEN + 1])
 {
-#ifdef WAVEOD_DESKTOP
+#ifdef WAVEOD_EXT_HOST
     if (index >= own_count(c, menu))
-        return media_item(menu, index - own_count(c, menu), id, name, IR_NAME_LEN + 1);
+        return ext_media_item(menu, index - own_count(c, menu), id, name, IR_NAME_LEN + 1);
 #endif
     if (menu != MENU_CLONE || index < IR_CLONE_COUNT)
         return ir_dir_entry(&c->irs, dir_index(c, menu, index), id, name);
@@ -113,8 +113,8 @@ int catalog_count(const struct catalog *c, int menu)
                lib_count(&c->lib, menu) + blocks_count(menu) + wv_listed(c, menu) : 0;
     if (lib_count(&c->lib, menu) < 1 || !c->irs.base)
         return 0;
-#ifdef WAVEOD_DESKTOP
-    return own_count(c, menu) + media_count(menu);
+#ifdef WAVEOD_EXT_HOST
+    return own_count(c, menu) + ext_media_count(menu);
 #else
     return own_count(c, menu);
 #endif
@@ -236,9 +236,9 @@ enum resolve_result catalog_resolve(const struct catalog *c, int *menu_io, uint3
         *index = CATALOG_MISSING;
         return RESOLVE_MISSING;
     }
-#ifdef WAVEOD_DESKTOP
+#ifdef WAVEOD_EXT_HOST
     /* a cabinet, IR or capture whose file is gone: kept and passing the signal, never another in its place */
-    if (catalog_is_special(menu) && (desktop_rate == 48000 || WVFX_IS_ID(id))) {
+    if (catalog_is_special(menu) && (ext_rate == 48000 || WVFX_IS_ID(id))) {
         *index = CATALOG_MISSING;
         return RESOLVE_MISSING;
     }
@@ -260,9 +260,9 @@ enum clone_kind catalog_clone_kind(const struct catalog *c, int index)
 
 uint32_t catalog_data(const struct catalog *c, int menu, int index)
 {
-#ifdef WAVEOD_DESKTOP
+#ifdef WAVEOD_EXT_HOST
     if (catalog_is_special(menu) && index >= own_count(c, menu))
-        return media_offset(menu, index - own_count(c, menu));
+        return ext_media_offset(menu, index - own_count(c, menu));
 #endif
     switch (menu) {
     case MENU_CAB:   return ir_cab_data(&c->irs, index);

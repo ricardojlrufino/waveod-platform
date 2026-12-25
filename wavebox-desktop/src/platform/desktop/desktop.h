@@ -1,19 +1,18 @@
-/* waveod-desktop: what its platform files share. */
+/* waveod-desktop: what its platform files share; what waveod calls in them is platform/ext_host.h. */
 #pragma once
 
 #include <stddef.h>
 #include <stdint.h>
+#include "platform/ext_host.h"
 
 /* the flash (flash.c): an 8 MB file laid out like the pedal's; 0 = ok. A new store is made for `rate` (44100 or
-   48000, 0 = 48000); an old one keeps the rate it was made for, and another `rate` is refused. Sets desktop_rate */
+   48000, 0 = 48000); an old one keeps the rate it was made for, and another `rate` is refused. Sets ext_rate */
 int desktop_flash_open(const char *path, int rate);
 /* a preset of the GP-150 (.prst) into preset `index`; 0 = written (gp150_prst.c) */
 struct rig;
 int desktop_gp150_import(struct rig *r, const char *path, int index);
 /* the factory presets of the original's firmware file into the store; 0 = ok */
 int desktop_flash_factory(const char *path);
-/* the id of the block ported from the original's effect `id` (engine/blocks.c); `id` itself if there is none */
-uint32_t desktop_stock_id(uint32_t id);
 
 /* the sound devices (audio.c), one to record from and one to play to, each an ALSA card's name, "pcm:DEVICE",
    "pulse:NAME" (a sound server's) or "" = none (without either, the engine still runs, paced by the clock); the channel
@@ -74,14 +73,10 @@ int desktop_window_poll(void);
 void desktop_window_fail(const char *text);     /* said in a dialog, closed by the user */
 
 /* the VFX (vfx.c): the builds for vfx-x86_64 of the .vfx files in `dir`, as blocks after the built-in ones */
-struct wvfx_desc;
 void desktop_vfx_scan(const char *dir);        /* and its imported/ */
-int desktop_vfx_imported(uint32_t id);
 /* a .vfx file (0 after it) as it would load, without loading it: 0 and its block id, or why not. One with the id of an imported
    effect is that effect again */
 const char *desktop_vfx_try(const char *file, size_t size, uint32_t *id);
 void desktop_vfx_clear(void);                   /* unloaded: the engine must not be running */
 /* the block's id of the effect with the GP-150's id `id` in rig menu `menu` */
 uint32_t desktop_vfx_id(int menu, uint32_t id);
-int desktop_vfx_count(void);
-const struct wvfx_desc *desktop_vfx_block(int i);

@@ -19,10 +19,10 @@
 #define IR_CLONE_COUNT  10                      /* the directory's Clone entries: the original's slots */
 #define IR_NAME_LEN     16
 
-/* Samples of a cabinet or user IR: the original's 1024, and the GP-150's 2048 on waveod-desktop at 48 kHz */
-#ifdef WAVEOD_DESKTOP
-extern int desktop_rate;
-#define IR_SAMPLES      (desktop_rate == 48000 ? 2048 : 1024)
+/* Samples of a cabinet or user IR: the original's 1024, and the GP-150's 2048 on an extended host at 48 kHz */
+#ifdef WAVEOD_EXT_HOST
+#include "platform/ext_host.h"
+#define IR_SAMPLES      (ext_rate == 48000 ? 2048 : 1024)
 #define IR_SAMPLES_MAX  2048
 #else
 #define IR_SAMPLES      1024

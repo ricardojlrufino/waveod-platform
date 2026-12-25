@@ -46,8 +46,8 @@
 #include "platform/sdram.h"
 #include <string.h>
 #include "platform/sdram_code.h"           /* main-loop code: SDRAM, not ITCM */
-#ifdef WAVEOD_DESKTOP
-#include "platform/desktop/desktop.h"
+#ifdef WAVEOD_EXT_HOST
+#include "platform/ext_host.h"
 #include "sdk/wvfx.h"
 #endif
 
@@ -142,8 +142,8 @@ static int kind_of(const struct catalog_item *item, int index)
 {
     if (index == CATALOG_MISSING)
         return KIND_MISSING;
-#ifdef WAVEOD_DESKTOP
-    if (item->block && desktop_vfx_imported(item->block->id))
+#ifdef WAVEOD_EXT_HOST
+    if (item->block && ext_vfx_imported(item->block->id))
         return KIND_IMPORTED;
 #endif
     if (item->block)

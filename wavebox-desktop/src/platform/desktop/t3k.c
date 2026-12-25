@@ -7,24 +7,24 @@
 
 static struct child helper;
 
-const char *t3k_state(uint32_t *n)
+const char *ext_t3k_state(uint32_t *n)
 {
     *n = helper.len;
     return helper.state ? helper.state : "";
 }
 
-void t3k_cancel(void) { child_stop(&helper); }
+void ext_t3k_cancel(void) { child_stop(&helper); }
 
-const char *t3k_begin(int ir)
+const char *ext_t3k_begin(int ir)
 {
     const char *folder = ir ? storage_now()->irs : storage_now()->nam;
-    t3k_cancel();
+    ext_t3k_cancel();
     if (!folder[0])
         return ir ? "no IRs folder is chosen (the window's Storage page)" : "no NAM folder is chosen (the window's Storage page)";
     return child_start(&helper, "t3k_helper.py", ir ? "ir" : "nam", folder);
 }
 
-const char *t3k_fetch(uint32_t model)
+const char *ext_t3k_fetch(uint32_t model)
 {
     char cmd[32];
     snprintf(cmd, sizeof cmd, "fetch %u", (unsigned)model);

@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Which of waveod's blocks is which of the original's effects: the desktop program's src/platform/desktop/stock_blocks.h
-(DESKTOP_DIR, else ../wavebox-desktop), from the header comment of every port (the folders of src/blocks,
-docs/stock_port.md), which names the id of the effect it was written from."""
+"""Which of waveod's blocks is which of the original's effects: src/platform/desktop/stock_blocks.h, from the header
+comment of every port (the folders of waveOD's src/blocks, docs/stock_port.md), which names the id of the effect it was
+written from. waveOD's tree: WAVEOD_DIR, else ../waveod."""
 import glob
 import os
 import re
 
-SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src')
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SRC = os.path.join(os.environ.get('WAVEOD_DIR') or os.path.join(HERE, '..', 'waveod'), 'src')
 rows = {}
 for path in sorted(glob.glob(os.path.join(SRC, 'blocks', '*', '*.c'))):
     if os.path.basename(os.path.dirname(path)) in ('gp150', 'clone'):
@@ -24,8 +25,7 @@ for path in sorted(glob.glob(os.path.join(SRC, 'blocks', '*', '*.c'))):
         raise SystemExit(f'{path}: the id of {rows[n]}')
     rows[n] = block[0]
 
-desktop = os.environ.get('DESKTOP_DIR') or os.path.join(SRC, '..', '..', 'wavebox-desktop')
-out = os.path.join(desktop, 'src', 'platform', 'desktop', 'stock_blocks.h')
+out = os.path.join(HERE, 'src', 'platform', 'desktop', 'stock_blocks.h')
 with open(out, 'w') as f:
     f.write("/* tools/gen_stock_ids.py: the original's effects and the blocks ported from them */\n")
     f.writelines(f'STOCK(0x{n:08X}u, {rows[n]})\n' for n in sorted(rows))

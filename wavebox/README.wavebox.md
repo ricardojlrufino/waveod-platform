@@ -32,7 +32,7 @@ redistributed.
 
     cd ../wavebox-desktop
     cmake --preset desktop && cmake --build --preset desktop          # needs libasound2-dev libgtk-3-dev
-    (cd ../waveod/studio/ui && npm ci && DESKTOP_WEB_DIR=../../../wavebox-desktop/build/desktop/web npm run build:desktop)
+    (cd ../waveod/studio/ui && npm ci && WEB_OUT_DIR=../../../wavebox-desktop/build/desktop/web npm run build:desktop)
     build/desktop/waveod-desktop
 
 The files and the sound devices are chosen in the program's window. See [docs/desktop.md](../wavebox-desktop/docs/desktop.md).

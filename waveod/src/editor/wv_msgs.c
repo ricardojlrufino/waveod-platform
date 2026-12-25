@@ -155,10 +155,8 @@
 #include "platform/sdram.h"
 #include "ui/ui.h"
 #include <string.h>
-#ifdef WAVEOD_DESKTOP
-#include "platform/desktop/storage.h"
-#include "platform/desktop/t3k.h"
-#include "platform/desktop/market.h"
+#ifdef WAVEOD_EXT_HOST
+#include "platform/ext_host.h"
 #include <stdio.h>
 #endif
 #include "platform/sdram_code.h"           /* main-loop code: SDRAM, not ITCM */
@@ -721,12 +719,12 @@ static void move_or_copy(const struct msg *m, int move)
     answer(m->cmd, 3, (uint32_t)from, (uint32_t)to, err);
 }
 
-#ifdef WAVEOD_DESKTOP
+#ifdef WAVEOD_EXT_HOST
 /* 0x1F00002B vfx import {u32 total, u32 offset, u32 n, bytes} -> {u32 offset, i32 error, why (text)} */
 static void vfx_import(const struct msg *m)
 {
     uint32_t total = msg_word(m, 2), offset = msg_word(m, 3), n = msg_word(m, 4);
-    const char *why = m->len >= 20 && n <= m->len - 20 ? storage_vfx_part(total, offset, m->data + 20, n) : "a short message";
+    const char *why = m->len >= 20 && n <= m->len - 20 ? ext_vfx_part(total, offset, m->data + 20, n) : "a short message";
     uint8_t out[168] = { 0 };
     int32_t err = why ? -1 : 0;
     memcpy(out, &offset, 4);
@@ -743,13 +741,13 @@ static void tone3000(const struct msg *m)
     uint32_t op = msg_word(m, 2), arg = msg_word(m, 3), offset = msg_word(m, 4), total = 0, n = 0;
     const char *why = 0, *from = 0;
     if (op == 1)
-        why = t3k_begin(arg != 0);
+        why = ext_t3k_begin(arg != 0);
     else if (op == 2)
-        why = t3k_fetch(arg);
+        why = ext_t3k_fetch(arg);
     else if (op == 3)
-        t3k_cancel();
+        ext_t3k_cancel();
     else
-        from = t3k_state(&total);
+        from = ext_t3k_state(&total);
     if (why)
         from = why, total = (uint32_t)strlen(why), offset = 0;
     if (from && offset < total)
@@ -764,7 +762,7 @@ static void tone3000(const struct msg *m)
     reply(m->cmd, out, 16 + n);
 }
 /* 0x1F00002D marketplace {u32 op, u32 seq, u32 offset, u32 n, command} -> as 0x1F00002C. op 0: the last answer, 1: a
-   command (market.h) */
+   command (platform/ext_host.h) */
 static void marketplace(const struct msg *m)
 {
     static uint8_t out[16 + 4096];
@@ -777,10 +775,10 @@ static void marketplace(const struct msg *m)
         } else {
             memcpy(command, m->data + 24, len);
             command[len] = 0;
-            why = market_command(command, seq);
+            why = ext_market_command(command, seq);
         }
     } else {
-        from = market_state(&total);
+        from = ext_market_state(&total);
     }
     if (why)
         from = why, total = (uint32_t)strlen(why), offset = 0;
@@ -866,7 +864,7 @@ void msg_waveod(const struct msg *m){
     case CMD_WV_FLASH_STATUS: flash_status_msg(m); break;
     case CMD_WV_CLOCKS: clocks_msg(m); break;
     case CMD_WV_METERS: meters_msg(m); break;
-#ifdef WAVEOD_DESKTOP
+#ifdef WAVEOD_EXT_HOST
     case 0x1F00002Bu: vfx_import(m); break;
     case 0x1F00002Cu: tone3000(m); break;
     case 0x1F00002Du: marketplace(m); break;

@@ -78,7 +78,7 @@ int desktop_gp150_import(struct rig *r, const char *path, int index)
         float knobs[KNOBS];
         memcpy(knobs, s + 8, sizeof knobs);
         if (b == GP_VOL) {
-            id = desktop_stock_id(NONE);                /* waveod's Volume */
+            id = ext_stock_id(NONE);                /* waveod's Volume */
         } else if (effect == NONE) {
             continue;
         } else if (b == GP_CAB) {

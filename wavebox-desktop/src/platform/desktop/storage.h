@@ -6,6 +6,7 @@
 #pragma once
 
 #include <stdint.h>
+#include "platform/ext_host.h"    /* a .vfx the editor sends: ext_vfx_part, into the effects' imported/ folder */
 
 #define STORAGE_PATH 1024
 
@@ -35,10 +36,6 @@ const struct desktop_storage *storage_now(void);
 void storage_folders(const struct desktop_storage *s);      /* other folders: read at the next poll */
 void storage_status(char *out, unsigned size);              /* what was found */
 int storage_import(const char *path);                       /* a GP-150 .prst; 0 = written */
-
-/* a .vfx sent by the editor, in parts from offset 0; with the last one it is checked and written into the effects'
-   imported/ folder, to be read at the next poll. 0 = ok so far, else why not */
-const char *storage_vfx_part(uint32_t total, uint32_t offset, const uint8_t *data, uint32_t n);
 
 void storage_changed(void);                      /* a file was put in a folder: read at the next poll */
 

@@ -81,9 +81,9 @@ uint32_t desktop_vfx_id(int menu, uint32_t id)
     return WVFX_ID(menu, 0x8000u | ((id ^ id >> 15) & 0x7fffu));       /* past waveod's numbers */
 }
 
-int desktop_vfx_count(void) { return neffects; }
+int ext_vfx_count(void) { return neffects; }
 
-int desktop_vfx_imported(uint32_t id)
+int ext_vfx_imported(uint32_t id)
 {
     for (int i = 0; i < neffects; i++)
         if (effects[i].desc.id == id)
@@ -91,7 +91,7 @@ int desktop_vfx_imported(uint32_t id)
     return 0;
 }
 
-const struct wvfx_desc *desktop_vfx_block(int i) { return i >= 0 && i < neffects ? &effects[i].desc : 0; }
+const struct wvfx_desc *ext_vfx_block(int i) { return i >= 0 && i < neffects ? &effects[i].desc : 0; }
 
 /* ---------------------------------------------------------------- the file */
 

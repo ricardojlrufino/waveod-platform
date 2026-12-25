@@ -8,7 +8,7 @@
 
 static struct child helper;
 
-const char *market_state(uint32_t *n)
+const char *ext_market_state(uint32_t *n)
 {
     *n = helper.len;
     return helper.state ? helper.state : "";
@@ -22,12 +22,12 @@ void market_poll(void)
         storage_changed();                      /* the effects' folder has a file more */
 }
 
-const char *market_command(const char *command, uint32_t seq)
+const char *ext_market_command(const char *command, uint32_t seq)
 {
     static char line[STORAGE_PATH + 64];
     if (strcmp(command, "open"))
         return "not a command";
-    if (desktop_rate != 48000)
+    if (ext_rate != 48000)
         return "VFX effects need a 48 kHz store";
     if (!storage_now()->vfx[0])
         return "no effects folder is chosen (the window's Storage page)";

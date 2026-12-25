@@ -6,9 +6,7 @@
 #pragma once
 
 #include <stdint.h>
+#include "platform/ext_host.h"    /* "open" and the last answer: ext_market_* */
 
-/* "open", answered with `seq`; 0 = sent, else why not */
-const char *market_command(const char *command, uint32_t seq);
 void market_poll(void);                                     /* from the main loop */
-const char *market_state(uint32_t *len);                    /* the last answer, a line of JSON ("" = none yet) */
 void market_stop(void);

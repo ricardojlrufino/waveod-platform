@@ -116,7 +116,7 @@ static const char *cabs_dir(void)
 
 static uint32_t signature(void)
 {
-    uint32_t h = media_signature(0, desktop_rate == 48000 ? now.vfx : "", ".vfx");
+    uint32_t h = media_signature(0, ext_rate == 48000 ? now.vfx : "", ".vfx");
     h = media_signature(h, cabs_dir(), ".wav");
     h = media_signature(h, cabs_dir(), ".tsv");
     h = media_signature(h, now.irs, ".wav");
@@ -126,11 +126,11 @@ static uint32_t signature(void)
 static void read_folders(void)
 {
     desktop_vfx_clear();
-    if (desktop_rate == 48000 && now.vfx[0])        /* the .vfx effects are built for 48 kHz */
+    if (ext_rate == 48000 && now.vfx[0])        /* the .vfx effects are built for 48 kHz */
         desktop_vfx_scan(now.vfx);
     media_scan(cabs_dir(), now.irs, now.nam);
-    printf("folders: %d effects, %d cabinets, %d IRs, %d captures\n", desktop_vfx_count(), media_count(MENU_CAB),
-           media_count(MENU_IR), media_count(MENU_CLONE));
+    printf("folders: %d effects, %d cabinets, %d IRs, %d captures\n", ext_vfx_count(), ext_media_count(MENU_CAB),
+           ext_media_count(MENU_IR), ext_media_count(MENU_CLONE));
 }
 
 void storage_start(const struct desktop_storage *s)
@@ -177,8 +177,8 @@ void storage_changed(void) { chosen = 1; }
 
 void storage_status(char *out, unsigned size)
 {
-    int n = snprintf(out, size, "Found: %d effects, %d cabinets, %d user IRs, %d NAM captures.", desktop_vfx_count(),
-                     media_count(MENU_CAB), media_count(MENU_IR), media_count(MENU_CLONE));
+    int n = snprintf(out, size, "Found: %d effects, %d cabinets, %d user IRs, %d NAM captures.", ext_vfx_count(),
+                     ext_media_count(MENU_CAB), ext_media_count(MENU_IR), ext_media_count(MENU_CLONE));
     int bad = media_skipped(MEDIA_CAB) + media_skipped(MEDIA_IR) + media_skipped(MEDIA_NAM);
     if (bad && n > 0 && (unsigned)n < size)
         snprintf(out + n, size - (unsigned)n, " %d files could not be used (see the program's output).", bad);
@@ -198,7 +198,7 @@ int storage_import(const char *path)
     return 0;
 }
 
-const char *storage_vfx_part(uint32_t total, uint32_t offset, const uint8_t *data, uint32_t n)
+const char *ext_vfx_part(uint32_t total, uint32_t offset, const uint8_t *data, uint32_t n)
 {
     static char *text;
     static uint32_t want, have;
@@ -206,7 +206,7 @@ const char *storage_vfx_part(uint32_t total, uint32_t offset, const uint8_t *dat
         free(text);
         text = 0;
         want = have = 0;
-        if (desktop_rate != 48000)
+        if (ext_rate != 48000)
             return "VFX effects need a 48 kHz store";
         if (!now.vfx[0])
             return "no effects folder is chosen (the window's Storage page)";

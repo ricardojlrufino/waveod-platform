@@ -20,7 +20,7 @@
 
 #define IR_AREA (FLASH_USER_IR_FS - FLASH_IR_LIBRARY)   /* the factory's cabinets and their directory */
 
-int desktop_rate = 48000;
+int ext_rate = 48000;
 
 static uint8_t image[FLASH_SIZE];
 static int fd = -1;
@@ -136,7 +136,7 @@ int desktop_flash_open(const char *path, int rate)
         fprintf(stderr, "%s: a store of %d Hz; another rate takes another --store\n", path, of);
         return -1;
     }
-    desktop_rate = of;
+    ext_rate = of;
     /* the directory of the Matribox's cabinets, once imported, stays (44.1 kHz); at 48 kHz the cabinets are a
        folder's (media.c), and a store that once held them lets them go */
     if (!made || d[0x0a] <= IR_USER_COUNT + IR_CLONE_COUNT || (of == 48000 && d[0x0a] != IR_USER_COUNT + IR_CLONE_COUNT)) {
@@ -168,7 +168,7 @@ static uint32_t section(FILE *f, int n, uint8_t *to, uint32_t room)
 int desktop_flash_factory(const char *path)
 {
     static uint8_t bank[FLASH_LIBRARY - FLASH_FACTORY_BANK], cabs[IR_AREA];
-    if (desktop_rate != 44100) {
+    if (ext_rate != 44100) {
         fprintf(stderr, "--factory: the Matribox's presets take a store of 44100 Hz (--rate 44100, a new --store)\n");
         return -1;
     }

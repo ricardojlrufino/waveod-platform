@@ -10,10 +10,10 @@
 
 #include <stdint.h>
 
-/* waveod-desktop runs at 48 kHz (the GP-150's effects) or 44.1 kHz (the Matribox's), as its store was made (flash.c) */
-#ifdef WAVEOD_DESKTOP
-extern int desktop_rate;
-#define AUDIO_RATE        desktop_rate
+/* An extended host (ext_host.h) runs at 48 kHz (the GP-150's effects) or 44.1 kHz (the Matribox's), as its store was made */
+#ifdef WAVEOD_EXT_HOST
+#include "platform/ext_host.h"
+#define AUDIO_RATE        ext_rate
 #else
 #define AUDIO_RATE        44100
 #endif

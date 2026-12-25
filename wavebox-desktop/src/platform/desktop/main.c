@@ -196,9 +196,9 @@ int main(int argc, char **argv)
     if (factory && desktop_flash_factory(factory))
         fprintf(stderr, "no factory presets taken\n");
     desktop_audio_options(&audio);
-    printf("store: %s, %d Hz\n", files.store, desktop_rate);
+    printf("store: %s, %d Hz\n", files.store, ext_rate);
     storage_start(&files);                      /* before the rig: its menus list them */
-    if (desktop_rate != 48000 && imports) {
+    if (ext_rate != 48000 && imports) {
         fprintf(stderr, "--import is of a 48 kHz store: left out\n");
         imports = 0;
     }
@@ -307,7 +307,7 @@ int main(int argc, char **argv)
     }
     engine_suspend();
     desktop_audio_end();
-    t3k_cancel();
+    ext_t3k_cancel();
     market_stop();
     printf("audio: %u blocks, %u late\n", (unsigned)audio_blocks(), (unsigned)audio_late_blocks());
     if (storage_restart_wanted())

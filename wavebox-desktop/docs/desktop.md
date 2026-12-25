@@ -21,7 +21,7 @@ A store keeps its rate: another rate takes another store. A store made before th
 48 kHz the converters' input / output filters of the pedal are left out, and a 48 kHz NAM capture runs without resampling.
 
     cmake --preset desktop && cmake --build --preset desktop          # needs libasound2-dev libgtk-3-dev
-    (cd ../waveod/studio/ui && npm ci && DESKTOP_WEB_DIR=../../../wavebox-desktop/build/desktop/web npm run build:desktop)
+    (cd ../waveod/studio/ui && npm ci && WEB_OUT_DIR=../../../wavebox-desktop/build/desktop/web npm run build:desktop)
     build/desktop/waveod-desktop                                        # everything else is chosen in the window
 
 The commands run from `wavebox-desktop/`. The sources named below are in `waveod/` (`WAVEOD_DIR` if it is elsewhere),
@@ -70,7 +70,7 @@ added or removed.
 - `--factory FILE` (44100 Hz) copies the 120 factory presets and the factory cabinets out of the original pedal's firmware file (an
   `FRMW` container, the user's own copy) into the store. Once is enough. The presets show in every place without a preset
   of its own. The original's effect modules are ARM code and do not run here; the blocks ported from them to C
-  (`src/blocks/*/`, [stock_port.md](../../waveod/docs/stock_port.md)) play in their place. `tools/gen_stock_ids.py` writes the table that
+  (`src/blocks/*/`, [stock_port.md](../../waveod/docs/stock_port.md)) play in their place. `tools/gen_stock_ids.py` (of `wavebox-desktop/`) writes the table that
   says which block is which effect (`src/platform/desktop/stock_blocks.h`); run it after adding a port.
 - `--store` is an 8 MB file laid out like the pedal's flash, created at the first start. Without `--factory` there are no
   factory presets: all 240 start empty.

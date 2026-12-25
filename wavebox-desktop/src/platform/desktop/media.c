@@ -33,10 +33,10 @@ static int count[MEDIA_KINDS], skipped[MEDIA_KINDS];
 
 static int kind_of(int menu) { return menu == MENU_CAB ? MEDIA_CAB : menu == MENU_IR ? MEDIA_IR : menu == MENU_CLONE ? MEDIA_NAM : -1; }
 
-int media_count(int menu) { int k = kind_of(menu); return k < 0 ? 0 : count[k]; }
+int ext_media_count(int menu) { int k = kind_of(menu); return k < 0 ? 0 : count[k]; }
 int media_skipped(enum media_kind kind) { return skipped[kind]; }
 
-int media_item(int menu, int i, uint32_t *id, char *name, unsigned size)
+int ext_media_item(int menu, int i, uint32_t *id, char *name, unsigned size)
 {
     int k = kind_of(menu);
     if (k < 0 || i < 0 || i >= count[k])
@@ -48,7 +48,7 @@ int media_item(int menu, int i, uint32_t *id, char *name, unsigned size)
     return 0;
 }
 
-uint32_t media_offset(int menu, int i)
+uint32_t ext_media_offset(int menu, int i)
 {
     int k = kind_of(menu);
     return k < 0 || i < 0 || i >= count[k] ? 0 : MEDIA_BASE + (uint32_t)(k * ITEMS + i) * MEDIA_STEP;
