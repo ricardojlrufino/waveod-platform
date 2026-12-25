@@ -1,10 +1,8 @@
 # One folder per product
 
-Result of the pilot of 2026-12-25 (branch `pilot/mono-repo`, from `a94de17`). It replaces the draft that proposed three
-repositories.
-
-**Recommendation: keep one repository with the five folders.** Each folder already builds with only the folders it may use,
-so any of them can become a repository later, when there is a reason to: a public release, another licence, other people.
+**Adopted on 2026-12-25, after a pilot that started from `a94de17`: one repository, this one, with five folders.** Each folder
+builds with only the folders it may use, so any of them can become a repository later, when there is a reason to: another
+licence, its own releases, other people.
 
 ## Layout
 
@@ -36,7 +34,7 @@ wavebox-desktop/   the PC program, on waveOD's engine                           
 
 ## Taking a waveOD release
 
-Rehearsed with v0.6.0 on `pilot/upstream-v0.6.0`:
+`waveod/` is at v0.5.0 with our changes. The next release was rehearsed with v0.6.0, on a local branch that is not published yet:
 
     git fetch --no-tags https://github.com/zxmarcos/waveod refs/tags/vX.Y.Z
     git merge -X subtree=waveod FETCH_HEAD
@@ -54,6 +52,14 @@ work was in shared code, and git did not flag it:
 
 That branch started before `wavebox-web`. A trial merge of the two had no conflicts, and its web editor builds and passes its tests.
 
+## Not a GitHub fork, and `waveod/` is not a submodule
+
+- **Fork:** this repository has waveOD's whole history, so the merge above works without one. waveOD is one folder here, and
+  GitHub's "Sync fork" does not map its root to a folder. Pull requests to waveOD go from a separate fork.
+- **Submodule:** it would have to point to a fork, because we change 120 of waveOD's files, and the conflicts would be the same.
+  40 of our 111 commits since v0.5.0 touch waveOD and a product together: each would become two, in two repositories. Worth
+  another look when few changes of ours are left in `waveod/`.
+
 ## One repository or five
 
 | | One, five folders | Five repositories |
@@ -66,14 +72,17 @@ That branch started before `wavebox-web`. A trial merge of the two had no confli
 To cut a folder out later: split a fresh clone with `git filter-repo`, giving its paths before and after the move so that the
 history stays. This was not tried.
 
-## Before adopting it
+## Still to do
+
+1. Build the panel with PlatformIO: its build files changed and `pio` was not available.
+2. Workflows: `waveod/.github` does not run from there. Write ours at the root.
+3. Try firmware and box programs built from these folders on hardware. Only the web editor has been used with a real pedal, a
+   GP-150 over USB: most commands worked, and so did installing an effect from ToneFX Hub.
+
+Before v0.6.0 comes in:
 
 1. Decide about the Matribox: drop the USB Loop from its image, find 2.9 KB, or stop building it.
-2. Build the panel with PlatformIO: its build files changed and `pio` was not available.
-3. Workflows: `waveod/.github` does not run from there. Write ours at the root.
-4. Merge `pilot/mono-repo` into the working branch.
-5. Try the v0.6.0 branch on the pedal, the box and the panel, and ToneFX Hub on the pedal, before merging it. Nothing of the
-   pilot has run on hardware.
+2. Try that branch on the pedal, the box and the panel.
 
 ## Not solved by the layout
 

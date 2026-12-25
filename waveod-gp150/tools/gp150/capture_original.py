@@ -141,15 +141,13 @@ def main():
                 'Reference for the own firmware. Generated in emulation by `tools/gp150/capture_original.py` (the unchanged '
                 'official application, no pedal): values, battery level and meters are those of a freshly reset unit, and '
                 'an absurd number or an empty field comes from hardware the emulator does not have.\n\n'
-                'The images are not in git (they age quickly): run the script to write them to '
-                '`.local/gp150/original_screens/`. Screen texts are the original\'s.\n')
+                'The images are the manufacturer\'s screens and are not in this repository. Run the script to write them to '
+                '`.local/gp150/original_screens/`; the names below are its files. Screen texts are the original\'s.\n')
         for title, how, files in index:
             if not files:
                 continue
             f.write('\n## %s\n\n%s\n\n' % (title, how))
-            for name in files:
-                f.write('![%s](../../.local/gp150/original_screens/%s.png) ' % (name, name))
-            f.write('\n')
+            f.write(', '.join('`%s.png`' % name for name in files) + '\n')
         if failed:
             f.write('\n## Not captured\n\n' + ''.join('- %s\n' % s for s in failed))
     print(sum(len(files) for _, _, files in index), 'images;', len(failed), 'failures')
