@@ -11,7 +11,8 @@ mkdir -p "$out"
 run() { printf 'battery 4000\ncharge 0\nsoak 120\nmeters 0.3 0.25\ndsp 9\n%b\n' "$1" | build/host/gp150-sim "$out" >/dev/null; }
 
 run 'shot home'
-run 'bh\nshot stomp'
+run 'hold\nshot stomp'
+run 'hold\nhold\nshot scenes'
 run 'edit\nshot edit'
 run 'edit\nclick\nclick\nshot models'
 run 'edit\nclick\ne0 1\nclick\nshot full'

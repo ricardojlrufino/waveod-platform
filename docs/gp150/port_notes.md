@@ -38,7 +38,8 @@ A container with a model name, a CRC-16/MODBUS of the whole file and section rec
 flash address, offset and length); V1.1.1 packs the payload with LZO1X-1 (`tools/gp150/core/htfw.py`). Sections: `b` the
 application (flash `0x38000`), `c` factory presets (`0x740000`), `d` effect library (`0x800000`), `e` cabinets
 (`0x9c0000`), `g` the Bluetooth SoC, `h` the power controller. The update over USB MIDI is in
-`tools/gp150/core/flash.py`; `tools/gp150/flash_pedal.py` is its command line.
+`tools/gp150/core/flash.py`; `tools/gp150/flash_pedal.py` is its command line. Sending only what changed:
+[partial_update.md](partial_update.md).
 
 ## Buttons and controls
 

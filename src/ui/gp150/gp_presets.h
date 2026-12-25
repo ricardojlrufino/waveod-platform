@@ -61,6 +61,7 @@ void gp_presets_eq_load(void);
 void gp_presets_eq_save(void);
 
 /* Scenes. */
+int gp_presets_scene_blocks(int scene);                         /* the blocks on in it, a bit a block */
 void gp_presets_scene(int scene);                               /* keep the one in use, play this one */
 void gp_presets_turned(int block, const float before[PRESET_KNOBS]);    /* after a value changed */
 void gp_presets_new_model(int block);                           /* another effect there: its scene values go */

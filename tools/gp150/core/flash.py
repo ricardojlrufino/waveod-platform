@@ -553,18 +553,65 @@ class Link:
         raise TimeoutError('%s: the pedal did not answer after %d tries' % (label, tries))
 
 
-def flash(fw, device, log=print, trace=None, progress=None, pause=1.0, timeout=8.0):
+# ---- partial update (docs/gp150/partial_update.md) ----------------------------------------------
+
+APP_MARK_SECTOR = 0x38000      # first sector of the app: the boot mark. Also the lowest address ever written
+MERGE_GAP = 14                 # unchanged blocks worth sending to avoid another section start/end (2 s of pauses)
+
+Run = collections.namedtuple('Run', 'tag crc flash')     # what msg_section_start needs of a section
+
+
+def partial_sections(fw, previous):
+    """what to send so that a pedal holding `previous` ends up with `fw`: [(section, data)].
+    b..f go straight to flash at the address given, so only the changed 4 KB blocks are sent, as runs. The app's
+    first block always goes first: erasing it removes the boot mark, which the bootloader writes back at the end, so
+    an interrupted update stays in update mode. g and h (Bluetooth, power controller) are whole or not at all."""
+    old = dict((s.tag, (s, d)) for s, d in sections(previous))
+    out = []
+    for sec, data in sections(fw):
+        before, was = old[sec.tag]
+        if sec.tag in 'gh':
+            if data != was:
+                out.append((sec, data))
+            continue
+        if sec.flash != before.flash:
+            raise ValueError('section %s moved (%#x -> %#x): flash the whole image' % (sec.tag, before.flash, sec.flash))
+        changed = [i for i in range((len(data) + BLOCK - 1) // BLOCK)
+                   if data[i * BLOCK:(i + 1) * BLOCK].ljust(BLOCK, b'\0') != was[i * BLOCK:(i + 1) * BLOCK].ljust(BLOCK, b'\0')
+                   or i * BLOCK >= len(was)]
+        if sec.tag == 'b':
+            changed = sorted(set(changed) | {0})
+        runs = []
+        for i in changed:
+            if runs and i - runs[-1][1] <= MERGE_GAP:
+                runs[-1][1] = i
+            else:
+                runs.append([i, i])
+        for first, last in runs:
+            out.append((Run(sec.tag, sec.crc, sec.flash + first * BLOCK), data[first * BLOCK:(last + 1) * BLOCK]))
+    if not out or out[0][0].tag != 'b' or out[0][0].flash != APP_MARK_SECTOR:
+        raise ValueError('the app section does not start at %#x: flash the whole image' % APP_MARK_SECTOR)
+    return out
+
+
+def flash(fw, device, log=print, trace=None, progress=None, pause=1.0, timeout=8.0, previous=None):
     """the whole update over `device`; the pedal must be in the bootloader (84ef:0187).
     `pause`: the Suite's 1 s after each section start and end; `timeout`: per message (Windows saw
-    at most 60 ms for a block; the Suite under Wine failed with ~1 s, so this is generous)"""
+    at most 60 ms for a block; the Suite under Wine failed with ~1 s, so this is generous).
+    `previous`: the image the pedal holds now; only the difference is sent (partial_sections). The pedal cannot be
+    asked what it holds: a wrong `previous` leaves a mix of two images"""
     check_image(fw)
+    if previous is not None:
+        check_image(previous)
+    secs = sections(fw) if previous is None else partial_sections(fw, previous)
+    if any(s.tag in 'bcdef' and s.flash < APP_MARK_SECTOR for s, _ in secs):
+        raise ValueError('refusing to write below %#x (the bootloader)' % APP_MARK_SECTOR)
     link = Link(device, log=log, trace=trace)
     try:
         if not link.sync():
             raise TimeoutError('the pedal does not answer (is it in update mode, 84ef:0187?)')
         m = link.transact('open', msg_open(), 0x1070)
         log('bootloader answered: %s' % m[2].hex(' '))
-        secs = sections(fw)
         total = sum((len(d) + BLOCK - 1) // BLOCK for _, d in secs)
         done = 0
         t_start = time.monotonic()
@@ -581,7 +628,8 @@ def flash(fw, device, log=print, trace=None, progress=None, pause=1.0, timeout=8
                     progress(done, total, sec.tag, time.monotonic() - t_start)
             link.transact('end %s' % sec.tag, msg_section_end(), 0x0050, timeout=timeout)
             time.sleep(pause)
-        log('all sections sent; the pedal now programs Bluetooth/PD and reboots (about a minute)')
+        log('all sections sent; the pedal now %s' % ('programs Bluetooth/PD and reboots (about a minute)'
+            if any(s.tag in 'gh' for s, _ in secs) else 'reboots'))
         # finish: ACK only, then 0080 progress messages until the pedal resets its USB
         link.write(frames(link.seq, msg_finish()))
         last = -1

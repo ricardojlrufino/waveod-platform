@@ -17,3 +17,4 @@ FLASH_CAPTURE = _env('GP150_FLASH_CAPTURE', FIRMWARE_DIR, 'firmware-update.pcapn
 FLASH_REF_BIN = _env('GP150_FLASH_REF_BIN', FIRMWARE_DIR, 'firmware-update-image.bin')  # the image sent in it
 PRESETS = _env('GP150_BACKUP', LOCAL, 'presets')                               # .prst files of the original, for the checks
 TRACES = os.path.join(LOCAL, 'work')
+ON_PEDAL = os.path.join(TRACES, 'on-pedal.bin')                               # the last image flash_pedal.py wrote

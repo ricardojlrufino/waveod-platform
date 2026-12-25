@@ -20,7 +20,7 @@ full editor it still does, and while a block is picked up it still deletes it.
 
 **Proposals of 2026-12-12, made without the owner (to confirm):** menu (CHAIN, TUNER, PRESETS, CONTROLS, GLOBAL); stomp
 with each footswitch's blocks chosen in CONTROLS; full editor in EDIT ^; a short A + B opens the tuner and A + B for 1 s
-still enters update mode. Details in [interface_plan.md](interface_plan.md), stages 5 and 6.
+still enters update mode. Details in [roadmap.md](roadmap.md), stages 5 and 6.
 
 ## Controls
 
@@ -85,8 +85,17 @@ With two switches waveOD's four-switch scheme does not fit. Proposal, keeping th
 |---|---|---|---|
 | Preset | previous | next | tuner |
 | Stomp | toggles what is assigned to A | what is assigned to B | tuner |
+| Scenes | the scene before | the next scene | tuner |
 
-Holding B for 1.5 s changes mode. Scenes come later: they need their own design for two switches.
+Holding A / B is the preset before / after, in every mode. **Holding E0 (PARA) on the home screen goes to the next mode**
+(preset, stomp, scenes; owner, 2026-12-24, it was B held), and BACK there goes from stomp or scene mode back to preset.
+Each mode has its colour (the mode button and the line above the panel): preset white, stomp amber, scenes purple.
+
+**Scene mode (2026-12-24, to be confirmed by the owner on the pedal):** the home screen shows four cards, A to D, each
+with a mark per block it has on, in the chain's colours; A and B step through the scenes and go around, so any scene is
+at most two presses away. E0 on a card picks it. A MIDI controller changes mode with a link to the function MODE or CC 31
+(0 preset, 1 stomp, 2 scenes, above: the next), and picks a scene with CC 30. The home bar has the DSP load where the
+scene button was; on the edit screen the second button is a pencil (it still goes home).
 
 Today A+B for 1 s goes back to update mode. It stays while this is test firmware; later it moves to an item in GLOBAL
 (the power-on rescue, A+B+PARA, belongs to the bootloader and does not change).

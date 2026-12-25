@@ -1,6 +1,7 @@
 """Write a firmware image to the GP-150 over its USB MIDI port (core/flash.py). Nothing is sent unless the generator
 first reproduces the reference capture of a real update (paths.py: FLASH_CAPTURE, FLASH_REF_BIN).
-    .local/venv/bin/python tools/gp150/flash_pedal.py flash IMAGE.bin [--enter] [--yes]
+--fast sends only what differs from the last image this tool wrote (docs/gp150/partial_update.md).
+    .local/venv/bin/python tools/gp150/flash_pedal.py flash IMAGE.bin [--enter] [--yes] [--fast | --previous OLD.bin]
     .local/venv/bin/python tools/gp150/flash_pedal.py hello                          (read-only)
     .local/venv/bin/python tools/gp150/flash_pedal.py golden CAPTURE.pcapng IMAGE.bin
 """
@@ -73,6 +74,15 @@ def cmd_flash(a):
     print('image %s: %s %s, sections %s, CRCs ok' % (os.path.basename(a.fw), fw.model, fw.version,
                                                      ' '.join('%s:%#x' % (s.tag, s.len) for s in fw.sections)))
     _flash_golden()
+    previous = None
+    if a.fast or a.previous:
+        old = a.previous or paths.ON_PEDAL
+        if os.path.exists(old):
+            previous = htfw.Firmware(open(old, 'rb').read())
+        elif a.previous:
+            raise SystemExit('flash: not found: %s' % old)
+        else:
+            print('flash: no record of what is on the pedal: sending the whole image')
     mode = flash.pedal_usb()
     if mode not in (flash.PID_NORMAL, flash.PID_BOOT):
         raise SystemExit('flash: pedal not found on USB (or unknown mode %s)' % mode)
@@ -80,9 +90,13 @@ def cmd_flash(a):
         raise SystemExit('flash: the pedal is in normal mode. Add --enter to send it into update mode first, '
                          'or enter update mode with the footswitch at power-on.')
     dev = _flash_device()
-    total = sum((s.len + flash.BLOCK - 1) // flash.BLOCK for s in fw.sections)
+    todo = flash.sections(fw) if previous is None else flash.partial_sections(fw, previous)
+    total = sum((len(d) + flash.BLOCK - 1) // flash.BLOCK for _, d in todo)
+    if previous is not None:
+        print('partial update: assumes the pedal holds %s. If another program wrote to it since, stop and '
+              'flash without --fast' % (a.previous or 'the last image written by this tool'))
     print('pedal: %s on %s; %d blocks of 4 KB to send (~%d min)' % (
-        'normal' if mode == flash.PID_NORMAL else 'bootloader', dev, total, max(1, total * 0.16 // 60 + 2)))
+        'normal' if mode == flash.PID_NORMAL else 'bootloader', dev, total, max(1, total * 0.14 // 60 + 1)))
     if not a.yes:
         if input('write this firmware to the pedal? type "yes": ').strip().lower() != 'yes':
             raise SystemExit('cancelled')
@@ -111,8 +125,11 @@ def cmd_flash(a):
                 print('\r  %s  %4d/%d blocks  %5.1f%%  %3.0f s left ' % (tag, done, total, 100.0 * done / total, eta),
                       end='', flush=True)
 
+        # from here on the pedal's content is unknown until the update ends well
+        if os.path.exists(paths.ON_PEDAL):
+            os.remove(paths.ON_PEDAL)
         try:
-            ok = flash.flash(fw, dev, log=lambda s: print('\n' + s), trace=t, progress=progress)
+            ok = flash.flash(fw, dev, log=lambda s: print('\n' + s), trace=t, progress=progress, previous=previous)
         except Exception as e:
             print()
             raise SystemExit('flash: FAILED: %s\nThe bootloader is never written by an update: power-cycle the pedal '
@@ -121,6 +138,9 @@ def cmd_flash(a):
     print('waiting for the pedal to come back in normal mode')
     for _ in range(120):
         if flash.pedal_usb() == flash.PID_NORMAL:
+            if ok:
+                with open(paths.ON_PEDAL, 'wb') as f:
+                    f.write(blob)
             print('done: pedal back in normal mode (84ef:0186)')
             return 0
         time.sleep(1)
@@ -135,6 +155,9 @@ def main():
     s.add_argument('fw')
     s.add_argument('--enter', action='store_true', help='send a pedal in normal mode into update mode first')
     s.add_argument('--yes', action='store_true', help='do not ask')
+    g = s.add_mutually_exclusive_group()
+    g.add_argument('--fast', action='store_true', help='send only what differs from the last image this tool wrote')
+    g.add_argument('--previous', metavar='OLD.bin', help='send only what differs from OLD.bin, the image on the pedal')
     s.set_defaults(f=cmd_flash)
     s = sp.add_parser('golden', help='compare the generated update with a USB capture of a real one')
     s.add_argument('capture')

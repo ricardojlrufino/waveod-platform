@@ -33,6 +33,8 @@
 #define C_CLIP        0xFB5855
 #define C_ACC    0x4C8DFF               /* the accent, in place of waveod's amber */
 #define C_WHITE  0xFFFFFF
+#define C_STOMP  0xF2B544               /* the modes of the footswitches: presets white, stomp amber, scenes purple */
+#define C_SCENES 0xB48CFF
 #define CELL_W   107
 #define METERS   30
 /* the edit screen: the whole chain in two rows of six, from IN to OUT */
@@ -88,6 +90,7 @@ static void more_create(lv_obj_t *s);
 static void battery_create(lv_obj_t *p);
 static void more_show(int screen);
 static void stomp_show(void);
+static void scenes_show(void);
 static lv_area_t more_focus(int screen, int f);
 static const struct { int x, w; } column[3] = { { 3, 101 }, { 106, 90 }, { 198, 119 } };
 
@@ -118,7 +121,9 @@ static struct {
     int lit[2];
     /* home */
     lv_obj_t *volume, *bpm, *top_no, *top_name, *bat_body, *bat_fill, *bat_nub, *bat_text, *hero_no, *hero_name, *sub, *bench, *warning;
-    lv_obj_t *home_scene, *scene_bar[GP_SCENES];
+    lv_obj_t *home_dsp, *scene_bar[GP_SCENES];
+    lv_obj_t *scenes;                   /* home, scene mode: a card a scene */
+    struct { lv_obj_t *box, *key, *mark[GP_PLACES]; } card[GP_SCENES];
     struct strip home_chain;
     struct cell knob[3];
     /* edit */
@@ -135,7 +140,7 @@ static struct {
     lv_obj_t *typed, *caret, *count, *key[KEYS_MAX], *key_text[KEYS_MAX];
     int nkeys;
     /* home: the preset's big number, or in stomp mode the two footswitches */
-    lv_obj_t *mode_icon, *hero, *stomp;
+    lv_obj_t *mode_box, *mode_line, *mode_icon, *hero, *stomp;
     struct { lv_obj_t *box, *key, *tag, *name, *bar, *state, *member[GP_FOOT_MAX]; } foot[2];
     /* menu, full editor, controls, tuner, global */
     lv_obj_t *menu, *full, *controls, *tuner, *global;
@@ -402,23 +407,28 @@ static void home_create(lv_obj_t *p)
 {
     lv_obj_t *o = frame(p, 2, 2, 28, 27, C_BORDER_OFF, 3);
     icon(o, &icon_menu, C_TEXT);
-    o = frame(p, 31, 2, 28, 27, C_BORDER_OFF, 3);
+    o = ui.mode_box = frame(p, 31, 2, 28, 27, C_BORDER_OFF, 3);
     ui.mode_icon = icon(o, &icon_mode_preset, C_WHITE);
-    frame(p, 60, 2, 163, 27, C_BORDER_OFF, 3);
+    frame(p, 60, 2, 154, 27, C_BORDER_OFF, 3);
     ui.top_no = at(p, 66, 5, &gp_bold_16, C_ACC, "");
     ui.top_name = at(p, 93, 6, &gp_text_15, C_TEXT, "");
     lv_label_set_long_mode(ui.top_name, LV_LABEL_LONG_DOT);
-    lv_obj_set_size(ui.top_name, 84, 17);
-    ui.bpm = at_right(p, 217, 3, &gp_tag_10, C_OFF, "");
-    ui.volume = at_right(p, 217, 15, &gp_tag_10, C_LABEL, "");
+    lv_obj_set_size(ui.top_name, 76, 17);
+    ui.bpm = at_right(p, 209, 3, &gp_tag_10, C_OFF, "");
+    ui.volume = at_right(p, 209, 15, &gp_tag_10, C_LABEL, "");
+    frame(p, 216, 2, 33, 27, C_BORDER_OFF, 3);
+    lv_obj_t *dsp = at(p, 217, 3, &gp_tag_10, C_OFF, "DSP");
+    lv_obj_set_width(dsp, 31);
+    lv_obj_set_style_text_align(dsp, LV_TEXT_ALIGN_CENTER, 0);
+    ui.home_dsp = at(p, 217, 15, &gp_tag_10, C_LABEL, "");
+    lv_obj_set_width(ui.home_dsp, 31);
+    lv_obj_set_style_text_align(ui.home_dsp, LV_TEXT_ALIGN_CENTER, 0);
     battery_create(p);
-    o = frame(p, 265, 2, 23, 27, C_BORDER_OFF, 3);
-    ui.home_scene = in(o, &gp_bold_13, C_TEXT, "C1");
     o = frame(p, 290, 2, 28, 27, C_BORDER_OFF, 3);
     ui.home_bt = icon(o, &icon_bt_20, C_OFF);
 
     grid_create(&ui.home_chain, p);
-    rect(p, 0, 117, GP_UI_W, 1, C_LINE);
+    ui.mode_line = rect(p, 0, 117, GP_UI_W, 1, C_LINE);
     ui.stomp = box(p, 0, 119, GP_UI_W, KNOBS_Y - 119);
     for (int f = 0; f < 2; f++) {
         lv_obj_t *c = frame(ui.stomp, 3 + f * 159, 1, 155, 60, C_BORDER_OFF, 4);
@@ -434,6 +444,16 @@ static void home_create(lv_obj_t *p)
             ui.foot[f].member[k] = at(c, 30 + k * 30, 26, &gp_bold_13, C_OFF, "");
         ui.foot[f].bar = rect(c, 8, 48, 108, 4, C_TRACK);
         ui.foot[f].state = at(c, 122, 43, &gp_label_11, C_OFF, "");
+    }
+    ui.scenes = box(p, 0, 119, GP_UI_W, KNOBS_Y - 119);
+    for (int n = 0; n < GP_SCENES; n++) {
+        lv_obj_t *c = frame(ui.scenes, 3 + n * 79, 1, 77, 60, C_BORDER_OFF, 4);
+        lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
+        ui.card[n].box = c;
+        ui.card[n].key = at(c, 8, 4, &gp_title_27, C_OFF, "");
+        lv_label_set_text_fmt(ui.card[n].key, "%c", 'A' + n);
+        for (int i = 0; i < GP_PLACES; i++)     /* its blocks that are on, two rows of six in the chain's order */
+            ui.card[n].mark[i] = rect(c, 8 + i % 6 * 10, 38 + i / 6 * 9, 7, 6, C_TRACK);
     }
     ui.hero = box(p, 0, 119, GP_UI_W, KNOBS_Y - 119);
     ui.hero_no = at(ui.hero, 8, 0, &gp_hero_58, C_ACC, "");
@@ -471,11 +491,11 @@ static lv_obj_t *chevron(lv_obj_t *parent, int x, int y, int size, int way)     
 /* the battery panel of the home bar: a cell that fills with the level, and the level below it */
 static void battery_create(lv_obj_t *p)
 {
-    frame(p, 225, 2, 38, 27, C_BORDER_OFF, 3);
-    ui.bat_body = frame(p, 231, 6, 20, 9, C_LABEL, 2);
-    ui.bat_fill = rect(p, 233, 8, 0, 5, C_LABEL);
-    ui.bat_nub = rect(p, 251, 8, 2, 5, C_LABEL);
-    ui.bat_text = at(p, 227, 16, &gp_tag_10, C_LABEL, "");
+    frame(p, 251, 2, 37, 27, C_BORDER_OFF, 3);
+    ui.bat_body = frame(p, 257, 6, 20, 9, C_LABEL, 2);
+    ui.bat_fill = rect(p, 259, 8, 0, 5, C_LABEL);
+    ui.bat_nub = rect(p, 277, 8, 2, 5, C_LABEL);
+    ui.bat_text = at(p, 252, 16, &gp_tag_10, C_LABEL, "");
     lv_obj_set_width(ui.bat_text, 34);
     lv_obj_set_style_text_align(ui.bat_text, LV_TEXT_ALIGN_CENTER, 0);
 }
@@ -517,7 +537,7 @@ static void edit_create(lv_obj_t *p)
     lv_obj_t *o = frame(p, 2, 2, 28, 26, C_BORDER_OFF, 3);
     icon(o, &icon_menu, C_TEXT);
     o = frame(p, 31, 2, 28, 26, C_BORDER_OFF, 3);
-    icon(o, &icon_mode_preset, C_WHITE);
+    icon(o, &icon_edit_20, C_WHITE);
     frame(p, 60, 2, 195, 26, C_BORDER_OFF, 3);
     ui.no = at(p, 65, 6, &gp_bold_16, C_ACC, "");
     ui.name = at(p, 100, 7, &gp_text_15, C_TEXT, "");
@@ -527,7 +547,7 @@ static void edit_create(lv_obj_t *p)
     ui.top_dsp = at_right(p, 249, 4, &gp_tag_10, C_LABEL, "");
     ui.top_volume = at_right(p, 249, 15, &gp_tag_10, C_LABEL, "");
     o = frame(p, 256, 2, 31, 26, C_BORDER_OFF, 3);
-    ui.scene = in(o, &gp_bold_13, C_TEXT, "C1");
+    ui.scene = in(o, &gp_bold_13, C_TEXT, "A");
     o = frame(p, 289, 2, 29, 26, C_BORDER_OFF, 3);
     ui.edit_bt = icon(o, &icon_bt_20, C_OFF);
 
@@ -766,8 +786,9 @@ static void home_show(void)
     int after = LV_MAX(108, 8 + lv_obj_get_width(ui.hero_no) + 8);      /* a number above 99 is wider */
     lv_obj_set_x(ui.hero_name, after);
     lv_obj_set_x(ui.top_name, gp_state.preset >= 99 ? 108 : 100);
-    lv_snprintf(text, sizeof text, "C%d", (int)gp_state.scene + 1);
-    set_text(ui.home_scene, text);
+    lv_snprintf(text, sizeof text, "%d%%", gp_app_cost());
+    set_text(ui.home_dsp, text);
+    set_color(ui.home_dsp, gp_state.full || gp_app_cost() > 90 ? C_CLIP : C_TEXT);
     for (int k = 0; k < GP_SCENES; k++)
         set_bg(ui.scene_bar[k], k == gp_state.scene ? C_ACC : C_TRACK);
     lv_snprintf(text, sizeof text, "%s%s", gp_app_preset_name(), gp_state.changed ? " *" : "");
@@ -787,13 +808,21 @@ static void home_show(void)
     lv_snprintf(text, sizeof text, "%u ms", (unsigned)gp_status.redraw_ms);
     set_text(ui.bench, text);
     set_text(ui.warning, gp_status.crash ? gp_status.crash : !gp_status.audio_running ? T(MSG_GP150_AUDIO_STOPPED)
-             : !gp_status.outputs_released ? T(MSG_GP150_OUTPUT_MUTED) : gp_state.full ? T(MSG_GP150_NO_DSP) : "");
-    lv_obj_set_y(ui.warning, gp_state.stomp ? KNOBS_Y - 13 : 168);
-    lv_image_set_src(ui.mode_icon, gp_state.stomp ? &icon_mode_stomp : &icon_mode_preset);
-    show(ui.hero, !gp_state.stomp);
-    show(ui.stomp, gp_state.stomp);
-    if (gp_state.stomp)
+             : gp_state.full ? T(MSG_GP150_NO_DSP) : "");
+    lv_obj_set_y(ui.warning, gp_state.stomp != FEET_PRESETS ? KNOBS_Y - 13 : 168);
+    lv_image_set_src(ui.mode_icon, gp_state.stomp == FEET_STOMP ? &icon_mode_stomp
+                     : gp_state.stomp == FEET_SCENES ? &icon_mode_scene : &icon_mode_preset);
+    uint32_t mode = gp_state.stomp == FEET_STOMP ? C_STOMP : gp_state.stomp == FEET_SCENES ? C_SCENES : C_WHITE;
+    lv_obj_set_style_image_recolor(ui.mode_icon, rgb(mode), 0);
+    set_border(ui.mode_box, gp_state.stomp == FEET_PRESETS ? C_BORDER_OFF : mode);
+    set_bg(ui.mode_line, gp_state.stomp == FEET_PRESETS ? C_LINE : mode);
+    show(ui.hero, gp_state.stomp == FEET_PRESETS);
+    show(ui.stomp, gp_state.stomp == FEET_STOMP);
+    show(ui.scenes, gp_state.stomp == FEET_SCENES);
+    if (gp_state.stomp == FEET_STOMP)
         stomp_show();
+    else if (gp_state.stomp == FEET_SCENES)
+        scenes_show();
     char tag[TAG_LEN];
     for (int k = 0; k < 3; k++)
         cell_show(&ui.knob[k], sel, k, gp_fx_menu(sel) < 0 ? "" : tag_of(tag, sel), 1);
@@ -833,7 +862,7 @@ static void edit_show(void)
     lv_obj_set_x(ui.name, gp_state.preset >= 99 ? 108 : 100);
     volume_text(text, sizeof text);
     set_text(ui.top_volume, text);
-    lv_snprintf(text, sizeof text, "C%d", (int)gp_state.scene + 1);
+    lv_snprintf(text, sizeof text, "%c", 'A' + (int)gp_state.scene);
     set_text(ui.scene, text);
     lv_snprintf(text, sizeof text, "DSP %d%%", gp_app_cost());
     set_text(ui.top_dsp, text);
@@ -940,11 +969,11 @@ static lv_area_t focus_area(void)
             return AREA(1, 1, 30, 29);
         if (f == HOME_MODE)
             return AREA(30, 1, 30, 29);
-        if (f == HOME_PRESET)
-            return AREA(59, 1, 205, 29);
+        if (f >= HOME_SCENE_A)
+            return AREA(2 + (f - HOME_SCENE_A) * 79, 119, 79, 62);
         if (f >= HOME_FOOT_A)
             return AREA(2 + (f - HOME_FOOT_A) * 159, 119, 157, 62);
-        return AREA(264, 1, 25, 29);
+        return AREA(59, 1, 156, 29);
     }
     if (gp_state.screen == GP_LIST)
         return AREA(2, LIST_Y - 1 + gp_state.pick % LIST_PRESETS * 22, 316, 23);
@@ -1162,6 +1191,23 @@ static void stomp_show(void)
         set_bg(ui.foot[f].bar, on ? color : C_LINE);
         set_text(ui.foot[f].state, b < 0 ? "" : on ? "ON" : "OFF");
         set_color(ui.foot[f].state, on ? color : C_OFF);
+    }
+}
+
+static void scenes_show(void)
+{
+    for (int n = 0; n < GP_SCENES; n++) {
+        int playing = n == gp_state.scene, blocks = gp_app_scene_blocks(n), used = 0;
+        set_border(ui.card[n].box, playing ? C_SCENES : C_BORDER_OFF);
+        set_bg(ui.card[n].box, playing ? C_TRACK : C_BG);
+        set_color(ui.card[n].key, playing ? C_SCENES : C_OFF);
+        for (int k = 0; k < gp_app_blocks(); k++) {
+            int b = gp_app_block(k);
+            if (blocks >> b & 1)
+                set_bg(ui.card[n].mark[used++], color_of(b));
+        }
+        for (int i = 0; i < GP_PLACES; i++)
+            show(ui.card[n].mark[i], i < used);
     }
 }
 
@@ -1799,7 +1845,7 @@ static void global_show(void)
         break;
     case GLOBAL_FEET:
         name[0] = T(MSG_SHARED_FN_MODE);
-        lv_snprintf(value[0], sizeof value[0], "%s", gp_state.stomp ? "STOMP" : "PRESET");
+        lv_snprintf(value[0], sizeof value[0], "%s", gp_state.stomp == FEET_STOMP ? "STOMP" : gp_state.stomp ? "SCENE" : "PRESET");
         name[1] = "EXP / FS";
         lv_snprintf(value[1], sizeof value[1], "%s", gp_state.jack == JACK_EXP ? "EXP" :
                     gp_state.jack == JACK_MIDI ? "MIDI IN" : "FS1 / FS2");

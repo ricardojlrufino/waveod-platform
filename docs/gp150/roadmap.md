@@ -1,4 +1,4 @@
-# Plan of the own firmware's interface on the GP-150 (2026-12-07)
+# Roadmap of the own firmware on the GP-150 (started 2026-12-07)
 
 The **what** is in [ui_navigation.md](ui_navigation.md) (rules and screens approved by the owner). This document is the
 **how**, in stages that fit one work session each. When a stage ends: record here what was proven and the lessons.
@@ -139,21 +139,7 @@ MIDI over BLE.
 - Own firmware proven on the pedal: audio, screen, 4 factory effects (one at a time), VOL and encoders
   ([port_notes.md](port_notes.md), stages 2 to 5).
 
-Commands, from the repository root (setup in [README.md](README.md)):
-
-```sh
-P=.local/venv/bin/python; L=.local/gp150
-export ATFE_ROOT=<arm toolchain, ATfE 23.1>
-cmake --build --preset fw --target gp150-min
-$P tools/gp150/pack_waveod.py $L/firmware/GP-150_V1.1.1_base.bin build/fw/gp150-min.elf $L/images/waveod.bin
-$P tools/gp150/emu_waveod.py $L/images/waveod.bin build/fw/gp150-min.elf $L/work/trace.pkl $L/work/trace2.pkl screen.png
-$P -u tools/gp150/flash_pedal.py flash $L/images/waveod.bin --yes --enter     # ~7 min, in the background
-
-# GP-150 screens on the PC (script commands at the top of src/ui/gp150/sim_main.c)
-WAVEOD_HOST_CC=clang-18 cmake --preset host && cmake --build --preset host --target gp150-sim
-./build/host/gp150-sim FOLDER < script
-$P tools/gp150/live_waveod.py $L/images/waveod.bin build/fw/gp150-min.elf    # the real firmware in a window
-```
+The commands to build, check and flash are in [README.md](README.md#building-and-testing).
 
 Visual references (not in git, `.local/gp150/work/waveod-telas/`): waveOD screens and `desenhos.py`, which draws the
 approved mock-ups; its sizes, colours and fonts are the layout specification.
@@ -404,13 +390,13 @@ window, which would fit more blocks.
 ```
 Let's continue the own firmware of the GP-150 (waveOD port). Talk to me in Portuguese.
 
-Repository: Matribox/waveod, branch feature/device-gp150-v050. Read docs/gp150/README.md, interface_plan.md (stages 5 to 7,
+Repository: Matribox/waveod, branch feature/device-gp150-v050. Read docs/gp150/README.md, roadmap.md (stages 5 to 7,
 the 2026-12-13 notes and "Cautions"), ui_navigation.md, bluetooth.md and original_screens.md.
 Code: src/board/gp150 and src/ui/gp150. Tools: tools/gp150 (paths.py says where the files outside git are).
 Documentation in docs/gp150 is in English; screen texts go through the i18n catalogue (docs/i18n.md); screenshots stay in
 .local.
 
-The next planned item is the global EQ; what is still untested is under "Pending" at the top of interface_plan.md.
+The next planned item is the global EQ; what is still untested is under "Pending" at the top of roadmap.md.
 
 Cautions: you may flash the GP-150 without asking (after the checks; warn me to turn the volume down); never flash a
 GP-180; to go back, only the base image; commit only when I ask, no push. The address, size and screen of each item of the

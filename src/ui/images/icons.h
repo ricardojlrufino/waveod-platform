@@ -42,6 +42,7 @@ extern const lv_image_dsc_t icon_menu;             /* 20 x 20 */
 extern const lv_image_dsc_t icon_mode_preset;      /* 20 x 20 */
 extern const lv_image_dsc_t icon_mode_stomp;       /* 20 x 20 */
 extern const lv_image_dsc_t icon_mode_scene;       /* 20 x 20 */
+extern const lv_image_dsc_t icon_edit_20;          /* 20 x 20 */
 extern const lv_image_dsc_t icon_mode_preset_28;   /* 28 x 28 */
 extern const lv_image_dsc_t icon_mode_stomp_28;    /* 28 x 28 */
 extern const lv_image_dsc_t icon_mode_scene_28;    /* 28 x 28 */

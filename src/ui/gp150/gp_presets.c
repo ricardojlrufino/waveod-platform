@@ -121,6 +121,16 @@ void gp_presets_placed(int block, int present)
     }
 }
 
+int gp_presets_scene_blocks(int n)
+{
+    if (n != scenes.active)
+        return scenes.on[n];
+    int mask = 0;                               /* the one playing: as the blocks are now */
+    for (int b = 0; b < GP_BLOCKS; b++)
+        mask |= (gp_state.on[b] != 0) << b;
+    return mask;
+}
+
 void gp_presets_scene(int n)
 {
     if (n < 0 || n >= SCENE_COUNT)
@@ -281,7 +291,7 @@ void gp_presets_settings_load(void)
         gp_state.brightness = r[1];
     if (a4 >= GP_A4_MIN && a4 <= GP_A4_MAX)
         gp_state.a4 = a4;
-    gp_state.stomp = r[4] != 0;
+    gp_state.stomp = r[4] < FEET_MODES ? r[4] : FEET_PRESETS;
     gp_state.bt = len > 5 && r[5] != 0;
     if (len > 6 && r[6] < GP_PRESETS)
         gp_state.preset = r[6];

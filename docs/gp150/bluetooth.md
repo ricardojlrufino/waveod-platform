@@ -1,6 +1,6 @@
 # GP-150: how the app talks to the Bluetooth module (2026-12-12)
 
-Stage 7 of the [plan](interface_plan.md). Read from the V1.1.1 app (disassembly, boot trace and **the app itself running
+Stage 7 of the [roadmap](roadmap.md). Read from the V1.1.1 app (disassembly, boot trace and **the app itself running
 in the emulator with a simulated module**). **[P]** proven in the binary or in emulation; **[I]** inferred; **[D]**
 unknown.
 

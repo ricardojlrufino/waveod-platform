@@ -12,7 +12,7 @@
  *     the top bar, home;
  *   E1 E2 E3: the three values at the bottom; more than three go in pages, turned by the arrows at their sides;
  *   presets are numbers (01, 02 ...), each with four scenes, A..D. A scene keeps the blocks on / off and the
- *     values changed once a scene was picked (as in waveod). The C button (home and edit) goes to the next one;
+ *     values changed once a scene was picked (as in waveod). The C button (edit) goes to the next one;
  *   footswitches on the home screen: A the previous preset, B the next one;
  *   on the edit screen: A selects the previous block of the chain, B the next one (the ON button of E0 switches); The block under the highlight
  *     is shown, and a click selects it and takes the highlight to its model;
@@ -22,9 +22,12 @@
  *   the DSP cost counts the blocks that are on: one that would pass 100 does not turn on, nor is its model loaded;
  *   footswitch A or B held 0.5 s: the previous / next preset. A preset is left as it is stored: what was not
  *     saved is gone (a * by the name says there is something to save);
- *   stomp mode (home screen; footswitch B held 1 s there, or the mode button): A and B turn the blocks given to
+ *   stomp mode (home screen; E0 held there goes to the next mode, as the
+ *     mode button does: presets, stomp, scenes; BACK goes back to presets): A and B turn the blocks given to
  *     each on / off, together: they follow the first one. Which blocks, part of the preset: CONTROLS in the menu.
- *     Holding A still goes to the previous preset. The mode is kept in the flash as it changes;
+ *     Holding A / B still goes to the previous / next preset. The mode is kept in the flash as it changes;
+ *   scene mode (home screen): a card a scene with the blocks it has on; A the scene before, B the next, around; holding A / B the
+ *     previous / next preset; E0 on a card picks it;
  *   BT: the Bluetooth radio on / off; its sign at the top right (no
  *     focus): dim off, grey asked, blue on, green connected;
  *   the preset in use is kept in the flash 2 s after it changes, and is the one loaded at start;
@@ -52,7 +55,7 @@
  *     block taps it, its LED on the beat. The sync switches of the effects turn a time or a rate into a division;
  *   GLOBAL: E0 goes through the items, E1..E3 change the values of the one highlighted, shown below: OUTPUT
  *     (output R stereo / a copy of L; L and R without the cabinet), TEMPO, DISPLAY
- *     (brightness, time to go dark, language), FOOTSWITCHES (preset / stomp), TUNER (A4), BLUETOOTH, ABOUT, RESET (settings,
+ *     (brightness, time to go dark, language), FOOTSWITCHES (preset / stomp / scenes), TUNER (A4), BLUETOOTH, ABOUT, RESET (settings,
  *     or settings and every saved preset) and UPDATE; the last two take two clicks. Kept in the flash
  *     on leaving the screen;
  *   the screen goes dark after the time set without a control being touched (never by default, not in the
@@ -71,7 +74,7 @@
 
 #define GP_HOLD_MS 500
 #define GP_NO_MEMORY 2                  /* gp_state.full */
-#define GP_STOMP_HOLD_MS 1000           /* footswitch B on the home screen */
+#define GP_STOMP_HOLD_MS 1000           /* footswitch B held on the looper: erases */
 #define GP_PARAMS_MAX 12
 #define GP_PLACES 12                    /* of the chain */
 #define GP_PRESETS PRESET_COUNT
@@ -83,8 +86,11 @@ enum gp_screen { GP_HOME, GP_EDIT, GP_MODELS, GP_LIST, GP_SAVE, GP_NAME, GP_MENU
                  GP_GLOBAL, GP_MIDI, GP_LINK, GP_EQ_SCREEN, GP_LOOPER };
 
 /* focus: the highlighted item of the current screen */
-enum { HOME_MENU, HOME_MODE, HOME_PRESET, HOME_SCENE, HOME_FOOT_A, HOME_FOOT_B,     /* the feet: stomp mode */
+enum { HOME_MENU, HOME_MODE, HOME_PRESET, HOME_FOOT_A, HOME_FOOT_B,                 /* the feet: stomp mode */
+       HOME_SCENE_A, HOME_SCENE_B, HOME_SCENE_C, HOME_SCENE_D,                      /* the cards: scene mode */
        HOME_ITEMS };
+/* what the footswitches do: gp_state.stomp */
+enum { FEET_PRESETS, FEET_STOMP, FEET_SCENES, FEET_MODES };
 #define GP_FOOT_MAX 4                   /* blocks of a footswitch */
 /* the edit screen, in reading order from the chain on; the top bar comes after the values */
 enum { EDIT_PLACE, EDIT_ON = EDIT_PLACE + GP_PLACES, EDIT_MODEL, EDIT_FULL, EDIT_PREV, EDIT_NEXT, EDIT_MENU,
@@ -118,7 +124,7 @@ struct gp_state {
     char name[GP_NAME_MAX + 1];         /* save and name screens */
     int32_t save_failed;                /* the last save did not write */
     int32_t scene;                      /* 0..3: A..D */
-    int32_t stomp;                      /* footswitches: 0 = presets, 1 = stomp */
+    int32_t stomp;                      /* footswitches: FEET_* */
     int32_t stomp_blocks[2];            /* of the preset: the blocks of footswitch A and B, a bit a block */
     int32_t brightness;                 /* of the screen, GP_BRIGHTNESS_MIN..100 */
     int32_t a4;                         /* the tuner's reference, Hz */
@@ -178,7 +184,7 @@ void gp_app_foot_hold(int foot);
 int gp_app_foot_hold_ms(int foot);
 void gp_app_foot_both(void);
 /* a MIDI control change: what its links say (gp_midi.h), else its fixed meaning as in waveod: 24 / 25 preset down /
-   up, 30 scene, 31 footswitches (0 preset, 1 stomp, else the other), 43..54 the 1st..12th block of the chain off
+   up, 30 scene, 31 footswitches (0 preset, 1 stomp, 2 scenes, else the next), 43..54 the 1st..12th block of the chain off
    (< 64) / on, 58 tuner, 69 tempo (40 + value, the high bits in 68), 70 tap */
 void gp_app_cc(int cc, int value);
 void gp_app_program(int n);             /* a MIDI program change: preset n (from 0) */
@@ -189,6 +195,7 @@ void gp_app_pedal(int value);
 void gp_app_bt(void);                   /* the BT key */
 void gp_app_global(void);               /* the GLOBAL key: its screen, again to leave */
 int gp_app_led(int foot);               /* 1 = lit, 0 = dark; -1 = the screen has nothing to say with it */
+int gp_app_scene_blocks(int scene);     /* the blocks on in it, a bit a block */
 int gp_app_stomp_on(int foot);          /* its blocks are on (the first of the chain says) */
 int gp_app_stomp_block(int foot, int k);                        /* its k-th block in the chain, -1 = no more */
 /* a record from the computer into preset n (gp_presets.h); the preset in use is loaded again if it is that one */
@@ -206,6 +213,8 @@ int gp_app_place(int block);                                    /* where it is, 
    of the controls hold: nothing goes on or is loaded past the DSP. */
 void gp_app_playing(struct gp_preset_view *v);                  /* without the name and the tempo */
 void gp_app_remote_preset(int n);                               /* what was not saved is gone; the one in use: nothing */
+void gp_app_remote_scene(int n);                                 /* 0..3, as a footswitch link picks it */
+void gp_app_remote_bpm(int bpm);                                 /* the preset's tempo, kept in its range */
 void gp_app_remote_reload(void);                                /* the one in use read again from the store: its edits are gone */
 void gp_app_remote_on(int menu, int on);
 void gp_app_remote_model(int menu, uint32_t id);                /* a block is added if there is none; "None": off */
