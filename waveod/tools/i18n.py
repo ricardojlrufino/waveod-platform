@@ -284,7 +284,9 @@ def check(a):
 
 def _sources():
     out = []
-    for base in (os.path.join(ROOT, 'src'), os.path.join(ROOT, 'studio', 'ui', 'src'),
+    # the GP-150's screens use texts of these catalogues too (GP150_DIR, else ../waveod-gp150)
+    gp150 = os.environ.get('GP150_DIR') or os.path.join(ROOT, '..', 'waveod-gp150')
+    for base in (os.path.join(ROOT, 'src'), os.path.join(gp150, 'src'), os.path.join(ROOT, 'studio', 'ui', 'src'),
                  os.path.join(ROOT, 'studio', 'waveod_studio')):
         for d, _, files in os.walk(base):
             for n in files:
