@@ -51,29 +51,9 @@ void settings_init(const char *conf, const char *nam_dir);
 int settings_line(const char *line, char *reply, int size);     /* the answer to send, its length; 0 = not for it */
 void settings_reload_card(void);                /* SIGHUP: CARD, IN and OUT of wavebox.conf again, in place (audio_switch) */
 
-/* nam_block.c: each DIR/x.nam as a model of the AMP menu */
-#define NAM_MENU 4
-void nam_scan(const char *dir);
-const uint8_t *nam_entry(int i);                /* a library entry (tools/gp150/core/library.py), 0 past the last */
-int nam_is(const uint8_t *entry);
-int nam_load(int block, const uint8_t *entry);  /* 0 = it did not load */
-void nam_unload(int block);
-void nam_report(void);
-int nam_delay(int block);                       /* wavebox: blocks its result comes late by (A2 Full) */
-void nam_keep_lite(int block, int on);          /* wavebox: this one does not play Full now */
-void nam_process(int block, float *io, const float *knobs, int enabled);
-
-/* ir.c: each DIR/NN-name.wav (48 kHz, mono or the first channel) as a model of the CAB menu, after the factory's
-   cabinets; NN = 1..20, the pedal's "User IR NN", which the original's presets name */
-#define CAB_MENU 6
-void ir_scan(const char *dir);
-/* the entries the computer lists them by: like the CAB engine's (cab: its library entry), with their id and name */
-void ir_describe(const uint8_t *cab);
-int ir_count(void);
-const uint8_t *ir_entry(int i);
-const char *ir_name(int i);
-int ir_slot(int i);                             /* NN */
-uint32_t ir_word(int i);                        /* what CAB IR's Init takes: the response starts 4 bytes after */
+/* nam_block.c: each DIR/x.nam; ir.c: each DIR/NN-name.wav (48 kHz, mono or the first channel). What the engine asks of
+   them is in its header (NAM_MENU, CAB_MENU, nam_*, ir_*) */
+#include "engine/gp150/fx_host.h"
 
 /* ir_conv.c (wavebox, WAVEOD_A64): the factory's cabinets and the IRs ir.c read, through engine/cabir.h, as the models of
    the CAB menu: the factory's first, in their order */

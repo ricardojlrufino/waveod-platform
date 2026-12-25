@@ -27,15 +27,14 @@
 #include "ui/gp150/gp_app.h"
 #include "ui/i18n.h"
 #ifdef WAVEOD_LINUX
-#include "platform/linux/linux.h"
-#include "blocks/gp150/gp150.h"
+#include "engine/gp150/fx_host.h"
 #include <stdio.h>
 #include <stdlib.h>
 #define PORT_ROOM 8192u                         /* bytes of state a block may take */
 static const struct gp150_fx *ported[GP_BLOCKS];        /* the C port the block runs instead of the module */
 static uint8_t ported_state[GP_BLOCKS][PORT_ROOM] __attribute__((aligned(16)));
-static uint8_t native[GP_BLOCKS];               /* the block runs a NAM capture (platform/linux/nam_block.c) */
-static int factory_cabs;                        /* the CAB models from here on are user IRs (platform/linux/ir.c) */
+static uint8_t native[GP_BLOCKS];               /* the block runs a NAM capture (fx_host.h) */
+static int factory_cabs;                        /* the CAB models from here on are user IRs (fx_host.h) */
 #define USER_IR(menu, i) ((menu) == MENU_CAB && (i) >= factory_cabs)
 #else
 #define USER_IR(menu, i) 0
@@ -487,7 +486,7 @@ static int load(int b)
     }
     module_call_init(init - w->code + code, knobs[b], second);
 #ifdef WAVEOD_LINUX
-    /* effects with a C port (blocks/gp150); WAVEOD_NATIVE=0 keeps the modules */
+    /* effects with a C port of the host's (fx_host.h); WAVEOD_NATIVE=0 keeps the modules */
     const char *off = getenv("WAVEOD_NATIVE");
     for (int i = 0; i < GP150_PORTS && !(off && *off == '0'); i++) {
         const struct gp150_fx *fx = gp150_ports[i];

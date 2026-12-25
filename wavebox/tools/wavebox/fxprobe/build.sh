@@ -10,7 +10,7 @@ mkdir -p "$repo/.local/probe"
 docker run --rm -u "$(id -u):$(id -g)" -v "$repo:/w" -v "$WAVEOD_DIR:/waveod:ro" -v "$GP150_DIR:/waveod-gp150:ro" -w /w waveod-armhf sh -ec '
     for f in src/blocks/gp150/*.c; do
         arm-linux-gnueabihf-gcc -std=gnu11 -O3 -ffp-contract=off -fno-math-errno -march=armv8-a -mtune=cortex-a35 \
-            -mfpu=neon-fp-armv8 -mfloat-abi=hard -mthumb -Isrc -I/waveod/src -Wno-unknown-pragmas -c $f \
+            -mfpu=neon-fp-armv8 -mfloat-abi=hard -mthumb -Isrc -I/waveod-gp150/src -I/waveod/src -Wno-unknown-pragmas -c $f \
             -o .local/probe/gp150_$(basename $f .c).o
     done'
 docker run --rm -u "$(id -u):$(id -g)" -v "$repo:/w" -v "$WAVEOD_DIR:/waveod:ro" -v "$GP150_DIR:/waveod-gp150:ro" -w /w waveod-armhf arm-linux-gnueabihf-gcc -std=gnu11 -O2 \

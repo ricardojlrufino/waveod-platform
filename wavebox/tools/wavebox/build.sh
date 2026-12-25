@@ -30,7 +30,7 @@ for f in engine/gp150/fx engine/gp150/reloc engine/gp150/vfx board/gp150/suite b
 done
 # the effects in C: every fused product written out (tools/wavebox/native checks them against the modules)
 for f in src/blocks/gp150/*.c; do
-    $cc -std=gnu11 -O3 -ffp-contract=off -fno-math-errno $arch -mthumb -Isrc -I/waveod/src -Wall -Wno-unknown-pragmas -Wno-unused \
+    $cc -std=gnu11 -O3 -ffp-contract=off -fno-math-errno $arch -mthumb -Isrc -I/waveod-gp150/src -I/waveod/src -Wall -Wno-unknown-pragmas -Wno-unused \
         -c $f -o $obj/$(basename $f .c).o
 done
 n=.local/nam
