@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { convertIr, namCapture, NUM_WEIGHTS, slotName } from '../src/proto/media.ts';
 import { pack } from '../src/proto/irs.ts';
 
-const studio = new URL('../../studio/', import.meta.url).pathname;
+const studio = new URL('../../', import.meta.url).pathname;
 
 /** runs Python beside the studio package; null when there is no python3 */
 function python(code: string, args: string[]) {

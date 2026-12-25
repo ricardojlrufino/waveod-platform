@@ -18,7 +18,7 @@
   const connected = $derived(l?.phase === 'connected');
   const state = $derived(
     !l ? t('link.initial') : !connected ? (PHASES[l.phase] ? t(PHASES[l.phase]) : l.phase) :
-    l.transport === 'usb' || l.transport === 'desktop' ? l.name : transportName(l.transport));
+    l.transport === 'usb' || l.transport === 'desktop' || l.transport === 'midi' ? l.name : transportName(l.transport));
   const metering = $derived(connected && (l?.protocol ?? 0) >= METERS_PROTOCOL);
   $effect(() => {
     if (!metering) return;
@@ -47,7 +47,7 @@
   </span>
   {#if connected && l}
     <span class="item">{studio.limited ? l.version : t('status.firmware', { version: l.version })}</span>
-    {#if l.transport === 'usb'}<span class="item">USB</span>{/if}
+    {#if l.transport === 'usb' || l.transport === 'midi'}<span class="item">USB</span>{/if}
     <span class="item">{t('status.protocol', { n: l.protocol })}</span>
   {/if}
   {#if metering}

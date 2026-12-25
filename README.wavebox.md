@@ -15,7 +15,7 @@ waveOD as a Linux program. Both builds keep presets in waveOD's format and are e
     tools/wavebox/fxprobe/nambench.sh <namhost folder>   # once: the NAM sources and objects, in .local/nam
     tools/wavebox/arm64/build-box.sh                     # .local/arm64/wavebox (needs Docker)
     tools/wavebox/test.sh                                # under qemu, driven by the panel's own code
-    (cd panel && pio run -e cabo)                        # the panel's firmware
+    (cd wavebox/panel && pio run -e cabo)                   # the panel's firmware
 
 `tools/wavebox/build.sh` makes the older 32-bit engine, `wavebox-x32`, which runs the factory modules as they are.
 
@@ -36,8 +36,8 @@ The files and the sound devices are chosen in the program's window. See [docs/de
 
 ## The web editor
 
-[studio-web](studio-web) is the editor's protocol client, with no Python behind it; `studio/ui` is the interface. See
-[studio-web/README.md](studio-web/README.md).
+[studio/web](studio/web) is the editor's protocol client, with no Python behind it; `studio/ui` is the interface. See
+[studio/web/README.md](studio/web/README.md).
 
 ## Licence and credits
 

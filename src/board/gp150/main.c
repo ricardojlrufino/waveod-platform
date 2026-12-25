@@ -21,6 +21,7 @@
 #include "platform/safety.h"
 #include "platform/time.h"
 #include "board/gp150/suite.h"
+#include "engine/gp150/box_msgs.h"
 #include "ui/gp150/gp_app.h"
 #include "ui/gp150/gp_presets.h"
 #include "ui/gp150/gp_ui.h"
@@ -201,6 +202,7 @@ int main(void)
     uint32_t brightness = (uint32_t)gp_state.brightness;
     lcd_backlight(brightness);
     safety_feed();
+    box_msgs_init();                        /* the web editor (waveOD's protocol, group 0xF) */
     usb_start();
 
     uint32_t combo = 0, seen = 0, quiet = 0, last = 0, stable = 0, held = 0, both = 0, bt_key = 0, global_key = 0, status_at = 0, meters_at = 0, leaving = 0, pressed_for = 0, pair = 0;
@@ -228,12 +230,16 @@ int main(void)
             gp_fx_slots_changed();
             redraw_whole = 1;
         }
+        if (box_msgs_slots_changed()) {     /* the same, from the web editor */
+            gp_fx_slots_changed();
+            redraw_whole = 1;
+        }
         if (asked & MIDI_UPDATE) {          /* the computer is about to write a new firmware */
             time_delay_ms(50);              /* for the ACK to leave */
             update_mode();
         }
 
-        leaving += suite_restart() ? POLL_MS : 0;
+        leaving += suite_restart() || box_msgs_reload() ? POLL_MS : 0;
         if (leaving >= RESTART_MS) {        /* to list the effects the computer wrote */
             gp_presets_settings_save();
             usb_stop();

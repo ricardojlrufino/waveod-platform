@@ -28,6 +28,8 @@ SECTIONS
     *liblvgl_gp150.a:(.text .text.* .rodata .rodata.*)
     *ui/gp150/*(.text .text.* .rodata .rodata.*)
     *ui/images/icons.c*(.text .text.* .rodata .rodata.*)
+    *engine/gp150/box_msgs.c*(.text .text.* .rodata .rodata.*)     /* the web editor's server */
+    *src/editor/*(.text .text.* .rodata .rodata.*)
     *(.sdram_text .sdram_text.*)
     *(.sdram_const .sdram_const.*)
     . = ALIGN(32);
@@ -48,6 +50,8 @@ SECTIONS
   {
     __sdram_bss_start = .;
     *(.sdram_bss)
+    *engine/gp150/box_msgs.c*(.bss .bss.*)     /* the web editor's buffers: the OCRAM has no room for them */
+    *src/editor/*(.bss .bss.*)
     . = ALIGN(4);
     __sdram_bss_end = .;
   } > SDRAM_BSS

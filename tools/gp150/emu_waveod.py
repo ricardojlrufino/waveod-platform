@@ -1630,6 +1630,12 @@ def stomp_and_menu(image, sym, check, png):
         q.keys = set()
         q.run(100, sym)
 
+    def mode():                                            # E0 held on the home screen: the next mode
+        q.keys = {PARA}
+        q.run(800, sym)
+        q.keys = set()
+        q.run(100, sym)
+
     def shift(bit):
         q.shift_down = 1 << bit
         q.run(100, sym)
@@ -1662,8 +1668,8 @@ def stomp_and_menu(image, sym, check, png):
 
     check('the footswitches start in preset mode, drive and delay given to them',
           (extra()['stomp'], extra()['a'], extra()['b']) == (0, 1 << DST, 1 << DLY), str(extra()))
-    feet((3,), 1200)
-    check('footswitch B held 1 s on the home screen: stomp mode, the same preset',
+    mode()
+    check('E0 held on the home screen: stomp mode, the same preset',
           extra()['stomp'] == 1 and st()['preset'] == 0, str((extra(), st()['preset'])))
     check('  LED A lit (the drive is on), LED B dark', leds() == (True, False), str(leds()))
     r = start(q.store())
@@ -1676,11 +1682,33 @@ def stomp_and_menu(image, sym, check, png):
           and st()['changed'] == 1, str(st()))
     check('  and the LEDs follow', leds() == (False, True), str(leds()))
     look('stomp')
-    feet((3,), 1200)
-    check('B held again: back to the presets, the blocks as they were left', extra()['stomp'] == 0
+    mode()
+    check('E0 held again: scene mode, the same preset', extra()['stomp'] == 2 and st()['preset'] == 0 and st()['scene'] == 0,
+          str((extra(), st())))
+    look('scenes')
+    feet((3,), 100)
+    check('  B goes to the next scene', (st()['scene'], st()['preset']) == (1, 0), str(st()))
+    feet((2,), 100)
+    feet((2,), 100)
+    check('  A to the one before, around to D', (st()['scene'], st()['preset']) == (3, 0), str(st()))
+    feet((3,), 100)
+    check('  and B around to A, the blocks as A had them',
+          (st()['scene'], st()['on'][DST], st()['on'][DLY]) == (0, 0, 1), str(st()))
+    mode()
+    check('E0 held a third time: back to the presets, the blocks as they were left', extra()['stomp'] == 0
           and (st()['on'][DST], st()['on'][DLY], st()['preset']) == (0, 1, 0), str((extra(), st())))
+    for presses, name in ((1, 'stomp'), (2, 'scene')):
+        for _ in range(presses):
+            mode()
+        shift(5)
+        check('BACK in %s mode: the presets again' % name, (extra()['stomp'], st()['screen'], st()['preset']) == (0, 0, 0),
+              str((extra(), st())))
     feet((3,), 100)
     check('  where a tap of B is the next preset', st()['preset'] == 1, str(st()))
+    feet((3,), 800)
+    check('  B held: the next preset, no other mode', (st()['preset'], extra()['stomp']) == (2, 0), str((extra(), st())))
+    feet((2,), 800)
+    check('  A held: the one before', (st()['preset'], extra()['stomp']) == (1, 0), str((extra(), st())))
     feet((2,), 100)
 
     # CONTROLES: which blocks each footswitch has, saved with the preset
@@ -1711,13 +1739,13 @@ def stomp_and_menu(image, sym, check, png):
     r = start(q.store())
     q, before = r, q
     check('  after a power cycle they are there', (extra()['a'], extra()['b']) == given, str(extra()))
-    feet((3,), 1200)
+    mode()
     feet((2,), 100)
     check('  in stomp mode A turns its blocks together, as the first one (on: all off)',
           (st()['on'][DST], st()['on'][MOD], st()['on'][RVB]) == (0, 0, 0), str(st()))
     feet((2,), 100)
     check('  and all on together', (st()['on'][DST], st()['on'][MOD], st()['on'][RVB]) == (1, 1, 1), str(st()))
-    feet((3,), 1200)
+    mode()
 
     # the full editor
     q = start()
@@ -2014,8 +2042,8 @@ def tempo(image, sym, check, png):
           str((st(), b_blocks)))
     press(bit=BACK)
     press(bit=BACK)
-    q.keys = {(GPIO3, 3)}
-    q.run(1200, sym)
+    q.keys = {PARA}                                         # E0 held on the home screen: the next mode, stomp
+    q.run(800, sym)
     q.keys = set()
     q.run(200, sym)
     on = st()['on']

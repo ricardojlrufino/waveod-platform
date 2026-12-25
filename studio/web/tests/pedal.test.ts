@@ -88,7 +88,7 @@ const ud = Uint8Array.from({ length: 4096 }, (_, i) => (i * 7) & 255);
 const sha = (b: Uint8Array) => createHash('sha256').update(b).digest('hex');
 const frecord = Uint8Array.from([0x57, 0x46, 1, 0, ...Array.from({ length: 30 }, (_, i) => i)]);
 const special: Record<string, (p: P.Pedal) => Promise<unknown>> = {
-  info: async (p) => { const { engine, ...r } = await p.info(); assert.equal(engine, 'qme200'); return r; },    // the Python has no `engine`
+  info: (p) => p.info(),
   clocks: (p) => p.clocks(),
   lock_test: (p) => p.lock_test(),
   latency_result: (p) => p.latency_result(),

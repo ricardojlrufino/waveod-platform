@@ -9,6 +9,8 @@ import type {
   ClipModel, Favorite, LevelPlan, LevelResult, LevelUndo, Release, WvlibList, T3kKind, T3kState, CompareResult,
 } from './types';
 
+import type { PedalVfx } from '../../../web/src/proto/vfx.ts';
+
 export interface MarketAnswer { seq: number; n?: number; url?: string; installed_now?: string; name?: string; error?: string }
 
 export interface Backend {
@@ -99,6 +101,8 @@ export interface Backend {
   pickIr(): Promise<IrFile | null>;
   /** waveod-desktop only: a .vfx file chosen and sent; its name, or null when none was chosen */
   importVfx?(): Promise<string | null>;
+  /** the GP-150 pedal only: the VFX effects in its slots */
+  vfxInstalled?(): Promise<PedalVfx[]>;
   /** waveod-desktop only: a marketplace command sent to the program, and its last answer (null: none yet) */
   marketCommand?(command: string, seq: number): Promise<void>;
   marketState?(): Promise<MarketAnswer | null>;
@@ -395,6 +399,8 @@ function desktopUrl(): string | null {
 }
 
 export async function connectBackend(): Promise<Backend> {
+  const midi = new URLSearchParams(location.search).get('midi');       // ?midi: the GP-150 pedal over Web MIDI
+  if (midi !== null) return (await import('./ws')).midiBackend(midi);
   const ws = desktopUrl();
   if (ws) return (await import('./ws')).desktopBackend(ws);
   const py = await waitForPywebview(4000);

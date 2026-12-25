@@ -10,18 +10,33 @@
   import { hub } from '../lib/hub.svelte';
   import { onMount } from 'svelte';
   import { t } from '../lib/i18n.svelte';
+  import { VFX_BLOCKS, type PedalVfx } from '../../../web/src/proto/vfx.ts';
 
   let busy = $state(false);
   const imported = $derived(Object.entries(studio.catalogs).flatMap(([menu, items]) =>
     items.filter((i) => i.kind === 'imported').map((item) => ({ menu: Number(menu), item }))));
 
+  // the GP-150 pedal keeps the effects in slots, and restarts to list a new one
+  const pedal = $derived(studio.link?.transport === 'midi');
+  let slots = $state<PedalVfx[]>([]);
+  $effect(() => {
+    if (pedal && studio.online && !busy)
+      void studio.call((b) => b.vfxInstalled!()).then((x) => (slots = x ?? slots)).catch((e) => studio.say(errorText(e), 'error'));
+  });
+
   onMount(() => void hub.load());
 
   async function choose() {
+    if (pedal && studio.rig?.dirty && await studio.ask({
+      title: t('vfx.restart_title'), text: t('vfx.restart_text'),
+      actions: [{ id: 'go', label: t('vfx.restart_go'), kind: 'danger' }, { id: 'cancel', label: t('common.cancel') }],
+    }) !== 'go') return;
     busy = true;
     try {
       const name = await studio.call((b) => b.importVfx?.() ?? Promise.resolve(null));
-      if (name) {
+      if (name && pedal) {
+        studio.say(t('vfx.restarting', { name }));
+      } else if (name) {
         await studio.reloadCatalogs();
         studio.say(t('vfx.done', { name }));
       }
@@ -40,10 +55,28 @@
       <span class="sub">{t('vfx.sub')}</span>
     </div>
     <button class="other" disabled={busy || !studio.online} onclick={choose}>{t('vfx.import')}</button>
-    <button class="primary" disabled={!studio.online} onclick={() => market.browse()}>{t('vfx.browse')}</button>
+    {#if !pedal}
+      <button class="primary" disabled={!studio.online} onclick={() => market.browse()}>{t('vfx.browse')}</button>
+    {/if}
   </header>
 
-  {#if !imported.length}
+  {#if pedal}
+    <p class="note">{t('vfx.restart_note')}</p>
+    <ul>
+      {#each slots as x (x.block + ':' + x.id)}
+        <li>
+          <div class="info">
+            <div class="head">
+              <span class="slot">{VFX_BLOCKS[x.block]?.toUpperCase()}</span>
+              <h2>{x.name}</h2>
+            </div>
+            <span class="by">slot {x.slots.join(', ')}</span>
+            {#if !x.complete}<p>{t('vfx.incomplete')}</p>{/if}
+          </div>
+        </li>
+      {/each}
+    </ul>
+  {:else if !imported.length}
     <p class="note">{t('vfx.none')}</p>
   {:else}
     <ul>

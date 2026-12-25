@@ -18,6 +18,7 @@ import time
 from PIL import Image, ImageDraw
 from webui import webui
 
+from emu_bridge import Bridge
 from live_waveod import Machine
 import paths
 
@@ -25,8 +26,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 class App:
-    def __init__(self, image, elf):
-        self.image, self.elf = image, elf
+    def __init__(self, image, elf, editor=None):
+        self.image, self.elf, self.editor = image, elf, editor
         self.vol, self.machine, self.stale = 40, None, True
         self.win = webui.Window()
         for name in ('press', 'release', 'turn', 'volume', 'restart', 'ready'):
@@ -38,6 +39,7 @@ class App:
             self.machine.stop = True
         self.machine = Machine(self.image, self.elf)
         self.machine.vol, self.stale = self.vol, True
+        self.machine.editor = self.editor
         self.machine.start()
 
     def ready(self, e):                                    # the page (re)loaded: send everything again
@@ -99,10 +101,11 @@ if __name__ == '__main__':
     a.add_argument('elf')
     a.add_argument('--photo', default=os.path.join(paths.LOCAL, 'gp150.webp'))
     a.add_argument('--server', action='store_true', help='only serve the page and print its address')
+    a.add_argument('--editor', type=int, metavar='PORT', help='serve the web editor on this port (emu_bridge.py)')
     args = a.parse_args()
     html = page(args.photo)
     webui.set_config(webui.Config.ui_event_blocking, True)  # press and release stay in order
-    app = App(args.image, args.elf)
+    app = App(args.image, args.elf, Bridge(args.editor) if args.editor else None)
     threading.Thread(target=app.feed, daemon=True).start()
     if args.server:
         print(app.win.start_server(html), flush=True)

@@ -86,7 +86,7 @@
     <button class="arrow" aria-label={t('bar.next')} disabled={!rig || rig.index === 239}
             onclick={() => rig && go(rig.index + 1)}><Icon name="next" size={16} stroke={2.2} /></button>
     <button class="title" onclick={() => (listOpen = !listOpen)} aria-haspopup="listbox" aria-expanded={listOpen}>
-      <span class="num">{rig ? presetLabel(rig.index) : '--'}</span>
+      <span class="num">{rig ? presetLabel(rig.index) + (studio.numbered ? studio.sceneLabel(rig.scene.active) : '') : '--'}</span>
       <span class="name">{rig?.name || t('ctl.unnamed')}</span>
       <Icon name="down" size={18} stroke={2.2} />
     </button>
@@ -130,7 +130,7 @@
     {#each rig?.scene.names ?? ['', '', '', ''] as name, n (n)}
       <button role="radio" aria-checked={rig?.scene.active === n} class:on={rig?.scene.active === n}
               title={name || t('preset.scene_n', { n: n + 1 })} onclick={() => studio.scene(n)}>
-        <b>C{n + 1}</b>{#if n === rig?.scene.active && !isDefault(name, n)}<small>{name}</small>{/if}
+        <b>{studio.sceneLabel(n)}</b>{#if n === rig?.scene.active && !isDefault(name, n)}<small>{name}</small>{/if}
       </button>
     {/each}
   </div>

@@ -109,21 +109,21 @@ or with `--no-window`, it runs without one.
 
 ## The web editor
 
-The interface of waveOD Studio (`studio/ui`) over `studio-web`'s client (`studio/ui/src/lib/ws.ts`). The program serves
+The interface of waveOD Studio (`studio/ui`) over `studio/web`'s client (`studio/ui/src/lib/ws.ts`). The program serves
 the folder `web/` beside it (or `--web DIR`) on `http://127.0.0.1:8766` (`--web-port`), to this computer only, and prints
 the address. It has:
 
 - **the chain**: blocks, parameters, routing, lanes, scenes, preset volume and BPM, save;
 - **presets**: load, rename, move, copy, duplicate, delete and undo, export and import of `.wvp`;
 - **NAM** (`.nam` with an A2-Lite network) and **IRs** (`.wav`): picked and converted in the browser
-  (`studio-web/src/proto/media.ts`).
+  (`studio/web/src/proto/media.ts`).
 
 **TONE3000** (the rail's item, or **Browse TONE3000** on the NAM and IRs pages): the flow of [tone3000.md](tone3000.md),
 run by the program with `python3` (`t3k/` beside it: that document's `tone3000.py` and a helper). The sign-in opens in a
 window of the browser, and the model chosen is saved into the NAM or IRs folder, not into a slot.
 
 Not there yet: the controls editor, global settings, favorites and the block clipboard, preset comparison, backup and
-restore, packs (`.wvpack`), installing VFX from the page (they are files in the effects' folder). The server takes one page
+restore, packs (`.wvpack`). The server takes one page
 at a time: a second tab takes it over.
 
 A page that is not served by this computer also needs `--ws-origin`.

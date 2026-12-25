@@ -36,7 +36,9 @@
     await t3k.begin(kind, () => undefined);
   }
   const DESKTOP: Screen[] = ['grid', 'presets', 'nam', 'irs', 'vfx'];
-  const tabs = $derived(studio.limited ? TABS.filter((tab) => DESKTOP.includes(tab.id)) : TABS.filter((tab) => tab.id !== 'vfx'));       // VFX files: waveod-desktop's
+  const PEDAL: Screen[] = ['grid', 'presets', 'nam', 'irs', 'vfx'];                                    // what the GP-150 answers over MIDI
+  const pedal = $derived(studio.link?.transport === 'midi');
+  const tabs = $derived(pedal ? TABS.filter((tab) => PEDAL.includes(tab.id)) : studio.limited ? TABS.filter((tab) => DESKTOP.includes(tab.id)) : TABS.filter((tab) => tab.id !== 'vfx'));       // VFX files: waveod-desktop's
   const sysName = $derived(LANGUAGES.find((x) => x.code === systemLang())?.name ?? '');
   /** the language in two letters (pt-BR -> PT) */
   const short = $derived(i18n.lang.split('-')[0].toUpperCase());
@@ -63,7 +65,7 @@
       </button>
     {/each}
     <!-- TONE3000, where the captures and IRs are found: on the desktop its catalog, else its site -->
-    {#if studio.limited}
+    {#if studio.limited && !pedal}
       <button class="site" disabled={!studio.online} title="TONE3000" onclick={tone3000}>
         <img src={t3kMark} alt="TONE3000" />
       </button>

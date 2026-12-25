@@ -18,6 +18,8 @@ from waveod_studio.i18n import tr
 RATE = 44100
 SAMPLES = 1024                      # 16 partitions of 64, 23.2 ms
 DATA_SIZE = SAMPLES * 4
+RATE_48, SAMPLES_48 = 48000, 2048   # the GP-150's (and waveod-desktop's at 48 kHz): two sectors a slot
+DATA_SIZE_48 = SAMPLES_48 * 4
 SLOTS, NAME_MAX = 20, 16            # the pedal keeps 17 bytes with the terminator
 FULL = 1 << 23
 FACTORY_PEAK = 8287945              # peak of the factory cabs (-0.105 dBFS)
@@ -104,23 +106,24 @@ def resample(x, src, dst=RATE, n_out=None):
     return out
 
 
-def convert(path, normalize=False):
+def convert(path, normalize=False, at48=False):
     """a .wav as the slot will hold it: (1024 floats at 44.1 kHz, what was done: rate, channels, bits, fmt, ms,
     peak_db, kept (share of the energy in the 1024 samples), resampled, cut, normalized, gain_db, clipped)"""
+    rate, n = (RATE_48, SAMPLES_48) if at48 else (RATE, SAMPLES)
     w = read_wav(path)
     src = w['samples']
     peak_in = max((abs(v) for v in src), default=0.0)
     if peak_in <= 0:
         raise ValueError(tr('py.wav_silent'))
-    keep = int(round(SAMPLES * w['rate'] / RATE))
+    keep = int(round(n * w['rate'] / rate))
     total = sum(v * v for v in src)
-    x = resample(src, w['rate'], RATE, SAMPLES + 1)
-    cut = len(x) > SAMPLES
-    x = x[:SAMPLES]
+    x = resample(src, w['rate'], rate, n + 1)
+    cut = len(x) > n
+    x = x[:n]
     if cut:
         for k in range(FADE):
-            x[SAMPLES - FADE + k] *= 0.5 + 0.5 * math.cos(math.pi * (k + 1) / FADE)
-    x += [0.0] * (SAMPLES - len(x))
+            x[n - FADE + k] *= 0.5 + 0.5 * math.cos(math.pi * (k + 1) / FADE)
+    x += [0.0] * (n - len(x))
     peak = max(abs(v) for v in x)
     if peak <= 0:
         raise ValueError(tr('py.ir_silent_start'))
@@ -129,17 +132,17 @@ def convert(path, normalize=False):
     return x, dict(rate=w['rate'], channels=w['channels'], bits=w['bits'], fmt=w['fmt'], frames=w['frames'],
                    ms=w['frames'] * 1000.0 / w['rate'], peak_db=20 * math.log10(peak_in),
                    kept=sum(v * v for v in src[:keep]) / total if total > 0 else 0.0,
-                   resampled=w['rate'] != RATE, cut=cut, normalized=bool(normalize), gain_db=20 * math.log10(gain),
+                   resampled=w['rate'] != rate, cut=cut, normalized=bool(normalize), gain_db=20 * math.log10(gain),
                    clipped=sum(1 for v in x if abs(v) >= 1.0))
 
 
 def pack(samples):
     """1024 floats -> the slot's 4096 bytes (int32, 24-bit values)"""
-    return struct.pack('<%di' % SAMPLES, *(max(-FULL, min(FULL - 1, int(round(v * FULL)))) for v in samples))
+    return struct.pack('<%di' % len(samples), *(max(-FULL, min(FULL - 1, int(round(v * FULL)))) for v in samples))
 
 
 def unpack(data):
-    return [v / FULL for v in struct.unpack('<%di' % SAMPLES, data[:DATA_SIZE])]
+    return [v / FULL for v in struct.unpack('<%di' % (len(data) // 4), data)]
 
 
 def default_name(path):
@@ -160,6 +163,7 @@ def user_slots(read):
     esize, cap = head[0x0d], head[0x0c]
     if not sector or sector * 3 > FS_SIZE or not esize or (sector - 0x10) // esize == 0:
         return out
+    size = DATA_SIZE_48 if struct.unpack_from('<H', head, 8)[0] == DATA_SIZE_48 else DATA_SIZE
     per = (sector - 0x10) // esize
     area = read(0, 3 * sector)
     dirs = {}
@@ -175,11 +179,11 @@ def user_slots(read):
         if e + esize > len(area) or area[e] != ord('Z'):
             continue
         block = struct.unpack_from('<H', area, e + 2)[0]
-        off = sector * block
-        if not block or off + DATA_SIZE > FS_SIZE:
+        off = sector * 3 + size * (block - 3) if size > sector and block >= 3 else sector * block
+        if not block or off + size > FS_SIZE:
             continue
         name = area[e + 8:e + 8 + 17].split(b'\0')[0].split(b'\xff')[0].decode('latin-1')
-        out[n] = dict(name=name, data=bytes(read(off, DATA_SIZE)))
+        out[n] = dict(name=name, data=bytes(read(off, size)))
     return out
 
 

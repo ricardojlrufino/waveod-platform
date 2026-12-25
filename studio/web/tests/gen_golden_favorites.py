@@ -1,7 +1,7 @@
 """Reference cases for src/proto/favorites.ts, made with studio/waveod_studio/favorites.py: records encoded and decoded, and
-.wvfav files read. Run from studio-web: npm run golden"""
+.wvfav files read. Run from studio/web: npm run golden"""
 import json, os, struct, sys
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'studio'))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
 from waveod_studio import favorites as F
 
 

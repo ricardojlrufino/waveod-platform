@@ -75,7 +75,7 @@ static void send_nak(const uint8_t *p, unsigned off)
 static void packet(const uint8_t *p, int len)
 {
     int nbytes = (len - 14) / 2;
-    if (len < 14 || p[3] != 0x4D || p[4] != 0x50 || nbytes < 1)
+    if (len < 14 || p[1] != 0x21 || p[2] != 0x25 || p[3] != 0x4D || p[4] != 0x50 || nbytes < 1)
         return;
     unsigned total = p[9] | p[10] << 7, off = p[11] | p[12] << 7;
     uint8_t cs = p[7], flag = p[8];

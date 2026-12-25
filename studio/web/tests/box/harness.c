@@ -1,7 +1,7 @@
 /*
  * The box's editor server as it is in the firmware (engine/gp150/box_msgs.c, editor/link.c and lzo.c, net/ws.c), with the
  * engine behind it replaced by a few stubs that remember what they were told: presets in memory (real records of fw/wv_preset.c),
- * the slots of the VFX. For studio-web's tests (tests/box.e2e.test.ts): harness PORT [ORIGIN]
+ * the slots of the VFX. For studio/web's tests (tests/box.e2e.test.ts): harness PORT [ORIGIN]
  */
 #include <signal.h>
 #include <stdio.h>
@@ -17,6 +17,7 @@
 #include "platform/time.h"
 #include "ui/gp150/gp_app.h"
 #include "ui/gp150/gp_presets.h"
+#include "ui/gp150/gp_slots.h"
 
 struct gp_state gp_state;
 static uint8_t recs[PRESET_COUNT][WVP_MAX];
@@ -24,6 +25,11 @@ static int lens[PRESET_COUNT];
 static struct preset tmp;
 static struct { int used, len; uint8_t head[4]; } slots[VFX_SLOTS + 1];
 static int reloads, reloads_seen;
+
+/* no user IRs nor captures here */
+const struct gp_slot *gp_slot(int i) { (void)i; return 0; }
+const uint8_t *gp_slot_data(int i) { (void)i; return 0; }
+int gp_slot_write(int i, const char name[16], const uint8_t *data, uint32_t len) { (void)i, (void)name, (void)data, (void)len; return -1; }
 
 uint32_t time_ms(void)
 {
@@ -222,6 +228,8 @@ int gp_app_remote_save(int n, const char *name)
 
 int gp_presets_erase(int n) { lens[n] = 0; return 0; }
 void gp_app_remote_preset(int n) { gp_state.preset = n; gp_state.changed = 0; }
+void gp_app_remote_scene(int n) { gp_state.scene = n; }
+void gp_app_remote_bpm(int bpm) { gp_state.bpm = bpm; }
 void gp_app_remote_reload(void) { gp_state.changed = 0; }
 
 int vfx_write(int slot, const uint8_t *c, int len)

@@ -1,6 +1,5 @@
 /* see box_msgs.h */
 #include "engine/gp150/box_msgs.h"
-#include <stdio.h>
 #include <string.h>
 #include "engine/gp150/fx.h"
 #include "engine/gp150/vfx.h"
@@ -11,6 +10,16 @@
 #include "fw/wv_store.h"
 #include "ui/gp150/gp_app.h"
 #include "ui/gp150/gp_presets.h"
+#ifndef WAVEOD_LINUX                    /* wavebox has its own IRs and captures (platform/linux) */
+#include "fw/crc32.h"
+#include "nam/capture.h"
+#include "ui/gp150/gp_slots.h"
+#endif
+#ifndef WAVEOD_LINUX                    /* wavebox has its own IRs and captures (platform/linux) */
+#include "fw/crc32.h"
+#include "nam/capture.h"
+#include "ui/gp150/gp_slots.h"
+#endif
 
 #if __has_include("waveod_version.h")
 #include "waveod_version.h"
@@ -41,7 +50,7 @@
 #define CMD_WV_EDIT    0x1F000018u
 
 static uint8_t in[WORK_MAX], out[WORK_MAX];
-static int reload;
+static int reload, slots_changed;
 
 static void w16(unsigned at, uint32_t v)
 {
@@ -325,15 +334,15 @@ static void describe(uint32_t cmd, const uint8_t *p, uint32_t n)
 
 /* ---- the live chain: rig / block / catalog / edit (editor/wv_rig_msgs.c) on the GP engine ---------------------------
    A slot is one of the engine's 12 blocks, a cell one of its 12 places, a menu one of its 12 kinds; an item of a catalog
-   menu is a model of it. What the GP-150 has not (scenes, lanes, the volume of the preset) is told as nothing. */
+   menu is a model of it. What the GP-150 has not (scene names, lanes, the volume of the preset) is told as nothing. */
 
 enum { KIND_LIBRARY };
 enum { OP_PARAM, OP_ON, OP_PLACE, OP_MOVE, OP_REMOVE, OP_REPLACE, OP_ROUTE, OP_JOINT, OP_SCENE, OP_VOLUME,
-       OP_BPM, OP_SAVE, OP_NAME = 17, OP_INSERT = 18 };
+       OP_BPM, OP_SAVE, OP_SCENE_PICK, OP_NAME = 17, OP_INSERT = 18 };
 #define E_EDIT (-21)
 
 static struct {
-    int32_t preset, changed, route[3 + JOINT_PARAMS], on[GP_BLOCKS], chain[GP_PLACES], model[GP_BLOCKS];
+    int32_t preset, scene, changed, route[3 + JOINT_PARAMS], on[GP_BLOCKS], chain[GP_PLACES], model[GP_BLOCKS];
     float knob[GP_BLOCKS][GP_KNOBS];
 } last;
 static uint32_t gen, loads;
@@ -347,6 +356,7 @@ static void track(void)
     typeof(last) cur;
     memset(&cur, 0, sizeof cur);
     cur.preset = gp_state.preset;
+    cur.scene = gp_state.scene;
     cur.changed = gp_state.changed != 0;
     cur.route[0] = gp_state.route_mode;
     cur.route[1] = gp_state.split;
@@ -377,6 +387,28 @@ static uint32_t item_id(int b)
     return gp_fx_menu(b) == GP_MENU_CAB ? gp_fx_cab_id(gp_fx_model(b)) : gp_fx_model_id(b, gp_fx_model(b));
 }
 
+/* The GP-150 has no volume of the preset: the editor's VOL is the Volume of the VOL block, saved with the preset.
+   The first one in the chain, -1 = none. */
+#define VOL_MENU (GP_MENUS - 1)
+static int vol_block(void)
+{
+    for (int b = 0; b < GP_BLOCKS; b++)
+        if (gp_app_place(b) >= 0 && gp_fx_models(b) && gp_fx_menu(b) == VOL_MENU)
+            return b;
+    return -1;
+}
+
+static uint8_t vol_value(void)
+{
+    float knob[GP_KNOBS];
+    int b = vol_block();
+    if (b < 0)
+        return 100;
+    gp_fx_knobs(b, knob);
+    float v = knob[gp_fx_param_knob(b, 0)];
+    return (uint8_t)(v < 0 ? 0 : v > 100 ? 100 : v + 0.5f);
+}
+
 static void rig_msg(uint32_t cmd)
 {
     gp_app_remote_blocks(1);
@@ -388,14 +420,14 @@ static void rig_msg(uint32_t cmd)
     unsigned at = 0;
     w32(at, gen), w32(at + 4, loads), w16(at + 8, (uint32_t)gp_state.preset);
     out[at + 10] = (uint8_t)(gp_state.changed != 0);
-    out[at + 11] = 100;
+    out[at + 11] = vol_value();
     w16(at + 12, (uint32_t)gp_state.bpm);
     out[at + 14] = v.mode, out[at + 15] = v.split, out[at + 16] = v.merge;
     for (int k = 0; k < JOINT_PARAMS; k++)
         out[at + 17 + k] = v.joint[k];
     at += 17 + JOINT_PARAMS;
-    out[at++] = 0;                      /* scene active */
-    out[at++] = 0;                      /* the scenes are not in play */
+    out[at++] = (uint8_t)gp_state.scene;
+    out[at++] = 1;                      /* edits go to the scene that plays */
     at = text(at, gp_app_preset_name());
     for (int n = 0; n < 4; n++)
         at = text(at, "");
@@ -426,14 +458,23 @@ static void rig_msg(uint32_t cmd)
     link_send(cmd, out, at);
 }
 
+/* a value as the editor shows it: whole, or with two decimals (no printf: the pedal has no C library for it) */
 static unsigned value_text(unsigned at, float v)
 {
-    char s[24];
-    if (v == (float)(int)v)
-        snprintf(s, sizeof s, "%d", (int)v);
-    else
-        snprintf(s, sizeof s, "%.2f", (double)v);
-    return text(at, s);
+    char s[24], *p = s + sizeof s;
+    int whole = v == (float)(int)v;
+    float scaled = (v < 0 ? -v : v) * (whole ? 1.0f : 100.0f);
+    uint32_t n = scaled < 4e9f ? (uint32_t)(scaled + 0.5f) : 0;
+    *--p = 0;
+    for (int digit = 0; n || digit < (whole ? 1 : 3); digit++) {
+        if (!whole && digit == 2)
+            *--p = '.';
+        *--p = (char)('0' + n % 10u);
+        n /= 10u;
+    }
+    if (v < 0)
+        *--p = '-';
+    return text(at, p);
 }
 
 static void block_msg(uint32_t cmd, const uint8_t *p, uint32_t n)
@@ -591,6 +632,25 @@ static void edit_msg(uint32_t cmd, const uint8_t *p, uint32_t n)
             res = 0;
         }
         break;
+    case OP_SCENE:
+    case OP_SCENE_PICK:
+        if (a >= 0 && a < GP_SCENES) {
+            gp_app_remote_scene(a);
+            res = 0;
+        }
+        break;
+    case OP_BPM:
+        gp_app_remote_bpm(a);
+        res = 0;
+        break;
+    case OP_VOLUME: {
+        int vol = vol_block();
+        if (vol >= 0) {
+            gp_app_remote_knob(vol, item_id(vol), gp_fx_param_knob(vol, 0), (float)(a < 0 ? 0 : a > 100 ? 100 : a));
+            res = 0;
+        }
+        break;
+    }
     case OP_ON:
         if (slot_ok) {
             gp_app_remote_on(a, b != 0);
@@ -683,6 +743,167 @@ static void vfx_write_msg(uint32_t cmd, const uint8_t *p, uint32_t n)
     answer(cmd, slot, status);
 }
 
+#ifndef WAVEOD_LINUX
+/* ---- user IRs and NAM captures on the GP-150's slots (ui/gp150/gp_slots.h) ------------------------------------------
+   The editor's own messages (editor/media_msgs.c: groups 4 and 8, and 0x1F000010 clones). The IRs here are the engine's,
+   2048 samples at 48 kHz; a client reads them from the flash, so 0x1F000000 answers for the user IR file system's range
+   with one made up from the slots, in the layout waveod-desktop uses at 48 kHz (studio/web/src/proto/irs.ts). */
+#define CMD_WV_FLASH     0x1F000000u
+#define CMD_WV_CLONES    0x1F000010u
+#define CMD_IR_NAMES     0x14000000u
+#define CMD_IR_DATA      0x14000001u
+#define CMD_IR_RENAME    0x14000002u
+#define CMD_IR_ACK       0x14000003u
+#define CMD_CLONE_NAMES  0x18000000u
+#define CMD_CLONE_DATA   0x18000001u
+#define CMD_CLONE_RENAME 0x18000002u
+#define CMD_CLONE_ACK    0x18000003u
+
+#define IRFS_AT      0x753000u          /* fw/flash_map.h FLASH_USER_IR_FS */
+#define IRFS_SIZE    0x2D000u
+#define IRFS_SECTOR  0x1000u
+#define IRFS_ENTRY   32u
+#define NAME_FIELD   17
+#define SLOT_AT_NAME 12                 /* a slot write: {u32 slot, u32 0, u32 sum, char name[20], data} */
+#define SLOT_AT_DATA 32
+
+_Static_assert(SLOT_AT_DATA + GP_SLOT_DATA <= WORK_MAX, "a slot write fits");
+
+static void irfs_read(uint32_t cmd, const uint8_t *p, uint32_t n)
+{
+    uint32_t off = n >= 8 ? r32(p) : 0, len = n >= 8 ? r32(p + 4) : 0;
+    if (off < IRFS_AT || off >= IRFS_AT + IRFS_SIZE || len > IRFS_AT + IRFS_SIZE - off || len > WORK_MAX - 8)
+        return;                         /* no other part of the flash is told */
+    uint32_t from = off - IRFS_AT, to = from + len;
+    uint8_t *d = out + 8;
+    memset(d, 0xff, len);
+    if (from < IRFS_SECTOR) {           /* the directory: one sector is enough for the 20 entries */
+        static uint8_t dir[0x10 + GP_IR_SLOTS * IRFS_ENTRY];
+        memset(dir, 0, sizeof dir);
+        dir[0] = 0xFA, dir[1] = 0x5A;
+        dir[5] = IRFS_SECTOR >> 8;
+        dir[9] = GP_SLOT_DATA >> 8;
+        dir[0xc] = GP_IR_SLOTS;
+        dir[0xd] = IRFS_ENTRY;
+        for (int i = 0; i < GP_IR_SLOTS; i++) {
+            const struct gp_slot *h = gp_slot(i);
+            uint8_t *e = dir + 0x10 + (unsigned)i * IRFS_ENTRY;
+            if (!h)
+                continue;
+            e[0] = 'Z';
+            e[2] = (uint8_t)(3 + i);    /* the data: after the three directory sectors, a slot each */
+            memcpy(e + 8, h->name, sizeof h->name);
+        }
+        for (uint32_t at = from; at < to && at < sizeof dir; at++)
+            d[at - from] = dir[at];
+    }
+    for (int i = 0; i < GP_IR_SLOTS; i++) {
+        uint32_t at = 3 * IRFS_SECTOR + (uint32_t)i * GP_SLOT_DATA, a = from > at ? from : at,
+                 b = to < at + GP_SLOT_DATA ? to : at + GP_SLOT_DATA;
+        const uint8_t *data = a < b ? gp_slot_data(i) : 0;
+        if (data)
+            memcpy(d + (a - from), data + (a - at), b - a);
+    }
+    w32(0, off);
+    w32(4, len);
+    link_send(cmd, out, 8 + len);
+}
+
+/* the 17-byte names of `count` slots from `first`, at `at` of a payload of `size` bytes */
+static void slot_names(uint32_t cmd, int first, int count, const char *empty, unsigned at, unsigned size)
+{
+    memset(out, 0, size);
+    for (int i = 0; i < count; i++) {
+        const struct gp_slot *h = gp_slot(first + i);
+        char *name = (char *)out + at + NAME_FIELD * i;
+        if (h) {
+            memcpy(name, h->name, sizeof h->name);
+            continue;
+        }
+        unsigned k = (unsigned)strlen(empty);
+        memcpy(name, empty, k);
+        if (i + 1 >= 10)
+            name[k++] = (char)('0' + (i + 1) / 10);
+        name[k] = (char)('0' + (i + 1) % 10);
+    }
+    link_send(cmd, out, size);
+}
+
+/* {slot, accepted, 0}; a response must be the engine's size, a capture one the engine runs */
+static void slot_store(uint32_t ack, int first, int clone, const uint8_t *p, uint32_t n)
+{
+    uint32_t slot = n >= 4 ? r32(p) : ~0u, len = n > SLOT_AT_DATA ? n - SLOT_AT_DATA : 0, ok = 0;
+    const uint8_t *data = p + SLOT_AT_DATA;
+    int fits = clone ? len <= GP_SLOT_DATA && nam_capture_is(data, len) : len == GP_SLOT_DATA;
+    if (slot < (clone ? GP_NAM_SLOTS : GP_IR_SLOTS) && fits) {
+        ok = !gp_slot_write(first + (int)slot, (const char *)p + SLOT_AT_NAME, data, len);
+        slots_changed = 1;              /* a failed write leaves the slot empty */
+    }
+    w32(0, slot);
+    w32(4, ok);
+    w32(8, 0);
+    link_send(ack, out, 12);
+}
+
+/* {slot, name[20]}, not answered: the slot written again with its contents, from RAM */
+static void slot_rename(int first, int count, const uint8_t *p, uint32_t n)
+{
+    uint32_t slot = n >= 4 + 16 ? r32(p) & 0xffff : ~0u;
+    const struct gp_slot *h = slot < (uint32_t)count ? gp_slot(first + (int)slot) : 0;
+    if (!h)
+        return;
+    uint32_t len = h->len;
+    memcpy(out, gp_slot_data(first + (int)slot), len);
+    if (!gp_slot_write(first + (int)slot, (const char *)p + 4, out, len))
+        slots_changed = 1;
+}
+
+static void clones_msg(uint32_t cmd)
+{
+    memset(out, 0, GP_NAM_SLOTS * 40);
+    for (int i = 0; i < GP_NAM_SLOTS; i++) {
+        uint8_t *e = out + 40 * i;
+        const struct gp_slot *s = gp_slot(GP_IR_SLOTS + i);
+        if (!s)
+            continue;                   /* kind 0: empty */
+        const uint8_t *data = gp_slot_data(GP_IR_SLOTS + i);
+        const struct nam_capture *h = (const struct nam_capture *)data;
+        e[0] = 4;                       /* enum wv_clone (editor/wv_msgs.c): a broken capture */
+        if (nam_capture_is(data, s->len)) {
+            if (crc32(0, data + NAM_CAPTURE_HEADER, A2_NUM_WEIGHTS * 4) == h->crc)
+                e[0] = h->sample_rate > 47000.0f ? 3 : 2;       /* 48 kHz, 44.1 kHz */
+            memcpy(e + 4, &h->sample_rate, 4);
+            memcpy(e + 8, &h->loudness, 4);
+            memcpy(e + 12, &h->crc, 4);
+            memcpy(e + 16, &h->flags, 4);
+        }
+        e[1] = 1;
+        memcpy(e + 20, s->name, sizeof s->name);
+    }
+    link_send(cmd, out, GP_NAM_SLOTS * 40);
+}
+
+static void slot_msg(uint32_t cmd, const uint8_t *p, uint32_t n)
+{
+    switch (cmd) {
+    case CMD_WV_FLASH: irfs_read(cmd, p, n); break;
+    case CMD_WV_CLONES: clones_msg(cmd); break;
+    case CMD_IR_NAMES: slot_names(cmd, 0, GP_IR_SLOTS, "User IR ", 160, 500); break;
+    case CMD_IR_DATA: slot_store(CMD_IR_ACK, 0, 0, p, n); break;
+    case CMD_IR_RENAME: slot_rename(0, GP_IR_SLOTS, p, n); break;
+    case CMD_CLONE_NAMES: slot_names(cmd, GP_IR_SLOTS, 10, "Clone ", 80, 0xfc); break;
+    case CMD_CLONE_DATA: slot_store(CMD_CLONE_ACK, GP_IR_SLOTS, 1, p, n); break;
+    case CMD_CLONE_RENAME: slot_rename(GP_IR_SLOTS, GP_NAM_SLOTS, p, n); break;
+    default: break;
+    }
+}
+#else
+static void slot_msg(uint32_t cmd, const uint8_t *p, uint32_t n)
+{
+    (void)cmd, (void)p, (void)n;
+}
+#endif
+
 static void dispatch(uint32_t cmd, const uint8_t *p, uint32_t n)
 {
     switch (cmd) {
@@ -711,7 +932,7 @@ static void dispatch(uint32_t cmd, const uint8_t *p, uint32_t n)
         reload = 1;
         answer(cmd, 0, 0);
         break;
-    default: break;                     /* the engine has nothing there */
+    default: slot_msg(cmd, p, n); break; /* else the engine has nothing there */
     }
 }
 
@@ -725,7 +946,8 @@ static void on_transfer(const uint8_t *data, int len, int flag)
         uint32_t size = WORK_MAX;
         if (n == 0 || lzo1x_decompress(data + at + 8, n, in, &size) != 0)
             size = 0;                   /* as the original: it carries on with whatever came out */
-        if ((cmd >> 24 & 0xf) == 0xf)
+        uint32_t group = cmd >> 24 & 0xf;
+        if (group == 0xf || group == 4 || group == 8)
             dispatch(cmd, in, size);
         at += (int)n + 8;
     }
@@ -744,6 +966,13 @@ void box_msgs_feed(const uint8_t *buf, int n)
 void box_msgs_poll(void)
 {
     link_poll();
+}
+
+int box_msgs_slots_changed(void)
+{
+    int was = slots_changed;
+    slots_changed = 0;
+    return was;
 }
 
 int box_msgs_reload(void)

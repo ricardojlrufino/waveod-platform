@@ -1442,6 +1442,10 @@ class Api:
                      samples=[round(v, 6) for v in IRS.unpack(slots[i]['data'])] if slots[i] else None)
                 for i in range(IRS.SLOTS)]
 
+    def _at48(self):
+        """the GP-150's engine holds its IRs at 48 kHz, 2048 samples"""
+        return self._call(lambda p: p.info()['engine'] == 'gp150')
+
     def pick_ir(self):
         """a .wav the user picks, converted as the slot would hold it (ir_preview), or None when cancelled"""
         path = self._ask_path(False, file_types('ir'), 'irs')
@@ -1450,7 +1454,7 @@ class Api:
     def ir_preview(self, path, normalize=False):
         """a .wav as a slot would hold it: dict(path, file, name, samples, and what was done: irs.convert)"""
         try:
-            x, info = IRS.convert(path, bool(normalize))
+            x, info = IRS.convert(path, bool(normalize), self._at48())
         except (ValueError, OSError, struct.error) as e:
             raise RuntimeError('%s: %s' % (os.path.basename(path), e)) from None
         return dict(info, path=path, file=os.path.basename(path), name=IRS.default_name(path),
@@ -1458,7 +1462,7 @@ class Api:
 
     def write_ir(self, slot, path, name, normalize=False):
         """a .wav into user IR slot `slot` under `name` (the slot's IR is replaced); the slots afterwards"""
-        x, _ = IRS.convert(path, bool(normalize))
+        x, _ = IRS.convert(path, bool(normalize), self._at48())
         data = IRS.pack(x)
         n = str(name).strip()[:IRS.NAME_MAX] or IRS.default_name(path)
         self._call(lambda p: p.write_ir(int(slot), n, data))

@@ -1,7 +1,7 @@
-import { openWebSocket } from '/media/ricardo/Work/Testes/Matribox1_WebController/Fw_RevEng/GP-150_V1.1.1/linux-gp150/waveod-tvbox/studio-web/src/transport/websocket.ts';
-import { Link } from '/media/ricardo/Work/Testes/Matribox1_WebController/Fw_RevEng/GP-150_V1.1.1/linux-gp150/waveod-tvbox/studio-web/src/proto/link.ts';
-import { Pedal } from '/media/ricardo/Work/Testes/Matribox1_WebController/Fw_RevEng/GP-150_V1.1.1/linux-gp150/waveod-tvbox/studio-web/src/proto/pedal.ts';
-import { Preset } from '/media/ricardo/Work/Testes/Matribox1_WebController/Fw_RevEng/GP-150_V1.1.1/linux-gp150/waveod-tvbox/studio-web/src/proto/wvpreset.ts';
+import { openWebSocket } from '../../src/transport/websocket.ts';
+import { Link } from '../../src/proto/link.ts';
+import { Pedal } from '../../src/proto/pedal.ts';
+import { Preset } from '../../src/proto/wvpreset.ts';
 const t = await openWebSocket('ws://127.0.0.1:18772/');
 const p = new Pedal(new Link(t, 20000));
 const names = async (a: number, b: number) => (await p.presets()).slice(a, b + 1).map((x) => `${x.name}[${x.origin}]`).join(' | ');

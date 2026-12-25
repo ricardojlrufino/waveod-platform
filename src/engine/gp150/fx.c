@@ -599,36 +599,44 @@ static const char *name_in(int menu, int i)
 
 const char *gp_fx_model_name(int b, int i) { return name_in(menu_of[b], i); }
 
-const char *gp_fx_model_type(int b, int i)
+static const char *type_in(int menu, int i)
 {
-    if (USER_IR(menu_of[b], i))
+    if (USER_IR(menu, i))
         return "User IR";
-    if (menu_of[b] == MENU_CAB)                 /* 30 guitar cabinets, then the acoustic bodies */
+    if (menu == MENU_CAB)                       /* 30 guitar cabinets, then the acoustic bodies */
         return i >= ncab ? "USER IR" : i < 30 ? T(MSG_SETTINGS_IN_GUITAR) : T(MSG_GP150_ACOUSTIC);
-    const char *type = entry_text(models[menu_of[b]][i], 2);
+    const char *type = entry_text(models[menu][i], 2);
     return type[0] == '/' ? "Volume" : type;             /* the only one of VOL */
 }
 
+const char *gp_fx_model_type(int b, int i) { return type_in(menu_of[b], i); }
+
 /* the cabinets share CAB IR's id: theirs is the position in the bank */
-uint32_t gp_fx_model_id(int b, int i)
+static uint32_t id_in(int menu, int i)
 {
 #ifdef WAVEOD_LINUX
-    if (USER_IR(menu_of[b], i))                 /* by its number: stays when others come and go */
+    if (USER_IR(menu, i))                       /* by its number: stays when others come and go */
         return 0x100u + (uint32_t)ir_slot(i - factory_cabs);
 #else
-    if (menu_of[b] == MENU_NS)
+    if (menu == MENU_NS)
         return NAM_ID + user_nam[i];
 #endif
-    if (menu_of[b] == MENU_CAB)
+    if (menu == MENU_CAB)
         return i < ncab ? (uint32_t)i : USER_IR_ID + user_ir[i - ncab];
-    return id_of(models[menu_of[b]][i]);
+    return id_of(models[menu][i]);
 }
 
+uint32_t gp_fx_model_id(int b, int i) { return id_in(menu_of[b], i); }
+
+/* the original's id of a cabinet, a user IR's included */
 uint32_t gp_fx_cab_id(int i)
 {
 #ifdef WAVEOD_LINUX
     if (i >= factory_cabs && i < nmodels[MENU_CAB])
         return 0x0a100000u + (uint32_t)ir_slot(i - factory_cabs) - 1u;
+#else
+    if (i >= ncab && i < nmodels[MENU_CAB])
+        return 0x0a100000u + user_ir[i - ncab];
 #endif
     const uint8_t *r = (const uint8_t *)(uintptr_t)(CABS + 0x58u + 0x48u * (uint32_t)i);
     return i >= 0 && i < ncab ? *(const uint32_t *)(r + 4) : 0;
@@ -700,14 +708,81 @@ void gp_fx_param(int b, int k, struct gp_param *out)
     }
 }
 
-/* the catalog of the remote editors (box_msgs.c): this engine's lists are read by the block that runs them, so it has none to give */
-int gp_fx_items(int menu) { (void)menu; return 0; }
-int gp_fx_item(int menu, int i, struct gp_item *out) { (void)menu, (void)i, (void)out; return 0; }
+/* ---- the catalogue of the remote editors (box_msgs.c): a menu's models, loaded in a block or not ---------------- */
 
+/* parameter k of an entry's records (as defaults() reads them), 0 past the last */
+static const uint8_t *record_of(const uint8_t *entry, int k)
+{
+    const uint8_t *meta = entry + 0x34;
+    uint32_t nparams = *(const uint16_t *)(meta + 0x12), at = ((const uint32_t *)meta)[5];
+    for (uint32_t i = 0; i < nparams && i < 15; i++) {
+        const uint8_t *p = entry + at + 24 * i;
+        if (p[20] < 15 && !k--)
+            return p;
+    }
+    return 0;
+}
+
+static struct gp_param param_in(const uint8_t *entry, const uint8_t *p)
+{
+    const float *f = (const float *)p;
+    return (struct gp_param){ .name = (const char *)(entry + *(const uint32_t *)p), .min = f[1], .max = f[2],
+                              .step = f[3], .value = f[4] };
+}
+
+int gp_fx_items(int menu) { return menu >= 0 && menu < GP_MENUS ? nmodels[menu] : 0; }
+
+int gp_fx_item(int menu, int i, struct gp_item *out)
+{
+    if (i < 0 || i >= gp_fx_items(menu))
+        return 0;
+    const uint8_t *entry = entry_in(menu, i), *p;
+    out->name = name_in(menu, i);
+    out->type = type_in(menu, i);
+    out->id = menu == MENU_CAB ? gp_fx_cab_id(i) : id_in(menu, i);      /* as gp_app_remote_model takes it */
+    out->cost = *(const uint16_t *)(entry + 0x44);
+    out->n = 0;
+    while (out->n < GP_PARAMS_MAX && out->n < GP_KNOBS && (p = record_of(entry, out->n)) != 0) {
+        struct gp_param q = param_in(entry, p);
+        out->param[out->n].name = q.name;
+        out->param[out->n].min = q.min;
+        out->param[out->n].max = q.max;
+        out->param[out->n].step = q.step;
+        out->param[out->n].def = q.value;
+        out->param[out->n].knob = p[20];
+        out->param[out->n++].sync = p[22];
+    }
+    for (int k = 0; k < out->n; k++) {          /* the record's sync names a knob of the module; here a parameter is its place */
+        uint8_t sync = out->param[k].sync, to = 0;
+        for (int j = 0; sync && j < out->n; j++)
+            if (out->param[j].knob == (sync & 15))
+                to = (uint8_t)((sync & 0xf0) | j);
+        out->param[k].sync = to;
+    }
+    return 1;
+}
+
+/* the model with this id (else the one at `index`), looked at without loading it */
 int gp_fx_peek(int menu, int index, uint32_t id, struct gp_peek *out)
 {
-    (void)menu, (void)index, (void)id, (void)out;       /* the pedal's records are read by the block that runs them */
-    return 0;
+    int n = gp_fx_items(menu), at = -1;
+    if (menu == MENU_CAB)
+        at = index >= 0 && index < n ? index : -1;
+    for (int i = 0; at < 0 && i < n; i++)
+        if (id_in(menu, i) == id)
+            at = i;
+    if (at < 0 && index >= 0 && index < n)
+        at = index;
+    if (at < 0)
+        return 0;
+    const uint8_t *entry = entry_in(menu, at), *p;
+    out->name = name_in(menu, at);
+    out->n = 0;
+    while (out->n < GP_PARAMS_MAX && out->n < GP_KNOBS && (p = record_of(entry, out->n)) != 0) {
+        out->knob[out->n] = p[20];
+        out->param[out->n++] = param_in(entry, p);
+    }
+    return 1;
 }
 
 int gp_fx_param_knob(int b, int k) { return k >= 0 && k < nshown[b] ? shown[b][k][20] : -1; }

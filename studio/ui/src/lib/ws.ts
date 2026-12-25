@@ -1,20 +1,27 @@
 // The page without the Python app: it talks to waveod-desktop (or anything that answers waveod's editor protocol
-// over a WebSocket) with studio-web's client. The files it needs are picked and converted in the browser.
+// over a WebSocket), or to the GP-150 pedal over Web MIDI, with studio/web's client. The files it needs are picked
+// and converted in the browser.
 // What this backend does not answer is not offered by the screens (store.svelte.ts `limited`).
 
 import type { Backend } from './api';
 import type { MarketAnswer } from './api';
 import type { CloneSlot, IrFile, IrSlot, LinkStatus, NamFile, PresetDetail, PresetFile , T3kKind, T3kState } from './types';
-import { openWebSocket } from '../../../../studio-web/src/transport/websocket.ts';
-import { Link } from '../../../../studio-web/src/proto/link.ts';
-import { Pedal } from '../../../../studio-web/src/proto/pedal.ts';
-import { Preset, ROUTE, SCENES, CONTROLS, SLOTS, preset_label } from '../../../../studio-web/src/proto/wvpreset.ts';
-import { SLOTS as IR_SLOTS, pack, unpack } from '../../../../studio-web/src/proto/irs.ts';
-import { T3K_OP } from '../../../../studio-web/src/proto/pedal.ts';
+import { openWebSocket } from '../../../web/src/transport/websocket.ts';
+import { openMidi } from '../../../web/src/transport/webmidi.ts';
+import type { Transport } from '../../../web/src/transport/types.ts';
+import { Link } from '../../../web/src/proto/link.ts';
+import { Pedal } from '../../../web/src/proto/pedal.ts';
+import { Preset, ROUTE, SCENES, CONTROLS, SLOTS, preset_label } from '../../../web/src/proto/wvpreset.ts';
+import { SLOTS as IR_SLOTS, pack, unpack } from '../../../web/src/proto/irs.ts';
+import { T3K_OP } from '../../../web/src/proto/pedal.ts';
 import { t } from './i18n.svelte';
-import { convertIr, findLite, namCapture, slotName } from '../../../../studio-web/src/proto/media.ts';
+import { installedVfx, readVfx, splitContainer, vfxSlotsFor } from '../../../web/src/proto/vfx.ts';
+import { convertIr, findLite, namCapture, slotName } from '../../../web/src/proto/media.ts';
 
 const RETRY_MS = 1000;
+
+/** what the page talks to: how to open it, and how the screens name it */
+interface Peer { transport: 'desktop' | 'midi'; name: string; where: string; open: () => Promise<Transport> }
 const CLONE_KINDS = ['—', 'Factory', 'NAM 44.1 kHz', 'NAM 48 kHz', 'NAM (?)'];
 
 /** a file the user picks, or null when the dialog is closed */
@@ -57,13 +64,17 @@ class DesktopBackend {
   private tried = 0;
   private files = new Map<string, Uint8Array>();    // the picked files, by the "path" the screens pass back
   private erased: { index: number; data: Uint8Array } | null = null;
-  private link: LinkStatus = { phase: 'searching', message: '', transport: 'desktop', attempts: 0, connections: 0,
-                               name: 'waveOD Desktop', version: '', protocol: 0 };
+  private link: LinkStatus;
+  private peer: Peer;
 
-  constructor(private url: string) {}
+  constructor(peer: Peer) {
+    this.peer = peer;
+    this.link = { phase: 'searching', message: '', transport: peer.transport, attempts: 0, connections: 0,
+                  name: peer.name, version: '', protocol: 0 };
+  }
 
   private get p(): Pedal {
-    if (!this.pedal) throw new Error('waveod-desktop is not connected');
+    if (!this.pedal) throw new Error(`${this.peer.name} is not connected`);
     return this.pedal;
   }
 
@@ -73,8 +84,9 @@ class DesktopBackend {
     this.connecting = true;
     this.tried = Date.now();
     this.link = { ...this.link, attempts: this.link.attempts + 1 };
+    let transport: Transport | null = null;
     try {
-      const transport = await openWebSocket(this.url);
+      transport = await this.peer.open();
       const link = new Link(transport);
       transport.onClose(() => {
         link.close();
@@ -86,8 +98,10 @@ class DesktopBackend {
       this.pedal = pedal;
       this.link = { ...this.link, phase: 'connected', message: '', connections: this.link.connections + 1,
                     version: info.version, protocol: info.protocol };
-    } catch {
-      this.link = { ...this.link, phase: 'searching', message: `waveod-desktop: ${this.url}` };
+    } catch (e) {
+      void transport?.close();
+      const why = this.peer.transport === 'midi' && e instanceof Error ? e.message : this.peer.where;
+      this.link = { ...this.link, phase: 'searching', message: `${this.peer.name}: ${why}` };
     } finally {
       this.connecting = false;
     }
@@ -105,7 +119,8 @@ class DesktopBackend {
     return this.link;
   }
   async retry() { this.tried = 0; void this.connect(); }
-  async meters() { return this.pedal ? this.pedal.meters().catch(() => null) : null; }
+  /** the pedal does not answer them: asking would only hold the queue until the timeout */
+  async meters() { return this.pedal && this.peer.transport === 'desktop' ? this.pedal.meters().catch(() => null) : null; }
   async progress() { return null; }
 
   async hello() {
@@ -194,7 +209,7 @@ class DesktopBackend {
       slot: i, name: slots[i]?.name || names[i], used: !!slots[i], samples: slots[i] ? unpack(slots[i]!.data) : null }));
   }
   /** whether the program runs at 48 kHz: its block of 64 samples lasts 1.33 ms, not 1.45 */
-  private async at48() { return (await this.p.meters()).period_ms < 1.4; }
+  private async at48() { return (await this.p.info()).engine === 'gp150' || (await this.p.meters()).period_ms < 1.4; }
   async irPreview(path: string, normalize: boolean): Promise<IrFile> {
     const file = path.slice(path.indexOf('/') + 1);
     return { ...convertIr(this.kept(path), normalize, await this.at48()), path, file, name: slotName(file) };
@@ -259,9 +274,19 @@ class DesktopBackend {
   async importVfx() {
     const f = await this.pick('.vfx');
     if (!f) return null;
-    await this.p.vfx_import(f.data);
+    if (this.peer.transport === 'midi') await this.installVfx(f.data);
+    else await this.p.vfx_import(f.data);
     return f.file;
   }
+  /** the GP-150: the container into slots (in parts when larger than one), then the pedal restarts to list it */
+  private async installVfx(file: Uint8Array) {
+    const c = readVfx(file), parts = splitContainer(c);
+    const id = new DataView(c.buffer, c.byteOffset, c.byteLength).getUint32(36, true);
+    const slots = vfxSlotsFor(await this.p.vfx_slots(), c[34], id, parts.length);
+    for (let i = 0; i < parts.length; i++) await this.p.vfx_write(slots[i], parts[i]);
+    await this.p.vfx_reload();
+  }
+  async vfxInstalled() { return installedVfx(await this.p.vfx_slots()); }
   async pickIr() {
     const f = await this.pick('.wav');
     return f ? this.irPreview(f.path, false) : null;
@@ -303,14 +328,27 @@ class DesktopBackend {
 }
 
 export function desktopBackend(url: string): Backend {
-  const backend = new DesktopBackend(url);
+  return backendFor({ transport: 'desktop', name: 'waveOD Desktop', where: url, open: () => openWebSocket(url) });
+}
+
+/** the GP-150 pedal on its USB MIDI port; `name` picks another port, or is the WebSocket of the emulated pedal
+ *  (tools/gp150/emu_bridge.py) */
+export function midiBackend(name?: string): Backend {
+  if (name?.startsWith('ws://'))
+    return backendFor({ transport: 'midi', name: 'GP-150 (emulator)', where: name, open: () => openWebSocket(name) });
+  const want = new RegExp(name || 'GP-150', 'i');
+  return backendFor({ transport: 'midi', name: 'GP-150', where: 'USB MIDI', open: () => openMidi(want) });
+}
+
+function backendFor(peer: Peer): Backend {
+  const backend = new DesktopBackend(peer);
   // every other call of the interface: said plainly if something still reaches it
   return new Proxy(backend, {
     get(target, name) {
       const found = Reflect.get(target, name);
       if (typeof found === 'function') return found.bind(target);
       if (found !== undefined || name === 'then') return found;
-      return async () => { throw new Error(`${String(name)}: not available on the desktop`); };
+      return async () => { throw new Error(`${String(name)}: not available on ${peer.name}`); };
     },
   }) as unknown as Backend;
 }

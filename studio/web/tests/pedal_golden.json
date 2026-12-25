@@ -20,6 +20,7 @@
 "presets": 240,
 "active": 7,
 "modified": true,
+"engine": "qme200",
 "store": {
 "sectors": 64,
 "used": 30,

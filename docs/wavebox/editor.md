@@ -4,7 +4,7 @@ The box runs the GP-150's engine and effects (`gp_app`, `chain_prog`, `vfx.c`), 
 the group 0xF of `src/editor/wv_msgs.c`, the one waveod Studio uses with the QME-200: SysEx packets with LZO payloads
 (`editor/link.c`), presets in waveod's format (`fw/wv_preset.h`). No Valeton Suite frames are involved.
 
-    page (studio-web)  --WebSocket, one SysEx packet a message-->  net/ws.c --usb_midi_*--> editor/link.c
+    page (studio/web)  --WebSocket, one SysEx packet a message-->  net/ws.c --usb_midi_*--> editor/link.c
                                                                                                --> engine/gp150/box_msgs.c --> gp_app, vfx.c
 
 `--ws [ADDR:]PORT [--ws-origin ORIGIN]` turns it on (off otherwise; the loopback if no ADDR). There is no password: for any other address give
@@ -39,13 +39,13 @@ out) until the engine has something to say; the QME-200's library (`0D..0F`) doe
 A container is at most 7980 bytes; a larger effect goes in parts, one a slot, as the specification has it (`vfx_write` takes the part's header).
 Not there yet: removing an effect.
 
-## studio-web
+## studio/web
 
 `Pedal` (src/proto/pedal.ts): `info().engine`, `vfx_slots()`, `vfx_about(block, index)`, `vfx_write(slot, container)`, `vfx_reload()`.
 
 ## Tests
 
-- `studio-web/tests/box.e2e.test.ts`: compiles the firmware's server (`box_msgs.c`, `editor/link.c`, `lzo.c`, `ws.c`) with the engine stubbed
+- `studio/web/tests/box.e2e.test.ts`: compiles the firmware's server (`box_msgs.c`, `editor/link.c`, `lzo.c`, `ws.c`) with the engine stubbed
   (`tests/box/harness.c`), and plays it with the Pedal over a real WebSocket. It found two defects of `ws.c` on its way (a full queue dropping the
   link, a frame unmasked twice).
 - By hand, 2026-12-19: `wavebox` (`tools/wavebox/arm64/build-box.sh`) under `qemu-aarch64-static`, `--card none`: info, the 240 presets, get / put /

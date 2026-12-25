@@ -28,6 +28,28 @@ These are in the firmware but **have not been tested**:
 - **Expression pedal and external footswitch** links.
 - **Looper**.
 
+## Editing from the browser
+
+A web page edits the pedal over the same USB cable (Web MIDI: Chrome, Edge or Opera).
+
+```sh
+cd studio/ui && npm install && npm run dev      # then open http://localhost:5173/?midi
+```
+
+- **Chain**: effects (swap, add, remove, move, switch on and off), parameters, routing and saving.
+- **Presets**: rename, move, copy, delete, export and import.
+- **IRs and NAM captures**: send `.wav` and `.nam` (A2-Lite) files to the 20 slots of each.
+- **VFX**: send `.vfx` files with a GP-150 build; the pedal restarts to list them.
+- Not yet: level meters, global settings, deleting a slot, editing over Bluetooth.
+- `?midi=NAME` picks a port whose name is not "GP-150".
+- Without the pedal: [on the graphical emulator](docs/gp150/README.md#the-web-editor-on-the-emulator).
+
+**Mostly tested in the emulator.** On the pedal, only reading has been checked; sending IRs, NAM captures and VFX from
+the page has not.
+
+The messages are those of waveOD's editor ([docs/wavebox/editor.md](docs/wavebox/editor.md), group `0xF`), beside the
+VFX specification's on the same port.
+
 ## Installing new effects (VFX)
 
 Besides the factory effects, the pedal accepts new ones in the VFX format, with no reflashing: they appear in their
@@ -51,7 +73,8 @@ How this firmware handles them: [docs/gp150/vfx.md](docs/gp150/vfx.md).
 This project comes from waveOD, made for another pedal (Sonicake Matribox II Pro). These parts of it **do not work
 on the GP-150 for now**:
 
-- **waveod Studio**, the PC app.
+- **waveod Studio**, the PC app: use the [web editor](#editing-from-the-browser). On Linux it connects with
+  `--port GP-150`, but **never use its firmware update or flash copy** on a GP-150: they are the Matribox's.
 - waveOD's **Pitch and polyphony** effects.
 - waveOD's **Circuit blocks**.
 - waveOD's **Modulation blocks**.

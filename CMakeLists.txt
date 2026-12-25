@@ -115,7 +115,7 @@ if(WAVEOD_FW)
         src/board/gp150/flash.c src/board/qme200/flexspi.c src/board/qme200/fmt.c
         src/board/gp150/bt.c src/board/gp150/bt_link.c src/board/gp150/bt_suite.c
         src/engine/chain_prog.c
-        src/board/gp150/usb.c src/board/qme200/midi_hw.c src/board/gp150/midi_in.c src/board/gp150/suite.c src/engine/gp150/vfx.c src/board/gp150/nam.c src/nam/a2.c src/ui/gp150/gp_slots.c src/board/qme200/usb_dcd.c src/usb/usb_midi.c
+        src/board/gp150/usb.c src/board/qme200/midi_hw.c src/board/gp150/midi_in.c src/board/gp150/suite.c src/engine/gp150/vfx.c src/engine/gp150/box_msgs.c src/editor/link.c src/editor/lzo.c src/board/gp150/nam.c src/nam/a2.c src/ui/gp150/gp_slots.c src/board/qme200/usb_dcd.c src/usb/usb_midi.c
         src/usb/usb_device.c src/usb/usb_audio.c src/usb/usb_desc.c
         ${GP150_UI_SOURCES} src/model/tuner.c src/dsp/pitch.c src/dsp/polytune.c src/dsp/rfft.c src/board/qme200/libm.c
         src/board/gp150/main.c src/board/gp150/rt1062/system.c src/board/gp150/rt1062/clock.c src/board/gp150/rt1062/time.c

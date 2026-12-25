@@ -114,7 +114,11 @@ class Studio {
 
   get online() { return this.link?.phase === 'connected'; }
   /** waveod-desktop over its WebSocket (lib/ws.ts): no pedal hardware, and only what that backend answers */
-  get limited() { return this.link?.transport === 'desktop'; }
+  get limited() { return this.link?.transport === 'desktop' || this.link?.transport === 'midi'; }
+  /** the GP-150 pedal: presets numbered one by one, the letters A-D are its scenes */
+  get numbered() { return this.link?.transport === 'midi'; }
+  /** scene n as the pedal names it */
+  sceneLabel(n: number) { return this.numbered ? 'ABCD'[n] : `C${n + 1}`; }
   /** connected at least once in this window: the screens stay, dimmed, while the pedal is away */
   get everConnected() { return this.loadedFor > 0; }
 
@@ -744,7 +748,7 @@ class Studio {
   }
 
   /** the scene menu's edits (protocol 10; the demonstration has them too) */
-  get canEditScenes() { return (this.hello?.protocol ?? 0) >= 10 || this.link?.transport === 'demonstração'; }
+  get canEditScenes() { return !this.numbered && ((this.hello?.protocol ?? 0) >= 10 || this.link?.transport === 'demonstração'); }
 
   /** a scene button: with the scene menu, the scene plays and edits go to it (as picking it in the pedal's menu) */
   async scene(n: number) {
@@ -1296,6 +1300,7 @@ const EDIT_ERRORS: Record<number, MsgKey> = {
 };
 
 export function presetLabel(i: number) {
+  if (studio.numbered) return String(i + 1).padStart(2, '0');       // the GP-150's screen: 01 .. 240, no banks
   return `${String(Math.floor(i / 4) + 1).padStart(2, '0')}${'ABCD'[i % 4]}`;
 }
 

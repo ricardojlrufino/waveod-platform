@@ -217,7 +217,7 @@ class Pedal:
             raise NotWaveod(tr('py.bad_info'))
         proto, presets, active, dirty = struct.unpack_from('<HHHB', r, 4)
         sectors, used, free, live = struct.unpack_from('<4I', r, 12)
-        return dict(protocol=proto, presets=presets, active=active, modified=bool(dirty),
+        return dict(protocol=proto, presets=presets, active=active, modified=bool(dirty), engine='gp150' if r[11] == 1 else 'qme200',
                     store=dict(sectors=sectors, used=used, free=free, live=live),
                     version=r[28:52].split(b'\0')[0].decode('latin-1'))
 
@@ -490,7 +490,7 @@ class Pedal:
         the chain. This replaces what the slot held."""
         if not 0 <= slot < irs.SLOTS:
             raise PedalError(tr('py.ir_slot_bad', n=slot))
-        if len(data) != irs.DATA_SIZE:
+        if len(data) not in (irs.DATA_SIZE, irs.DATA_SIZE_48):
             raise PedalError(tr('py.ir_size', size=len(data), need=irs.DATA_SIZE))
         nb = name.encode('latin-1', 'replace')[:irs.NAME_MAX]
         payload = struct.pack('<III', slot, 0, sum(data) & 0xffffffff) + nb.ljust(20, b'\0') + bytes(data)

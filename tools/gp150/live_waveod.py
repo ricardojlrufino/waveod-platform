@@ -27,6 +27,7 @@ FEET = {'a': (emu.GPIO3, 2), 'b': (emu.GPIO3, 3), 'p': (emu.GPIO2, 26)}     # fo
 BACK = 'k'                                                 # BACK is on the shift register, as the next five
 SHIFT = {'D': 0, 'T': 1, 'G': 2, 'S': 3, 'E': 4, BACK: 5}   # DRUM, BT, GLOBAL, SAVE, EDIT, BACK
 KEYS = {'Left': 'a', 'Right': 'b', 'space': 'ab', 'Return': 'p', 'BackSpace': BACK}
+AUDIO_MS = 1500                                            # the firmware has started the audio by then
 HOLD_MS = 60                                               # a press lasts at least this long for the firmware
 ENCMAP = {'q': (0, -1), 'w': (0, 1), 'e': (1, -1), 'r': (1, 1), 't': (2, -1), 'y': (2, 1), 'u': (3, -1), 'i': (3, 1)}
 
@@ -55,6 +56,7 @@ class Machine(threading.Thread):
         self.vol = 40
         self.leds = 0x3f                                   # footswitch LEDs, a clear bit is lit
         self.gram, self.frame, self.status, self.stop = None, 0, 'boot...', False
+        self.editor = None                                  # emu_bridge.Bridge: the web editor
 
     def run(self):
         try:
@@ -81,9 +83,12 @@ class Machine(threading.Thread):
                     p.enc[e] += 4 * steps
                 p.pot = self.vol * 4095 // 100
                 p.run(20, sym)
+                if self.editor:
+                    self.editor.tick(p, sym, p.cycles // emu.MS)
                 if 'led_byte' in sym:
                     self.leds = p.uc.mem_read(sym['led_byte'], 1)[0]
-                if not p.reset and p.regs.get(emu.NVIC_ISER, 0) & 1 << 10:
+                # not by NVIC_ISER: the emulation keeps only its last write, and USB's takes the audio's bit away
+                if not p.reset and now >= AUDIO_MS:
                     p.audio_block(sym)
                 del p.writes[:]                            # the log the checks use: not needed here
                 del p.screen.sent[:-1]

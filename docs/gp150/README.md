@@ -12,7 +12,8 @@ describe the Matribox II Pro (QME-200) and do not apply to this pedal unless a G
 Documents:
 
 - [port_notes.md](port_notes.md): the board, boot, update format, buttons and what was proven on the pedal.
-- [interface_plan.md](interface_plan.md): pending work, stages of the interface and the commands.
+- [partial_update.md](partial_update.md): flashing only what changed (seconds instead of minutes), and when not to.
+- [roadmap.md](roadmap.md): pending work, order of work and the stages of the interface.
 - [ui_navigation.md](ui_navigation.md): interface rules.
 - [bluetooth.md](bluetooth.md): the Bluetooth module: SPI link, protocol, what the own firmware does.
 - [suite_protocol.md](suite_protocol.md): the original editor's protocol over USB and BLE.
@@ -40,3 +41,37 @@ Files to put in `.local/gp150/` (`tools/gp150/paths.py` lists them and the envir
 
 `presets.py show` only reads; `presets.py send` **overwrites** the destination preset on the pedal (`001-...prst` goes to
 preset 01, or use `--at 5`).
+
+## Building and testing
+
+From the repository root:
+
+```sh
+P=.local/venv/bin/python; L=.local/gp150
+export ATFE_ROOT=<arm toolchain, ATfE 23.1>
+cmake --build --preset fw --target gp150-min
+$P tools/gp150/pack_waveod.py $L/firmware/GP-150_V1.1.1_base.bin build/fw/gp150-min.elf $L/images/waveod.bin
+$P tools/gp150/emu_waveod.py $L/images/waveod.bin build/fw/gp150-min.elf $L/work/trace.pkl $L/work/trace2.pkl screen.png
+$P -u tools/gp150/flash_pedal.py flash $L/images/waveod.bin --yes --enter     # ~7 min, in the background
+
+# GP-150 screens on the PC (script commands at the top of src/ui/gp150/sim_main.c)
+WAVEOD_HOST_CC=clang-18 cmake --preset host && cmake --build --preset host --target gp150-sim
+./build/host/gp150-sim FOLDER < script
+$P tools/gp150/live_waveod.py $L/images/waveod.bin build/fw/gp150-min.elf    # the real firmware in a window
+$P tools/gp150/web_waveod.py $L/images/waveod.bin build/fw/gp150-min.elf     # the same on a photo of the pedal
+```
+
+### The web editor on the emulator
+
+With nothing flashed: `--editor` makes `web_waveod.py` bridge the page's messages to
+the emulated USB MIDI port (`emu_bridge.py`; a WebSocket on `127.0.0.1`, one SysEx per message, one page at a time).
+
+```sh
+$P tools/gp150/web_waveod.py $L/images/waveod.bin build/fw/gp150-min.elf --editor 8790   # leave it running
+cd studio/ui && npm run dev                                                             # another terminal
+```
+
+Then open <http://localhost:5173/?midi=ws://127.0.0.1:8790> (any free port, the same in both). Page and emulator work
+together; what is saved lasts until the emulator restarts. A change in the firmware needs a new build and image, then a
+restart of the emulator. No sound, and times and DSP load mean nothing; Web MIDI and the USB wire are only checked on the
+pedal. Without a window, `emu_editor.py IMAGE ELF` checks the editor's protocol.

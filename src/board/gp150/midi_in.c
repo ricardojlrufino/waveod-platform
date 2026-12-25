@@ -17,6 +17,7 @@
 #include <string.h>
 #include "board/gp150/board.h"
 #include "board/gp150/suite.h"
+#include "engine/gp150/box_msgs.h"
 #include "platform/midi_hw.h"
 #include "ui/gp150/gp_app.h"
 #include "ui/gp150/gp_presets.h"
@@ -222,7 +223,8 @@ int midi_poll(void)
     static struct channel usb;
     if (!usb_midi_ready() || usb_midi_tx_stalled_ms() > SILENT_MS)
         suite_close(&suite);
-    while ((n = usb_midi_read(in, sizeof in)) > 0)
+    while ((n = usb_midi_read(in, sizeof in)) > 0) {
+        box_msgs_feed(in, n);               /* waveOD's editor takes its own SysEx out of the same bytes */
         for (int i = 0; i < n; i++) {
             uint8_t b = in[i];
             if (b >= 0xf8)                  /* real time bytes may come in the middle of anything */
@@ -244,6 +246,8 @@ int midi_poll(void)
                 frame_len = 0;
             }
         }
+    }
+    box_msgs_poll();
     const uint8_t *part;
     int total, off;
     while (usb_midi_tx_free() >= 2 * PART_MAX + 10 && (n = suite_next(&suite, PART_MAX, &part, &total, &off)) > 0)

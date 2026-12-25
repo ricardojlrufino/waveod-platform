@@ -1,6 +1,8 @@
 // The VFX effects of the GP-150's engine (the pedal and the box), in group 0xF: the messages of engine/gp150/box_msgs.h. The container
 // and its parts are the VFX specification's (vfx-guitar-plugin-spec); here are only the answers that list and install them.
 
+import { crc32 } from './pack.ts';
+
 export const VFX_SLOTS = 150;
 export const VFX_ROOM = 7980;                 // the largest container, or part of one, in a slot
 export const VFX_BLOCKS = ['gate', 'wah', 'drive', 'amp', 'cab', 'eq', 'mod', 'delay', 'reverb'];   // the specification's, 0..8
@@ -84,4 +86,69 @@ export function parseAbout(r: Uint8Array): VfxAbout {
   }
   out.effect = { id: ev.getUint32(0, true), cost: e[5], name, type, knobs };
   return out;
+}
+
+const HEADER = 64, PART_HEADER = 80, MAX_PARTS = 8;
+
+/** the container a `.vfx` file holds for the GP-150 */
+export function readVfx(file: Uint8Array): Uint8Array {
+  let doc: { format?: string; builds?: { target?: string; abi?: unknown; binary?: { data?: string } }[] };
+  try { doc = JSON.parse(new TextDecoder().decode(file)); } catch { throw new Error('not a .vfx file'); }
+  if (!Array.isArray(doc?.builds)) throw new Error('not a .vfx file');
+  const data = doc.builds.find((b) => b.target === 'gp150' && Number(b.abi) === 1)?.binary?.data;
+  if (!data) throw new Error('this .vfx file has no build for the GP-150');
+  const out = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+  if (out.length <= HEADER || latin(out, 0, 4) !== 'VFX\0') throw new Error('not a VFX container');
+  return out;
+}
+
+const latin = (b: Uint8Array, at: number, n: number) => String.fromCharCode(...b.subarray(at, at + n));
+
+/** a container as it goes into slots: itself, or its parts (spec/06-container.md) when it is larger than one */
+export function splitContainer(c: Uint8Array): Uint8Array[] {
+  if (c.length <= VFX_ROOM) return [c];
+  const room = (VFX_ROOM - PART_HEADER) & ~3, count = Math.ceil(c.length / room);
+  if (count > MAX_PARTS) throw new Error(`the effect is too large: ${c.length} bytes`);
+  const whole = new DataView(c.buffer, c.byteOffset, c.byteLength).getUint32(12, true);
+  return Array.from({ length: count }, (_, i) => {
+    const data = c.subarray(i * room, (i + 1) * room), out = new Uint8Array(PART_HEADER + data.length), v = new DataView(out.buffer);
+    out.set(c.subarray(0, HEADER));
+    out.set([0x56, 0x46, 0x58, 0x50]);                  // VFXP
+    v.setUint16(4, 1, true);
+    v.setUint16(6, PART_HEADER, true);
+    v.setUint32(8, out.length, true);
+    v.setUint32(12, 0, true);
+    out[HEADER] = i;
+    out[HEADER + 1] = count;
+    v.setUint32(68, c.length, true);
+    v.setUint32(72, whole, true);
+    out.set(data, PART_HEADER);
+    v.setUint32(12, crc32(out), true);
+    return out;
+  });
+}
+
+export interface PedalVfx { id: number; block: number; name: string; slots: number[]; complete: boolean }
+
+/** the slots in use, one entry per effect */
+export function installedVfx(s: VfxSlots): PedalVfx[] {
+  const by = new Map<string, PedalVfx & { have: Set<number>; need: number }>();
+  for (const x of s.slots) {
+    if (x.state === 'empty' || x.id === undefined) continue;
+    const key = `${x.block}:${x.id}`;
+    const e = by.get(key) ?? { id: x.id, block: x.block!, name: x.name ?? '', slots: [], complete: false, have: new Set<number>(), need: 1 };
+    e.slots.push(x.slot);
+    if (x.state === 'whole') e.complete = true;
+    else { e.have.add(x.part!); e.need = x.parts!; }
+    by.set(key, e);
+  }
+  return [...by.values()].map(({ have, need, ...e }) => ({ ...e, complete: e.complete || have.size >= need }));
+}
+
+/** the slots for `n` writes of an effect: the ones it already has (a new version takes its place), then empty ones */
+export function vfxSlotsFor(s: VfxSlots, block: number, id: number, n: number): number[] {
+  const own = s.slots.filter((x) => x.state !== 'empty' && x.id === id && x.block === block);
+  const free = [...own, ...s.slots.filter((x) => x.state === 'empty')].slice(0, n).map((x) => x.slot);
+  if (free.length < n) throw new Error('the pedal has no free VFX slot left');
+  return free;
 }

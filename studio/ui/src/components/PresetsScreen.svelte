@@ -149,7 +149,7 @@
     <div class="banks" bind:this={list} onkeydown={key} class:picking={!!studio.placing}>
       {#each shownBanks as { b, row } (b)}
         <div class="bank">
-          <span class="num" aria-hidden="true">{String(b + 1).padStart(2, '0')}</span>
+          <span class="num" aria-hidden="true">{studio.numbered ? '' : String(b + 1).padStart(2, '0')}</span>
           {#each row as p (p.index)}
             {@const d = studio.details[p.index]}
             {@const vacant = isVacant(p)}
@@ -162,7 +162,7 @@
                     ondragover={(e) => dragOver(e, p.index)} ondragleave={() => (over = -1)} ondrop={(e) => drop(e, p.index)}
                     onclick={() => choose(p.index)} ondblclick={() => !studio.placing && studio.activate(p.index)}>
               <span class="top">
-                <span class="fs">{'ABCD'[p.index % 4]}</span>
+                <span class="fs">{studio.numbered ? presetLabel(p.index) : 'ABCD'[p.index % 4]}</span>
                 <span class="name">{vacant ? t('presets.vacant') : p.name || t('ctl.unnamed')}</span>
                 {#if p.active}
                   <span class="live" title={studio.rig?.dirty ? t('presets.live_dirty') : t('presets.live')}
