@@ -13,7 +13,6 @@ import json
 import os
 import re
 import secrets
-import select
 import sys
 import threading
 import urllib.parse
@@ -51,11 +50,20 @@ def build_of(data):
 
 
 # ------------------------------------------------------------------------------------------------------ the seal
+def key_of(ident):
+    return hmac.new(ident, b'waveod-vfx-1', hashlib.sha256).digest()
+
+
 def machine_key():
+    if sys.platform == 'win32':                 # what os_windows.c reads
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r'SOFTWARE\Microsoft\Cryptography', 0,
+                            winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as k:
+            return key_of(winreg.QueryValueEx(k, 'MachineGuid')[0].encode())
     for path in ('/etc/machine-id', '/var/lib/dbus/machine-id'):
         try:
             with open(path, 'rb') as f:
-                return hmac.new(f.read().strip(), b'waveod-vfx-1', hashlib.sha256).digest()
+                return key_of(f.read().strip())
         except OSError:
             pass
     raise Error('no_machine_id')
@@ -162,8 +170,6 @@ class Receiver:
 def main():
     receiver, line = None, b''
     while True:
-        if not select.select([0], [], [], 1.0)[0]:
-            continue
         data = os.read(0, 4096)
         if not data:
             return

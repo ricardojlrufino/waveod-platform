@@ -14,6 +14,7 @@
 #include "fw/library.h"
 #include "json.h"
 #include "media.h"
+#include "os.h"
 #include "nam/capture.h"
 #include "platform/audio.h"
 #include "sdk/wvfx.h"
@@ -103,7 +104,7 @@ uint32_t media_signature(uint32_t h, const char *dir, const char *ext)
         struct stat st;
         if (stat(list[i].path, &st))
             continue;
-        uint64_t what[3] = { (uint64_t)st.st_size, (uint64_t)st.st_mtim.tv_sec, (uint64_t)st.st_mtim.tv_nsec };
+        uint64_t what[2] = { (uint64_t)st.st_size, os_changed(&st) };
         h = crc32(crc32(h, (const uint8_t *)list[i].path, (uint32_t)strlen(list[i].path) + 1), (const uint8_t *)what, sizeof what);
     }
     return h;

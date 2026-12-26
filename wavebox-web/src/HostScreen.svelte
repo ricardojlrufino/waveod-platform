@@ -196,6 +196,9 @@
         <div class="row">
           <button class="primary" disabled={!chosen || !!s.playing} onclick={() => run('run 1')}>{say('host_start')}</button>
           <button disabled={!s.playing} onclick={() => run('run 0')}>{say('host_stop')}</button>
+          {#if s.card.startsWith('asio:') || s.out_card.startsWith('asio:')}
+            <button disabled={!s.playing} onclick={() => run('panel')}>{say('host_panel')}</button>
+          {/if}
         </div>
         <p role="status">{status}</p>
         {#if fault}<p class="error" role="alert">{fault}</p>{/if}

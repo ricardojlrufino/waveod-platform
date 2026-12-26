@@ -1,7 +1,7 @@
 # waveod-desktop: waveOD as a PC program
 
 waveOD running on a PC: the same **rig** as the pedal (presets, series / parallel / dual, lanes, scenes, controls,
-modulators), edited by a page over a WebSocket with waveOD's editor protocol. x86-64 Linux only for now. How it relates to
+modulators), edited by a page over a WebSocket with waveOD's editor protocol. x86-64 Linux, and Windows (being tried). How it relates to
 the other targets: [targets.md](../../waveod/docs/targets.md).
 
 ## Two sample rates
@@ -109,6 +109,32 @@ added or removed.
   `/etc/security/limits.conf`; without it the program says so and the audio may drop out under load.
 - Least CPU: x86-64-v3 (AVX2). For another one, `-DWAVEOD_DESKTOP_ARCH=x86-64-v2`.
 
+## Windows
+
+`WaveBOX.exe` is built on Linux by MinGW-w64 (`apt install mingw-w64`), one file without DLLs; the page goes in `web/` beside
+it, and the helpers of TONE3000 and of the marketplace in `t3k/`, which need Python 3 (`python/python.exe` beside the program,
+or the one that is installed).
+
+```
+cmake --preset windows -DASIO_SDK=/path/to/asio && cmake --build --preset windows
+```
+
+- **ASIO** is the way to play: an input and an output of one driver, on one clock. `--card "asio:NAME"`, or **NAME (ASIO)** in
+  Audio and files, where choosing it on one side takes the other along. The buffer asked for is the size the driver takes that is
+  nearest to (`periods` - 1) x 64 samples, and the driver holds two. **Driver settings** opens the driver's own window.
+- Without it there are Windows' own devices (WASAPI, shared, through miniaudio), with more delay.
+- The settings are in `%APPDATA%\waveod-desktop`, the store and the folders in `%LOCALAPPDATA%\waveod-desktop`. The store is the
+  same file as on Linux. An effect installed from the marketplace is sealed to the computer: it is installed again on another.
+- **The ASIO SDK is not in this repository.** `ASIO_SDK` is the folder of https://github.com/audiosdk/asio; without it the program
+  is built with WASAPI only. The SDK has two licences: under the GPL 3 the program that is given to others has to be under
+  it too; under Steinberg's own, an agreement has to be signed before publishing. Neither was chosen yet: a build with ASIO is
+  not to be distributed until then.
+- Tried on Windows 11 in VirtualBox with the GP-150 and Valeton's ASIO driver, where it plays; the delay was not measured there.
+  Under wine, with a pretend ASIO driver that plays into its own input, the round trip was the expected one with buffers of 64
+  to 512 samples. The helpers were not tried on Windows.
+- Started from its icon it writes what it does to `%LOCALAPPDATA%\waveod-desktop\log.txt`: the lines `asio:` say what a driver
+  answered.
+
 ## The window
 
 The program's window is the web editor, opened when the program starts, without tabs or address bar.
@@ -164,8 +190,11 @@ stack, over a platform layer of its own in `src/platform/desktop/`:
 | `flash.c` | the flash in a file, with a minimal effect library and an IR directory, both generated there |
 | `storage.c` | the files chosen: kept, watched, read again |
 | `media.c` | the folders' cabinets, IRs and NAM captures, in memory |
-| `audio.c` | ALSA; a thread in the place of the DMA interrupt |
-| `audio_mini.c` | the same devices through miniaudio (`--audio miniaudio`), being tried; ALSA is the default |
+| `audio.c` | the engine's blocks in the place of the DMA interrupt, over the devices of `audio_dev.h` |
+| `audio_alsa.c` | ALSA (Linux) |
+| `windows/audio_asio.cpp` | ASIO (Windows) |
+| `os_linux.c`, `os_windows.c` | what each system does its own way (`os.h`); `child_windows.c` and `windows/` are the rest of Windows' |
+| `audio_mini.c` | miniaudio: Windows' own devices (WASAPI), and `--audio miniaudio` on Linux |
 | `latency_test.c` | `--latency-test`: the round trip of the chosen devices |
 | `host.c` | the Audio and files screen's commands |
 | `audio_settings.c` | the cards there are and the settings file |

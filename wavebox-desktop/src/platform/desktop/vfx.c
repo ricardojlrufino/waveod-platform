@@ -17,6 +17,7 @@
 #include "fw/bytes.h"
 #include "fw/crc32.h"
 #include "json.h"
+#include "os.h"
 #include "platform/linux/a64load.h"
 #include "sdk/wvfx.h"
 
@@ -141,15 +142,7 @@ static uint8_t *unseal(const uint8_t *file, size_t size, uint32_t *len)
     char id[128] = "";
     uint8_t key[32], sum[32], block[32];
     struct hmac start, h;
-    FILE *f = fopen("/etc/machine-id", "r");
-    if (!f)
-        f = fopen("/var/lib/dbus/machine-id", "r");
-    if (f) {
-        if (!fgets(id, sizeof id, f))
-            id[0] = 0;
-        fclose(f);
-    }
-    id[strcspn(id, " \r\n")] = 0;
+    os_machine_id(id, sizeof id);
     if (size <= HEAD + TAG || !id[0])
         return 0;
     hmac_key(&h, id, strlen(id));

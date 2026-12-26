@@ -8,6 +8,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #include "child.h"
+#include "os.h"
 
 int child_running(const struct child *c) { return c->pid > 0; }
 
@@ -31,24 +32,13 @@ void child_stop(struct child *c)
         c->state[0] = 0;
 }
 
-/* t3k/`name` beside the program */
-static const char *script_path(const char *name)
-{
-    static char path[1024];
-    ssize_t n = readlink("/proc/self/exe", path, sizeof path - 64);
-    char *slash = n > 0 ? (path[n] = 0, strrchr(path, '/')) : 0;
-    if (!slash)
-        return 0;
-    snprintf(slash, 64, "/t3k/%s", name);
-    return access(path, R_OK) ? 0 : path;
-}
-
 const char *child_start(struct child *c, const char *script, const char *a, const char *b)
 {
-    const char *path = script_path(script);
+    char name[64], path[1024];
     int in[2], out[2];
     child_stop(c);
-    if (!path)
+    snprintf(name, sizeof name, "t3k/%s", script);
+    if (os_beside(path, sizeof path, name))
         return "its helper is not beside the program";
     if (!c->state && !((c->state = calloc(1, CHILD_MAX)) && (c->reading = malloc(CHILD_MAX))))
         return "out of memory";
@@ -100,17 +90,5 @@ int child_poll(struct child *c)
     if (n < 0)
         return 0;
     c->have += (uint32_t)n;
-    int got = 0;
-    char *nl;
-    while ((nl = memchr(c->reading, '\n', c->have))) {
-        uint32_t line = (uint32_t)(nl - c->reading);
-        memcpy(c->state, c->reading, line);
-        c->state[c->len = line] = 0;
-        got = 1;
-        c->have -= line + 1;
-        memmove(c->reading, nl + 1, c->have);
-    }
-    if (c->have == CHILD_MAX - 1)
-        c->have = 0;
-    return got;
+    return child_lines(c);
 }

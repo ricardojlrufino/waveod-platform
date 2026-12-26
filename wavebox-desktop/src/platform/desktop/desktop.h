@@ -34,6 +34,7 @@ void desktop_audio_current(struct desktop_audio *o);
    runs on without a card and desktop_audio_error says why */
 void desktop_audio_apply(const struct desktop_audio *o);
 void desktop_audio_end(void);
+void desktop_audio_panel(void);                 /* the settings window of the driver that is open (ASIO's) */
 /* 1 = close the devices and leave them free (the engine and the editor go on), 0 = open them again */
 void desktop_audio_stop(int stop);
 int desktop_audio_stopped(void);
@@ -57,12 +58,15 @@ void desktop_audio_levels(float *in, float *out, float *worst_us);
 #define DESKTOP_CARDS_MAX 16
 struct desktop_card { char id[200], name[120]; };
 int desktop_cards(int output, struct desktop_card *list, int max);
+void desktop_cards_names(char *out, size_t size);        /* a text that changes when a card comes or goes: cheap */
 /* the options kept in `file` over `o`, each left as it is when the file does not have it; one of them by its name there
    (audio_settings.c) */
 void desktop_settings_load(const char *file, struct desktop_audio *o);
 void desktop_settings_set(struct desktop_audio *o, const char *key, const char *value);
 /* out_card from a card that names both ("pulse:OUTPUT,INPUT", or one card's name) */
 void desktop_settings_split(struct desktop_audio *o);
+/* ASIO records and plays through one driver: what was chosen in `o`, no longer `was`, takes the other side with it */
+void desktop_settings_pair(struct desktop_audio *o, const struct desktop_audio *was);
 void desktop_settings_save(const char *file, const struct desktop_audio *o);
 
 /* the web editor's files over HTTP on 127.0.0.1:port (web.c); 0 = ok */

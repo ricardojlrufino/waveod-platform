@@ -18,6 +18,10 @@
 #include "fw/library.h"
 #include "platform/flash.h"
 
+#ifndef O_BINARY
+#define O_BINARY 0              /* Windows': the bytes as they are */
+#endif
+
 #define IR_AREA (FLASH_USER_IR_FS - FLASH_IR_LIBRARY)   /* the factory's cabinets and their directory */
 
 int ext_rate = 48000;
@@ -113,7 +117,7 @@ static int keep(uint32_t offset, uint32_t len);
 int desktop_flash_open(const char *path, int rate)
 {
     struct stat st;
-    fd = open(path, O_RDWR | O_CREAT, 0644);
+    fd = open(path, O_RDWR | O_CREAT | O_BINARY, 0644);
     if (fd < 0 || fstat(fd, &st)) {
         perror(path);
         return -1;

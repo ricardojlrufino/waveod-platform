@@ -36,7 +36,7 @@ editor's client: `npm test` there.
 | **waveOD** | Sonicake Matribox II Pro (QME-200) | Open firmware: its own interface, effect engine and PC app (waveod Studio) | [README.waveod.md](waveod/README.waveod.md) |
 | **VFX GP-150** | Valeton GP-150 | Alternative firmware: factory effects in a free chain, your IRs, NAM captures and VFX effects | [README.gp150.md](waveod-gp150/README.gp150.md) |
 | **wavebox** | A TV box (Linux, aarch64) with a touch panel | The GP-150's engine as a Linux program | [README.wavebox.md](wavebox/README.wavebox.md) |
-| **waveod-desktop** | An x86-64 Linux PC | waveOD as a PC program, using the PC's sound devices | [docs/desktop.md](wavebox-desktop/docs/desktop.md) |
+| **waveod-desktop** | An x86-64 PC (Linux; Windows being tried) | waveOD as a PC program, using the PC's sound devices | [docs/desktop.md](wavebox-desktop/docs/desktop.md) |
 
 There are two effect engines. The **waveOD rig** runs on the Matribox and on the desktop; the **GP-150 engine** runs on
 the GP-150 and on the wavebox. Presets have the same stored format everywhere, but each engine names its own effects, so
@@ -101,7 +101,7 @@ studio/ui  ->  wavebox-web  ->  WebSocket (network)  ->  wavebox: src/net/ws.c -
 ## waveod-desktop
 
 waveOD running on a PC: the same rig as the pedal (presets, series, parallel and dual chains, lanes, scenes,
-modulators), playing through the PC's sound devices. x86-64 Linux only for now.
+modulators), playing through the PC's sound devices. x86-64 Linux; a Windows build is being tried.
 
 Needs CMake 3.25+, Ninja, a C compiler, `libasound2-dev` and Node.js 20+.
 

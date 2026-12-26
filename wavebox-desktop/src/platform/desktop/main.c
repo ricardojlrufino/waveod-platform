@@ -1,6 +1,6 @@
 /*
- * waveod-desktop: waveod as a program of a PC (x86-64 Linux), without the factory's effects: the built-in blocks, the NAM
- * captures and the user IRs, run by the pedal's own rig (model/rig.c) and edited by a page over a WebSocket (net/ws.h)
+ * waveod-desktop: waveod as a program of a PC (x86-64, Linux or Windows), without the factory's effects: the built-in
+ * blocks, the NAM captures and the user IRs, run by the pedal's own rig (model/rig.c) and edited by a page over a WebSocket (net/ws.h)
  * with the pedal's protocol. app/app.c without the screen, the panel and the USB.
  */
 #define _GNU_SOURCE
@@ -12,6 +12,7 @@
 #include <string.h>
 #include <unistd.h>
 #include "desktop.h"
+#include "os.h"
 #include "storage.h"
 #include "t3k.h"
 #include "market.h"
@@ -57,25 +58,18 @@ static void stop(int sig) { quit = 1; }
 static void absolute(const char *path, char *out)
 {
     char here[STORAGE_PATH];
-    if (path[0] == '/' || !path[0] || !getcwd(here, sizeof here))
+    if (os_absolute(path) || !path[0] || !getcwd(here, sizeof here))
         snprintf(out, STORAGE_PATH, "%s", path);
     else if (snprintf(out, STORAGE_PATH, "%s/%s", here, path) >= STORAGE_PATH)
         fprintf(stderr, "%s: the path is too long\n", path);
+    os_from_page(out);
 }
 
 /* the folder web/ beside the program, when the editor was built into it */
 static const char *web_beside(void)
 {
-    static char dir[768];
-    ssize_t n = readlink("/proc/self/exe", dir, sizeof dir - 16);
-    char *slash = n > 0 ? (dir[n] = 0, strrchr(dir, '/')) : 0;
-    if (!slash)
-        return 0;
-    strcpy(slash, "/web/index.html");
-    if (access(dir, R_OK))
-        return 0;
-    slash[4] = 0;
-    return dir;
+    static char dir[1024];
+    return os_beside(dir, sizeof dir, "web/index.html") || os_beside(dir, sizeof dir, "web") ? 0 : dir;
 }
 
 static void usage(void)
@@ -138,6 +132,7 @@ int main(int argc, char **argv)
     static char editor[DESKTOP_URL];            /* --editor-url */
     static char kept[1024];                     /* what the web editor set */
     static struct desktop_storage files;
+    os_start();
     storage_load(&files);
     snprintf(kept, sizeof kept, "%s", storage_config_file("audio"));
     if (access(kept, R_OK)) {                   /* from before: the settings beside the store */
@@ -165,7 +160,7 @@ int main(int argc, char **argv)
         case 'M': nam = optarg; break;
         case 'm':
             if (imports < PRESET_COUNT)
-                import[imports++] = optarg;
+                os_from_page(optarg), import[imports++] = optarg;
             break;
         case 'r':
             rate = atoi(optarg);
@@ -213,7 +208,6 @@ int main(int argc, char **argv)
     for (unsigned i = 0; i < sizeof over / sizeof over[0]; i++)
         if (over[i].given)
             absolute(over[i].given, over[i].to);    /* the web editor may keep it, for a start from elsewhere */
-    setvbuf(stdout, 0, _IOLBF, 0);
     signal(SIGINT, stop);
     signal(SIGTERM, stop);
     /* a store chosen in the web editor opens as it is; one yet to be made takes the rate chosen with it */
@@ -276,7 +270,7 @@ int main(int argc, char **argv)
     drum_user_init(&settings, &globals);
     editor_init(&rig, &globals, &settings);
     editor_set_master(1.0f);
-    window = window && (getenv("DISPLAY") || getenv("WAYLAND_DISPLAY"));
+    window = window && os_has_screen();
     static char page[DESKTOP_URL];              /* the editor this program serves, pointed at its WebSocket */
     if (!web)
         web = web_beside();
@@ -306,6 +300,7 @@ int main(int argc, char **argv)
     uint32_t report_at = time_ms(), stats_at = report_at, ending = 0;
     while (!quit) {
         uint32_t now = time_ms();
+        os_poll();
         ws_poll(now);
         midi_set_tempo(rig_tempo(&rig));
         midi_poll();

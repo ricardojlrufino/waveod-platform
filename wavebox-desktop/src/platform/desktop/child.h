@@ -3,11 +3,12 @@
 #pragma once
 
 #include <stdint.h>
+#include <string.h>
 #include <sys/types.h>
 
 struct child {
     pid_t pid;
-    int to, from;                       /* 0 = none */
+    int to, from;                       /* 0 = none; on Windows all three are handles */
     uint32_t len, have;
     char *state, *reading;              /* CHILD_MAX each, made at the first start */
 };
@@ -21,3 +22,21 @@ int child_send(struct child *c, const char *line);     /* 0 = sent; the state is
 /* 1 = a new line came (in state) */
 int child_poll(struct child *c);
 void child_stop(struct child *c);
+
+/* what was read, taken apart into lines: 1 = one came */
+static inline int child_lines(struct child *c)
+{
+    int got = 0;
+    char *nl;
+    while ((nl = memchr(c->reading, '\n', c->have))) {
+        uint32_t line = (uint32_t)(nl - c->reading);
+        memcpy(c->state, c->reading, line);
+        c->state[c->len = line] = 0;
+        got = 1;
+        c->have -= line + 1;
+        memmove(c->reading, nl + 1, c->have);
+    }
+    if (c->have == CHILD_MAX - 1)
+        c->have = 0;
+    return got;
+}

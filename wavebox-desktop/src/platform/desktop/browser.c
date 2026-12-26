@@ -8,44 +8,25 @@
  * which the browser must not inherit.
  */
 #define _GNU_SOURCE
-#include <dirent.h>
-#include <fcntl.h>
 #include <pthread.h>
-#include <sched.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 #include "desktop.h"
+#include "os.h"
 #include "webui.h"
 
 enum { IDLE, OPENING, FAILED };
 static atomic_int state;
 static char address[DESKTOP_URL];               /* the thread's while OPENING */
 
-/* the browser outlives the program: the store, the ports and the card must not go with it */
-static void keep_files(void)
-{
-    DIR *d = opendir("/proc/self/fd");
-    for (struct dirent *e; d && (e = readdir(d));) {
-        int fd = atoi(e->d_name), flags = fd > 2 ? fcntl(fd, F_GETFD) : -1;
-        if (flags >= 0)
-            fcntl(fd, F_SETFD, flags | FD_CLOEXEC);
-    }
-    if (d)
-        closedir(d);
-}
-
 static void *open_it(void *unused)
 {
     static size_t window;                       /* kept: WebUI opens it again at each click */
-    cpu_set_t set;
-    CPU_ZERO(&set);
-    for (int i = 0; i < CPU_SETSIZE; i++)
-        CPU_SET(i, &set);
-    sched_setaffinity(0, sizeof set, &set);
-    keep_files();
+    os_any_cpu();
+    os_keep_files();                            /* the browser outlives the program: the store, the ports and the card must not */
     if (!window) {
         webui_set_config(show_wait_connection, false);      /* the page is ours and does not answer to WebUI */
         webui_set_timeout(0);                   /* else, not answered, WebUI ends for good and opens nothing more */

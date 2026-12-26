@@ -1,5 +1,4 @@
-/* The sound cards there are to choose from, direct (ALSA) or through the sound server (PipeWire, PulseAudio), and the audio options kept in a file beside the store. */
-#include <alsa/asoundlib.h>
+/* The audio options, kept in a file. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -39,6 +38,16 @@ void desktop_settings_split(struct desktop_audio *o)
     }
 }
 
+void desktop_settings_pair(struct desktop_audio *o, const struct desktop_audio *was)
+{
+    const int out = !strcmp(o->card, was->card);        /* which side was chosen: the output, or the input */
+    const char *chosen = out ? o->out_card : o->card;
+    char *other = out ? o->card : o->out_card;
+    const int asio = !strncmp(chosen, "asio:", 5);
+    if (chosen[0] && strcmp(chosen, other) && (asio || !strncmp(other, "asio:", 5)))
+        snprintf(other, sizeof o->card, "%s", asio ? chosen : "pcm:default");
+}
+
 void desktop_settings_load(const char *file, struct desktop_audio *o)
 {
     FILE *f = fopen(file, "r");
@@ -70,64 +79,4 @@ void desktop_settings_save(const char *file, const struct desktop_audio *o)
     fprintf(f, "card=%s\nin=%d\nout_card=%s\nout=%d\nout_mono=%d\nperiods=%d\nin_gain=%g\nout_gain=%g\n",
             o->card, o->in + 1, o->out_card, o->out + 1, o->out_mono, o->periods, (double)o->in_gain, (double)o->out_gain);
     fclose(f);
-}
-
-/* the sound server's devices of one direction, from pactl: their names and descriptions */
-struct device { char name[96], about[96]; };
-
-static int devices(const char *what, struct device *d, int max)
-{
-    char command[64], line[512], name[96] = "";
-    int n = 0;
-    snprintf(command, sizeof command, "LC_ALL=C pactl list %s 2>/dev/null", what);
-    FILE *p = popen(command, "r");
-    while (p && fgets(line, sizeof line, p)) {
-        line[strcspn(line, "\n")] = 0;
-        if (!strncmp(line, "\tName: ", 7)) {
-            snprintf(name, sizeof name, "%.95s", line + 7);
-        } else if (!strncmp(line, "\tDescription: ", 14) && name[0] && n < max && !strstr(name, ".monitor")) {
-            snprintf(d[n].name, sizeof d[n].name, "%s", name);
-            snprintf(d[n++].about, sizeof d->about, "%.95s", line + 14);
-        }
-    }
-    if (p)
-        pclose(p);
-    return n;
-}
-
-int desktop_cards(int output, struct desktop_card *list, int max)
-{
-    const snd_pcm_stream_t dir = output ? SND_PCM_STREAM_PLAYBACK : SND_PCM_STREAM_CAPTURE;
-    int n = 0, index = -1;
-    list[n].id[0] = 0;
-    snprintf(list[n++].name, sizeof list->name, "None");
-    snprintf(list[n].id, sizeof list[n].id, "pcm:default");
-    snprintf(list[n++].name, sizeof list->name, "System default (sound server)");
-    while (n < max && !snd_card_next(&index) && index >= 0) {
-        char ctl[16];
-        snd_ctl_t *h;
-        snd_ctl_card_info_t *info;
-        snd_pcm_info_t *pcm;
-        snd_ctl_card_info_alloca(&info);
-        snd_pcm_info_alloca(&pcm);
-        snprintf(ctl, sizeof ctl, "hw:%d", index);
-        if (snd_ctl_open(&h, ctl, 0))
-            continue;
-        int device = -1, has = 0;               /* plughw:CARD is its device 0: the card must record (play) there */
-        snd_pcm_info_set_device(pcm, 0);
-        snd_pcm_info_set_stream(pcm, dir);
-        has = !snd_ctl_pcm_next_device(h, &device) && device == 0 && !snd_ctl_pcm_info(h, pcm);
-        if (has && !snd_ctl_card_info(h, info)) {
-            snprintf(list[n].id, sizeof list[n].id, "%s", snd_ctl_card_info_get_id(info));
-            snprintf(list[n++].name, sizeof list->name, "%s (direct)", snd_ctl_card_info_get_name(info));
-        }
-        snd_ctl_close(h);
-    }
-    struct device server[DESKTOP_CARDS_MAX];
-    int count = devices(output ? "sinks" : "sources", server, DESKTOP_CARDS_MAX);
-    for (int i = 0; i < count && n < max; i++, n++) {
-        snprintf(list[n].id, sizeof list->id, "pulse:%.95s", server[i].name);
-        snprintf(list[n].name, sizeof list->name, "%.80s (shared, sound server)", server[i].about);
-    }
-    return n;
 }

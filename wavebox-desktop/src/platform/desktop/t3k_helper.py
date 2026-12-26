@@ -3,8 +3,9 @@ program. usage: t3k_helper.py nam|ir FOLDER. Each change of state goes out as on
 downloads a model of the picked tone into FOLDER; it ends when stdin does."""
 import json
 import os
-import select
+import queue
 import sys
+import threading
 
 import tone3000 as T3K
 
@@ -25,12 +26,22 @@ def named(path, name):
     return to
 
 
+def read_into(given):
+    """what comes on stdin, in a thread: Windows cannot wait on a pipe for a time"""
+    while True:
+        data = os.read(0, 256)
+        given.put(data)
+        if not data:
+            return
+
+
 def main():
     kind, folder = sys.argv[1], sys.argv[2]
     flow = T3K.Flow(kind, folder, api=os.environ.get('WAVEOD_T3K_API') or T3K.API,
                     page_texts=('waveOD', 'You can close this window.'))
     say(state='waiting', url=flow.url)
-    seen, line = 'waiting', b''
+    seen, line, given = 'waiting', b'', queue.Queue()
+    threading.Thread(target=read_into, args=(given,), daemon=True).start()
     while True:
         st = flow.state()
         if st['state'] != seen:
@@ -38,9 +49,10 @@ def main():
             if 'models' in st:
                 st['models'] = [{k: v for k, v in m.items() if k != 'url'} for m in st['models']]
             say(**st)
-        if not select.select([0], [], [], 0.2)[0]:
+        try:
+            data = given.get(timeout=0.2)
+        except queue.Empty:
             continue
-        data = os.read(0, 256)
         if not data:
             break
         line += data

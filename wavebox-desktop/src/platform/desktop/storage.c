@@ -14,6 +14,7 @@
 #include "fw/presets.h"
 #include "media.h"
 #include "model/rig.h"
+#include "os.h"
 #include "storage.h"
 
 #define LOOK_MS 2000
@@ -24,14 +25,10 @@ static struct rig *rig;
 static int chosen, wanted, imported;
 static uint32_t loaded;                         /* the signature of what is loaded */
 
-static const char *base(const char *env, const char *under, const char *name)
+static const char *base(int options, const char *name)
 {
     static char path[STORAGE_PATH];
-    const char *x = getenv(env), *home = getenv("HOME");
-    if (x && x[0] == '/')
-        snprintf(path, sizeof path, "%s/waveod-desktop", x);
-    else
-        snprintf(path, sizeof path, "%s/%s/waveod-desktop", home ? home : ".", under);
+    os_base(options, path, sizeof path);
     for (char *p = path + 1; (p = strchr(p, '/')); p++) {
         *p = 0;
         mkdir(path, 0755);
@@ -43,20 +40,20 @@ static const char *base(const char *env, const char *under, const char *name)
     return path;
 }
 
-const char *storage_config_file(const char *name) { return base("XDG_CONFIG_HOME", ".config", name); }
+const char *storage_config_file(const char *name) { return base(1, name); }
 
 const char *storage_default_store(void)
 {
     static char path[STORAGE_PATH];
     if (!path[0])
-        snprintf(path, sizeof path, "%s", base("XDG_DATA_HOME", ".local/share", "waveod.bin"));
+        snprintf(path, sizeof path, "%s", base(0, "waveod.bin"));
     return path;
 }
 
 /* the folder `name` of the program's data, made so that there is somewhere to put the files */
 static void default_folder(char *out, const char *name)
 {
-    snprintf(out, STORAGE_PATH, "%s", base("XDG_DATA_HOME", ".local/share", name));
+    snprintf(out, STORAGE_PATH, "%s", base(0, name));
     mkdir(out, 0755);
 }
 
@@ -268,10 +265,7 @@ void storage_exec(int argc, char **argv)
         args[n++] = factory_file;
     }
     setenv(STORAGE_RESTARTED, "1", 1);         /* the page that is open comes back: not another window */
-    fflush(0);
-    for (int fd = 3; fd < 1024; fd++)           /* the ports and the card are the new one's */
-        close(fd);
     if (args)
-        execv("/proc/self/exe", args);
+        os_restart(args);
     perror("restart");
 }

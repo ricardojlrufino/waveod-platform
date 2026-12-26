@@ -12,6 +12,7 @@
  *   store PATH, new RATE PATH      another store, or one to be made: the program starts again
  *   import PATH                    a GP-150 preset into the store (48 kHz)
  *   factory PATH                   the Matribox's factory presets into the store (44.1 kHz): starts again
+ *   panel                          the settings window of the ASIO driver that is open
  *   quit                           the program ends
  */
 #define _GNU_SOURCE
@@ -26,6 +27,7 @@
 #include "desktop.h"
 #include "fw/library.h"
 #include "media.h"
+#include "os.h"
 #include "platform/audio.h"
 #include "storage.h"
 
@@ -69,6 +71,13 @@ static void put_member(const char *key, const char *value)
     put_text(value);
 }
 
+static void put_path(const char *key, const char *path)
+{
+    char text[STORAGE_PATH + 1];
+    snprintf(text, sizeof text, "%s%s", path[0] ? os_page_root() : "", path);
+    put_member(key, text);
+}
+
 static void state(void)
 {
     struct desktop_audio o;
@@ -89,10 +98,10 @@ static void state(void)
     put_member("card", o.card);
     put_member("out_card", o.out_card);
     put_member("error", desktop_audio_error());
-    put_member("store", s->store);
-    put_member("vfx", s->vfx);
-    put_member("irs", s->irs);
-    put_member("nam", s->nam);
+    put_path("store", s->store);
+    put_path("vfx", s->vfx);
+    put_path("irs", s->irs);
+    put_path("nam", s->nam);
     put(",\"found\":[%d,%d,%d,%d],\"skipped\":%d}", ext_vfx_count(), ext_media_count(MENU_CAB), ext_media_count(MENU_IR),
         ext_media_count(MENU_CLONE), media_skipped(MEDIA_CAB) + media_skipped(MEDIA_IR) + media_skipped(MEDIA_NAM));
 }
@@ -115,9 +124,10 @@ static void cards(void)
 
 static const char *audio(char *options)
 {
-    struct desktop_audio o;
+    struct desktop_audio o, was;
     char *rest = 0;
     desktop_audio_current(&o);
+    was = o;
     for (char *p = strtok_r(options, "\t", &rest); p; p = strtok_r(0, "\t", &rest)) {
         char *eq = strchr(p, '=');
         if (!eq)
@@ -125,6 +135,8 @@ static const char *audio(char *options)
         *eq = 0;
         desktop_settings_set(&o, p, eq + 1);
     }
+    if (strcmp(o.card, was.card) || strcmp(o.out_card, was.out_card))
+        desktop_settings_pair(&o, &was);
     desktop_audio_apply(&o);
     if (settings)
         desktop_settings_save(settings, &o);
@@ -155,23 +167,33 @@ static const char *list(const char *ext, const char *asked)
     static char *folders[NAMES_MAX], *files[NAMES_MAX];
     char path[STORAGE_PATH], full[STORAGE_PATH + 260];
     int nfolders = 0, nfiles = 0, more = 0;
-    const char *home = getenv("HOME");
-    snprintf(path, sizeof path, "%s", asked[0] ? asked : home && home[0] ? home : "/");
-    if (path[0] != '/')
+    char drives[26][4];
+    if (asked[0])
+        snprintf(path, sizeof path, "%s", asked);
+    else
+        os_home(path, sizeof path);
+    if (!os_absolute(path) && strcmp(path, "/"))
         return "path";
-    DIR *d;
-    while (!(d = is_folder(path) ? opendir(path) : 0)) {        /* a file, or gone: the folder it is in */
-        char *slash = strrchr(path, '/');
+    DIR *d = 0;
+    int ndrives = 0;
+    while (!(path[1] ? 0 : (ndrives = os_drives(drives, 26))) && !(d = is_folder(path) ? opendir(path) : 0)) {
+        char *slash = strrchr(path, '/');       /* a file, or gone: the folder it is in */
         if (!slash || !path[1])
             return "not_found";
-        slash[slash == path] = 0;
+        const int drive = path[0] != '/' && slash == path + 2;  /* C:/ */
+        if (drive && !slash[1])                 /* that is not there: the drives */
+            strcpy(path, "/");
+        else
+            slash[slash == path || drive] = 0;
     }
-    for (struct dirent *e; (e = readdir(d));) {
+    for (int i = 0; i < ndrives; i++)
+        folders[nfolders++] = strdup(drives[i]);
+    for (struct dirent *e; d && (e = readdir(d));) {
         const char *dot = strrchr(e->d_name, '.');
         if (e->d_name[0] == '.')
             continue;
         snprintf(full, sizeof full, "%s/%s", path, e->d_name);
-        const int folder = e->d_type == DT_DIR || (e->d_type != DT_REG && is_folder(full));
+        const int folder = is_folder(full);
         if (!folder && (!dot || strcasecmp(dot, ext)))
             continue;
         if (folder ? nfolders < NAMES_MAX : nfiles < NAMES_MAX)
@@ -179,9 +201,15 @@ static const char *list(const char *ext, const char *asked)
         else
             more = 1;
     }
-    closedir(d);
+    if (d)
+        closedir(d);
+    if (path[1] && path[strlen(path) - 1] == '/')        /* C:/ */
+        path[strlen(path) - 1] = 0;
     put("{\"more\":%d", more);
-    put_member("path", path);
+    if (path[1])
+        put_path("path", path);
+    else
+        put_member("path", path);
     put(",\"folders\":[");
     put_names(folders, nfolders);
     put("],\"files\":[");
@@ -196,7 +224,7 @@ static const char *folder(const char *which, const char *path)
     char *to = !strcmp(which, "vfx") ? s.vfx : !strcmp(which, "irs") ? s.irs : !strcmp(which, "nam") ? s.nam : 0;
     if (!to)
         return "command";
-    if (path[0] && (path[0] != '/' || !is_folder(path)))
+    if (path[0] && (!os_absolute(path) || !is_folder(path)))
         return "not_found";
     snprintf(to, STORAGE_PATH, "%s", path);
     storage_folders(&s);
@@ -208,7 +236,7 @@ static const char *store(const char *path, int rate)
 {
     struct desktop_storage s = *storage_now();
     char parent[STORAGE_PATH];
-    if (path[0] != '/')
+    if (!os_absolute(path))
         return "path";
     snprintf(parent, sizeof parent, "%s", path);
     *strrchr(parent, '/') = 0;
@@ -238,7 +266,7 @@ const char *ext_host_command(char *command, const char **out, uint32_t *size)
     else
         rest = command + strlen(command);
     char *second = strchr(rest, ' ');           /* what follows the first word of `rest`: a path may have spaces */
-    const char *path = second ? second + 1 : "";
+    char *path = second ? second + 1 : rest + strlen(rest);
     if (strlen(rest) >= STORAGE_PATH || strpbrk(rest, "\r\n")) {    /* the paths are kept in lines */
         why = "path";
     } else if (!strcmp(word, "state")) {
@@ -250,19 +278,25 @@ const char *ext_host_command(char *command, const char **out, uint32_t *size)
     } else if (!strcmp(word, "run")) {
         desktop_audio_stop(rest[0] == '0');
         state();
+    } else if (!strcmp(word, "panel")) {
+        desktop_audio_panel();
     } else if (!strcmp(word, "quit")) {
         quit = 1;
     } else if (!strcmp(word, "store")) {
+        os_from_page(rest);
         why = store(rest, 0);
     } else if (!strcmp(word, "import")) {
+        os_from_page(rest);
         why = AUDIO_RATE != 48000 ? "rate" : storage_import(rest) ? "failed" : 0;
     } else if (!strcmp(word, "factory")) {
+        os_from_page(rest);
         why = AUDIO_RATE != 44100 ? "rate" : access(rest, R_OK) || is_folder(rest) ? "not_found" : 0;
         if (!why)
             storage_restart(storage_now(), rest);
     } else {
         if (second)
             *second = 0;
+        os_from_page(path);
         why = !strcmp(word, "list") ? list(rest, path) : !strcmp(word, "folder") ? folder(rest, path)
             : !strcmp(word, "new") && (atoi(rest) == 48000 || atoi(rest) == 44100) ? store(path, atoi(rest)) : "command";
     }

@@ -1,9 +1,8 @@
 /*
  * The sound cards coming and going. Looked at once a second (only the cards' names: cheap); after a change, the
  * devices in use are looked for, once the sound server has had time to take the card in too, and opened again when
- * one of them left or came back. A card pulled out and put back between two looks is told by the stream (audio.c).
+ * one of them left or came back. A card pulled out and put back between two looks is told by the stream (audio_dev.h).
  */
-#include <alsa/asoundlib.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,19 +18,7 @@ static unsigned changes;            /* for the web editor: its lists are to be m
 
 unsigned desktop_cards_changes(void) { return changes; }
 
-static void cards_now(char *out, size_t size)
-{
-    size_t used = 0;
-    out[0] = 0;
-    for (int card = -1; !snd_card_next(&card) && card >= 0;) {
-        char *name = 0;
-        if (!snd_card_get_name(card, &name) && used < size)
-            used += (size_t)snprintf(out + used, size - used, "%d:%s;", card, name);
-        free(name);
-    }
-}
-
-/* whether the chosen device is there: none and ALSA's own devices always are */
+/* whether the chosen device is there: none and the system's own always are */
 static int present(const char *id, int output)
 {
     struct desktop_card list[DESKTOP_CARDS_MAX];
@@ -54,7 +41,7 @@ void desktop_watch(uint32_t now_ms)
         return;
     at = now_ms;
     char now[sizeof seen];
-    cards_now(now, sizeof now);
+    desktop_cards_names(now, sizeof now);
     struct desktop_audio o;
     desktop_audio_current(&o);
     const int chosen = strcmp(o.card, in_id) || strcmp(o.out_card, out_id);     /* another device was picked */
