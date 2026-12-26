@@ -85,6 +85,18 @@ added or removed.
   block), an effect with no `.vfx`, and a user IR whose slot is empty (the block is imported off).
 - **NAM and IRs** also come from the editor, as on the pedal (20 slots of each, kept in the store). NAM runs as **A2-Lite** (the capture made by
   `studio/waveod_studio/nam.py`); A2 Full does not run here yet. An IR is 1024 samples at 44.1 kHz, or 2048 at 48 kHz.
+- `--audio miniaudio` opens the devices through miniaudio (`third_party/miniaudio`), for the systems without ALSA. It is
+  not the default on Linux. `--latency-test` plays a burst of noise and finds it in the input, which must hear the output.
+  Through PipeWire (an output and its own monitor, 48 kHz, `--periods 3`): ALSA 6.67 ms, miniaudio 16.00 ms. On a GP-150
+  opened directly (`--card GP150 --in 5 --out 1`, the pedal's own mix; two runs of each):
+
+  | `--periods` | ALSA | miniaudio |
+  |---|---|---|
+  | 2 | 10.29, 11.25 ms | drops out (75 late blocks) |
+  | 3 | 11.33, 9.88 ms | drops out (75 late blocks) |
+  | 4 | 10.58, 11.08 ms | 15.90, 16.10 ms |
+
+  So ALSA stays on Linux. Its delay changes by about 1 ms from one start to the next, and does not follow `--periods` here.
 - `--card` is the ALSA name (`cat /proc/asound/cards`), opened directly as `hw:`, `pcm:DEVICE` (`pcm:default` goes
   through the system's sound server) or `pulse:NAME` (a sound server's sink or source, `pactl list short sinks` /
   `sources`). It sets the input and the output; `--out-card` chooses another output. Without it there is no sound.
@@ -153,6 +165,8 @@ stack, over a platform layer of its own in `src/platform/desktop/`:
 | `storage.c` | the files chosen: kept, watched, read again |
 | `media.c` | the folders' cabinets, IRs and NAM captures, in memory |
 | `audio.c` | ALSA; a thread in the place of the DMA interrupt |
+| `audio_mini.c` | the same devices through miniaudio (`--audio miniaudio`), being tried; ALSA is the default |
+| `latency_test.c` | `--latency-test`: the round trip of the chosen devices |
 | `host.c` | the Audio and files screen's commands |
 | `audio_settings.c` | the cards there are and the settings file |
 | `watch.c` | cards plugged in and out |

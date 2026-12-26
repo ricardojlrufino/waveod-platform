@@ -93,6 +93,8 @@ static void usage(void)
             "  --card NAME            the ALSA card (cat /proc/asound/cards) or pcm:DEVICE; none = no sound card (the default)\n"
             "  --out-card NAME        another card to play to\n"
             "  [--in 1] [--out 1] [--periods 3] [--in-gain 1] [--out-gain 1]\n"
+            "  --audio alsa|miniaudio what opens the devices: ALSA itself (the default) or miniaudio, which is being tried\n"
+            "  --latency-test         play a burst, find it in the input, print how long it took, and end\n"
             "  --ws [ADDR:]PORT       the editor's WebSocket, 127.0.0.1:%d if not given\n"
             "  --ws-origin ORIGIN     the only page let in; if not given, the pages of this computer (localhost)\n"
             "  --web DIR              the web editor's files (npm run build:desktop); if not given, web/ beside the program\n"
@@ -131,7 +133,7 @@ int main(int argc, char **argv)
         { "store", 1, 0, 's' }, { "vfx", 1, 0, 'v' }, { "card", 1, 0, 'c' }, { "in", 1, 0, 'i' }, { "periods", 1, 0, 'p' },
         { "in-gain", 1, 0, 'I' }, { "out-gain", 1, 0, 'O' }, { "ws", 1, 0, 'w' }, { "ws-origin", 1, 0, 'W' },
         { "no-window", 0, 0, 'N' }, { "out-card", 1, 0, 'C' }, { "out", 1, 0, 'o' }, { "web", 1, 0, 'd' }, { "web-port", 1, 0, 'P' }, { "editor-url", 1, 0, 'e' },
-        { "factory", 1, 0, 'f' }, { "rate", 1, 0, 'r' }, { "import", 1, 0, 'm' }, { "irs", 1, 0, 'R' }, { "nam", 1, 0, 'M' }, { 0, 0, 0, 0 } };
+        { "factory", 1, 0, 'f' }, { "rate", 1, 0, 'r' }, { "import", 1, 0, 'm' }, { "audio", 1, 0, 'A' }, { "latency-test", 0, 0, 'L' }, { "irs", 1, 0, 'R' }, { "nam", 1, 0, 'M' }, { 0, 0, 0, 0 } };
     struct desktop_audio audio = { "", "", 0, 0, 0, 3, 1.0f, 1.0f };
     static char editor[DESKTOP_URL];            /* --editor-url */
     static char kept[1024];                     /* what the web editor set */
@@ -153,7 +155,7 @@ int main(int argc, char **argv)
     int wsport = PORT, webport = WEB_PORT, c;
     const char *web = 0, *factory = 0;
     static const char *import[PRESET_COUNT];
-    int imports = 0, rate = 0;
+    int imports = 0, rate = 0, latency = 0;
     while ((c = getopt_long(argc, argv, "", options, 0)) != -1)
         switch (c) {
         case 's': store = optarg; break;
@@ -177,6 +179,12 @@ int main(int argc, char **argv)
         case 'C': snprintf(audio.out_card, sizeof audio.out_card, "%s", strcmp(optarg, "none") ? optarg : ""); break;
         case 'o': audio.out = atoi(optarg) > 0 ? atoi(optarg) - 1 : 0; break;
         case 'N': window = 0; break;
+        case 'L': latency = 1; break;
+        case 'A':
+            if (strcmp(optarg, "alsa") && strcmp(optarg, "miniaudio"))
+                usage();
+            desktop_audio_miniaudio(optarg[0] == 'm');
+            break;
         case 'e': snprintf(editor, sizeof editor, "%s", optarg); break;
         case 'i': audio.in = atoi(optarg) > 0 ? atoi(optarg) - 1 : 0; break;
         case 'p': audio.periods = atoi(optarg) < DESKTOP_PERIODS_MIN ? DESKTOP_PERIODS_MIN : atoi(optarg); break;
@@ -220,6 +228,8 @@ int main(int argc, char **argv)
     if (factory && desktop_flash_factory(factory))
         fprintf(stderr, "no factory presets taken\n");
     desktop_audio_options(&audio);
+    if (latency)
+        return desktop_latency_test();
     printf("store: %s, %d Hz\n", files.store, ext_rate);
     storage_start(&files);                      /* before the rig: its menus list them */
     if (ext_rate != 48000 && imports) {

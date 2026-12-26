@@ -27,6 +27,8 @@ struct desktop_audio {
 #define DESKTOP_PERIODS_MIN 2
 #define DESKTOP_PERIODS_MAX 16
 void desktop_audio_options(const struct desktop_audio *o);
+void desktop_audio_miniaudio(int on);           /* before audio_start: the devices through miniaudio, not ALSA itself */
+int desktop_latency_test(void);                 /* the devices' round trip, printed (latency_test.c); 0 = measured */
 void desktop_audio_current(struct desktop_audio *o);
 /* new options while running: the gains at once, anything else opens the card again. When it cannot be opened the engine
    runs on without a card and desktop_audio_error says why */

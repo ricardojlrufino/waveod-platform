@@ -1,5 +1,5 @@
 /*
- * platform/audio.h over ALSA: waveod's engine at 44.1 kHz in blocks of 64 frames, in a thread of its own that stands for
+ * platform/audio.h over ALSA, or over miniaudio when asked (audio_mini.c): waveod's engine at 44.1 kHz in blocks of 64 frames, in a thread of its own that stands for
  * the pedal's DMA interrupt. Without a card the thread is paced by the clock, on silence.
  *
  * The main loop takes the interrupt for one that stops it and never runs beside it. Both threads are therefore kept on
@@ -16,6 +16,7 @@
 #include <unistd.h>
 #include <pmmintrin.h>
 #include <xmmintrin.h>
+#include "audio_mini.h"
 #include "desktop.h"
 #include "platform/audio.h"
 #include "platform/cpu.h"
@@ -37,6 +38,8 @@ static int started;                             /* the thread exists, to be join
 static volatile float peak_in, peak_out, worst;
 static volatile int32_t channel_peak[2][DESKTOP_CHANNELS_MAX];
 static snd_pcm_t *cap, *play;
+static int mini, mini_open_now;                 /* the devices through miniaudio (audio_mini.c), and they are open */
+static cpu_set_t engine_cpu;                    /* the CPU of the main loop and the engine */
 static audio_callback callback;
 static pthread_t thread;
 static pthread_mutex_t irq = PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;
@@ -51,15 +54,27 @@ void desktop_audio_options(const struct desktop_audio *o) { opt = *o; }
 void desktop_audio_current(struct desktop_audio *o) { *o = opt; }
 const char *desktop_audio_error(void) { return error; }
 int desktop_audio_running(void) { return running; }
+void desktop_audio_miniaudio(int on) { mini = on; }
+
 int desktop_audio_gone(void)
 {
-    const int was = gone;
+    static uint32_t seen;
+    static int still;
+    if (mini_open_now) {                        /* asked once a second: audio.c's own loop looks for this by itself */
+        still = blocks == seen ? still + 1 : 0;
+        seen = blocks;
+        if (still == 2)
+            snprintf(error, sizeof error, "no audio moves on the devices");
+        else if (!still && !strncmp(error, "no audio moves", 14))
+            error[0] = 0;
+    }
+    const int was = gone || (mini_open_now && mini_lost());
     gone = 0;
     return was;
 }
 
 int desktop_audio_stopped(void) { return stopped; }
-int desktop_audio_playing(void) { return running && (cap || play); }
+int desktop_audio_playing(void) { return running && (cap || play || mini_open_now); }
 
 void desktop_audio_channels(int *in, int *out)
 {
@@ -69,7 +84,7 @@ void desktop_audio_channels(int *in, int *out)
 
 int desktop_audio_channel_peaks(int who, float peaks[DESKTOP_CHANNELS_MAX])
 {
-    const int n = cap ? cap_channels : 0;
+    const int n = cap || (mini_open_now && opt.card[0]) ? cap_channels : 0;
     for (int c = 0; c < n; c++) {
         peaks[c] = (float)channel_peak[who][c] / 2147483648.0f;
         channel_peak[who][c] = 0;
@@ -235,16 +250,74 @@ static int block_ready(snd_pcm_t *h, const char *which)
     return -1;
 }
 
+/* which channels of the cards are the guitar and the two sides, for the devices just opened */
+static int guitar, left, right, mono;
+
+static void choose_channels(void)
+{
+    guitar = opt.in < cap_channels ? opt.in : 0, left = opt.out < play_channels ? opt.out : 0;
+    right = left + 1 < play_channels ? left + 1 : left, mono = opt.out_mono || right == left;
+}
+
+/* a tail dying away: denormals cost a hundredfold */
+static void no_denormals(void)
+{
+    _MM_SET_FLUSH_ZERO_MODE(_MM_FLUSH_ZERO_ON);
+    _MM_SET_DENORMALS_ZERO_MODE(_MM_DENORMALS_ZERO_ON);
+}
+
+/* a block of the engine, from the input's channels (0 = no input) to the output's; those not chosen are left alone */
+static void block(const int32_t *card_in, int32_t *card_out)
+{
+    static int32_t in[AUDIO_IN_WORDS * AUDIO_FRAMES], out[AUDIO_OUT_WORDS * AUDIO_FRAMES];
+    for (int f = 0; card_in && f < AUDIO_FRAMES; f++)         /* every channel: which one has the guitar */
+        for (int c = 0; c < cap_channels; c++) {
+            const int32_t v = card_in[cap_channels * f + c], m = v == INT32_MIN ? INT32_MAX : v < 0 ? -v : v;
+            if (m > channel_peak[0][c])
+                channel_peak[0][c] = m;
+            if (m > channel_peak[1][c])
+                channel_peak[1][c] = m;
+        }
+    /* the guitar on the pedal's differential input, (ADC0 R - ADC0 L) / 2; FX return and AUX IN silent */
+    for (int f = 0; f < AUDIO_FRAMES; f++) {
+        int32_t g = card_in ? word((float)card_in[cap_channels * f + guitar] * opt.in_gain) : 0;
+        in[AUDIO_IN_WORDS * f + 3] = g;
+        in[AUDIO_IN_WORDS * f] = g == INT32_MIN ? INT32_MAX : -g;
+    }
+    uint32_t t0 = time_cycles();                        /* nanoseconds (hw.c) */
+    pthread_mutex_lock(&irq);
+    callback(in, out, AUDIO_FRAMES);
+    pthread_mutex_unlock(&irq);
+    float us = (float)(time_cycles() - t0) / 1000.0f;
+    if (us > worst)
+        worst = us;
+    for (int f = 0; f < AUDIO_FRAMES; f++) {
+        float i = fabsf((float)in[AUDIO_IN_WORDS * f + 3] / 2147483648.0f);
+        float o = fabsf((float)out[AUDIO_OUT_WORDS * f] / 2147483648.0f * opt.out_gain);
+        if (i > peak_in)
+            peak_in = i;
+        if (o > peak_out)
+            peak_out = o;
+    }
+    blocks++;
+    for (int f = 0; f < AUDIO_FRAMES; f++) {
+        float l = (float)out[AUDIO_OUT_WORDS * f] * opt.out_gain;
+        float r = (float)out[AUDIO_OUT_WORDS * f + 2] * opt.out_gain;
+        if (mono) {
+            card_out[play_channels * f + left] = word(0.5f * (l + r));
+        } else {
+            card_out[play_channels * f + left] = word(l);
+            card_out[play_channels * f + right] = word(r);
+        }
+    }
+}
+
 static void *loop(void *unused)
 {
     static int32_t card_in[DESKTOP_CHANNELS_MAX * AUDIO_FRAMES], card_out[DESKTOP_CHANNELS_MAX * AUDIO_FRAMES];
     static const int32_t silence[DESKTOP_CHANNELS_MAX * AUDIO_FRAMES];
-    static int32_t in[AUDIO_IN_WORDS * AUDIO_FRAMES], out[AUDIO_OUT_WORDS * AUDIO_FRAMES];
     memset(card_out, 0, sizeof card_out);                  /* the channels not chosen stay silent */
-    const int guitar = opt.in < cap_channels ? opt.in : 0, left = opt.out < play_channels ? opt.out : 0;
-    const int right = left + 1 < play_channels ? left + 1 : left, mono = opt.out_mono || right == left;
-    _MM_SET_FLUSH_ZERO_MODE(_MM_FLUSH_ZERO_ON);            /* a tail dying away: denormals cost a hundredfold */
-    _MM_SET_DENORMALS_ZERO_MODE(_MM_DENORMALS_ZERO_ON);
+    no_denormals();
     struct timespec next;
     clock_gettime(CLOCK_MONOTONIC, &next);
     int fails = 0;
@@ -262,47 +335,8 @@ static void *loop(void *unused)
                 next.tv_nsec -= 1000000000L, next.tv_sec++;
             clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &next, 0);
         }
-        for (int f = 0; cap && f < AUDIO_FRAMES; f++)         /* every channel: which one has the guitar */
-            for (int c = 0; c < cap_channels; c++) {
-                const int32_t v = card_in[cap_channels * f + c], m = v == INT32_MIN ? INT32_MAX : v < 0 ? -v : v;
-                if (m > channel_peak[0][c])
-                    channel_peak[0][c] = m;
-                if (m > channel_peak[1][c])
-                    channel_peak[1][c] = m;
-            }
-        /* the guitar on the pedal's differential input, (ADC0 R - ADC0 L) / 2; FX return and AUX IN silent */
-        for (int f = 0; f < AUDIO_FRAMES; f++) {
-            int32_t g = cap ? word((float)card_in[cap_channels * f + guitar] * opt.in_gain) : 0;
-            in[AUDIO_IN_WORDS * f + 3] = g;
-            in[AUDIO_IN_WORDS * f] = g == INT32_MIN ? INT32_MAX : -g;
-        }
-        uint32_t t0 = time_cycles();                        /* nanoseconds (hw.c) */
-        pthread_mutex_lock(&irq);
-        callback(in, out, AUDIO_FRAMES);
-        pthread_mutex_unlock(&irq);
-        float us = (float)(time_cycles() - t0) / 1000.0f;
-        if (us > worst)
-            worst = us;
-        for (int f = 0; f < AUDIO_FRAMES; f++) {
-            float i = fabsf((float)in[AUDIO_IN_WORDS * f + 3] / 2147483648.0f);
-            float o = fabsf((float)out[AUDIO_OUT_WORDS * f] / 2147483648.0f * opt.out_gain);
-            if (i > peak_in)
-                peak_in = i;
-            if (o > peak_out)
-                peak_out = o;
-        }
-        blocks++;
+        block(cap ? card_in : 0, card_out);
         if (play) {
-            for (int f = 0; f < AUDIO_FRAMES; f++) {
-                float l = (float)out[AUDIO_OUT_WORDS * f] * opt.out_gain;
-                float r = (float)out[AUDIO_OUT_WORDS * f + 2] * opt.out_gain;
-                if (mono) {
-                    card_out[play_channels * f + left] = word(0.5f * (l + r));
-                } else {
-                    card_out[play_channels * f + left] = word(l);
-                    card_out[play_channels * f + right] = word(r);
-                }
-            }
             if (block_ready(play, "output") || snd_pcm_writei(play, card_out, AUDIO_FRAMES) != AUDIO_FRAMES) {
                 if (running)
                     restart_streams(silence, &fails);
@@ -317,37 +351,84 @@ static void *loop(void *unused)
     return 0;
 }
 
-int audio_start(audio_callback cb)
+/* a thread at the engine's priority, on its CPU; 0 = the system lets it */
+static int engine_thread(void *(*body)(void *))
 {
-    callback = cb;
-    if (!stopped &&
-        ((opt.card[0] && !(cap = open_pcm(opt.card, SND_PCM_STREAM_CAPTURE, &cap_channels))) ||
-         (opt.out_card[0] && !(play = open_pcm(opt.out_card, SND_PCM_STREAM_PLAYBACK, &play_channels))))) {
-        desktop_audio_end();
-        return -1;
-    }
-    running = 1;
-    cpu_set_t one;
-    CPU_ZERO(&one);
-    CPU_SET(sched_getcpu(), &one);
     struct sched_param rt = { .sched_priority = RT_PRIORITY };
     pthread_attr_t attr;
     pthread_attr_init(&attr);
     pthread_attr_setinheritsched(&attr, PTHREAD_EXPLICIT_SCHED);
     pthread_attr_setschedpolicy(&attr, SCHED_FIFO);
     pthread_attr_setschedparam(&attr, &rt);
-    pthread_attr_setaffinity_np(&attr, sizeof one, &one);
-    if (pthread_create(&thread, &attr, loop, 0) == 0) {
-        sched_setaffinity(0, sizeof one, &one);
+    pthread_attr_setaffinity_np(&attr, sizeof engine_cpu, &engine_cpu);
+    const int e = pthread_create(&thread, &attr, body, 0);
+    pthread_attr_destroy(&attr);
+    return e;
+}
+
+static void *nothing(void *unused) { return 0; }
+static volatile int real_time;
+
+/* miniaudio's thread becomes the engine's: as engine_thread makes it */
+static void take_thread(void)
+{
+    const struct sched_param rt = { .sched_priority = RT_PRIORITY };
+    no_denormals();
+    if (real_time) {
+        pthread_setschedparam(pthread_self(), SCHED_FIFO, &rt);
+        pthread_setaffinity_np(pthread_self(), sizeof engine_cpu, &engine_cpu);
+    }
+}
+
+static int start_mini(void)
+{
+    cap_channels = card_channels(opt.card, SND_PCM_STREAM_CAPTURE);
+    play_channels = card_channels(opt.out_card, SND_PCM_STREAM_PLAYBACK);
+    choose_channels();
+    real_time = !engine_thread(nothing);        /* whether it may, before a device runs the engine */
+    if (real_time)
+        pthread_join(thread, 0);
+    running = 1;
+    if (mini_open(&opt, cap_channels, play_channels, block, take_thread, error, sizeof error)) {
+        fprintf(stderr, "audio: %s\n", error);
+        running = 0;
+        return -1;
+    }
+    mini_open_now = 1;
+    return 0;
+}
+
+int audio_start(audio_callback cb)
+{
+    const int devices = !stopped && (opt.card[0] || opt.out_card[0]);
+    callback = cb;
+    CPU_ZERO(&engine_cpu);
+    CPU_SET(sched_getcpu(), &engine_cpu);
+    if (mini && devices) {
+        if (start_mini())
+            return -1;
+        if (real_time)
+            sched_setaffinity(0, sizeof engine_cpu, &engine_cpu);
     } else {
-        fprintf(stderr, "audio: no real-time priority (see /etc/security/limits.conf): expect dropouts under load\n");
-        if (pthread_create(&thread, 0, loop, 0)) {
+        if (devices &&
+            ((opt.card[0] && !(cap = open_pcm(opt.card, SND_PCM_STREAM_CAPTURE, &cap_channels))) ||
+             (opt.out_card[0] && !(play = open_pcm(opt.out_card, SND_PCM_STREAM_PLAYBACK, &play_channels))))) {
+            desktop_audio_end();
+            return -1;
+        }
+        choose_channels();
+        running = 1;
+        real_time = !engine_thread(loop);
+        if (real_time) {
+            sched_setaffinity(0, sizeof engine_cpu, &engine_cpu);
+        } else if (pthread_create(&thread, 0, loop, 0)) {
             running = 0;
             return -1;
         }
+        started = 1;
     }
-    pthread_attr_destroy(&attr);
-    started = 1;
+    if (!real_time)
+        fprintf(stderr, "audio: no real-time priority (see /etc/security/limits.conf): expect dropouts under load\n");
     return 0;
 }
 
@@ -363,6 +444,9 @@ void desktop_audio_end(void)
     if (play)
         snd_pcm_close(play);
     cap = play = 0;
+    if (mini_open_now)
+        mini_close();
+    mini_open_now = 0;
 }
 
 /* the engine goes on either way, with the devices of the options or, stopped or failing, without any */
@@ -418,6 +502,6 @@ void desktop_audio_stop(int stop)
 
 int audio_streaming(void) { return running; }
 uint32_t audio_blocks(void) { return blocks; }
-uint32_t audio_late_blocks(void) { return late; }
+uint32_t audio_late_blocks(void) { return late + mini_late(); }
 void audio_set_input_mode(int mode) {}
 void audio_tx_timing(struct audio_tx_timing *out, int reset) { memset(out, 0, sizeof *out); }

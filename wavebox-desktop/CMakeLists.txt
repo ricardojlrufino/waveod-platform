@@ -38,7 +38,7 @@ list(REMOVE_DUPLICATES DESKTOP_SOURCES)
 list(APPEND DESKTOP_SOURCES ui/i18n.c ui/i18n_msgs.c net/ws.c)
 list(TRANSFORM DESKTOP_SOURCES PREPEND "${WAVEOD_DIR}/src/")
 # the program's own platform layer, then the loader of 64-bit effect code (waveOD's)
-set(PLATFORM_SOURCES main.c audio.c flash.c hw.c vfx.c gp150_prst.c media.c storage.c t3k.c child.c market.c
+set(PLATFORM_SOURCES main.c audio.c audio_mini.c latency_test.c flash.c hw.c vfx.c gp150_prst.c media.c storage.c t3k.c child.c market.c
     audio_settings.c host.c web.c watch.c browser.c)
 list(TRANSFORM PLATFORM_SOURCES PREPEND src/platform/desktop/)
 list(APPEND DESKTOP_SOURCES ${PLATFORM_SOURCES} "${WAVEOD_DIR}/src/platform/linux/a64load.c")
@@ -60,6 +60,7 @@ target_link_libraries(webui PRIVATE Threads::Threads m ${CMAKE_DL_LIBS})
 
 add_executable(waveod-desktop ${DESKTOP_SOURCES})
 add_dependencies(waveod-desktop waveod_version)
+target_include_directories(waveod-desktop SYSTEM PRIVATE third_party/miniaudio)
 target_include_directories(waveod-desktop PRIVATE src ${WAVEOD_DIR}/src ${WAVEOD_DIR}/config
     ${WAVEOD_DIR}/third_party/lvgl "${CMAKE_BINARY_DIR}/generated")
 # WAVEOD_HOST: a PC build (no firmware sections; the ARM code of a module is not run)
@@ -69,7 +70,7 @@ set_target_properties(waveod-desktop PROPERTIES C_STANDARD 11 C_EXTENSIONS ON)
 target_compile_options(waveod-desktop PRIVATE -march=${WAVEOD_DESKTOP_ARCH} -O2 -g -Wall -Wextra -Wno-unused-parameter
     -fno-strict-aliasing -ffp-contract=off
     -Wno-unknown-pragmas -Wno-enum-compare)     # clang pragmas and menu enums of the sources, which gcc remarks
-target_link_libraries(waveod-desktop PRIVATE webui ALSA::ALSA Threads::Threads m)
+target_link_libraries(waveod-desktop PRIVATE webui ALSA::ALSA Threads::Threads m ${CMAKE_DL_LIBS})
 
 # TONE3000's flow, run by the program as a child (platform/desktop/t3k.c): the Studio's own code and its helper
 configure_file(${WAVEOD_DIR}/studio/waveod_studio/tone3000.py t3k/tone3000.py COPYONLY)
