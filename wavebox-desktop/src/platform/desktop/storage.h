@@ -18,8 +18,8 @@ struct desktop_storage {
 
 struct rig;
 
-/* what was kept, over the defaults: a 48 kHz store and the folders vfx/, irs/ and nam/ (made if missing), all in
-   ~/.local/share/waveod-desktop. A folder cleared there is kept as none */
+/* what was kept, over the defaults: a 48 kHz store in the program's data (os_base) and the folders vfx/, irs/ and nam/, each
+   the one beside the program if it is there, else the data's (made if missing). A folder cleared is kept as none */
 void storage_load(struct desktop_storage *s);
 void storage_save(const struct desktop_storage *s);
 const char *storage_default_store(void);

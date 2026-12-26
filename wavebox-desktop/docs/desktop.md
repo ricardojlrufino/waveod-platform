@@ -52,7 +52,8 @@ What the **Audio and files** screen chooses is kept in `~/.config/waveod-desktop
   `imported/`, named by its block id (the same effect again takes its place). A `.vfx` in `imported/` inside the effects' folder is loaded after the others and marked
   "imported" in the editor. One with the id of an effect already there is left out.
 - **Three folders**, watched: effects (`.vfx`, `--vfx`), IRs (`.wav`, `--irs`) and NAM (`.nam`, `--nam`). By default they
-  are `vfx/`, `irs/` and `nam/` in `~/.local/share/waveod-desktop/` (made at the first start). The cabinets are the `CAB/`
+  are `vfx/`, `irs/` and `nam/` beside the program, each one if it is there, or else in `~/.local/share/waveod-desktop/`
+  (made at the first start). The cabinets are the `CAB/`
   folder inside the effects' one, and have no setting of their own. Folders inside them are read too, three deep. A file put in, changed or taken out is
   noticed within a few seconds, and the chain is built again (a short silence).
 

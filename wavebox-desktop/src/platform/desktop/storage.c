@@ -50,9 +50,13 @@ const char *storage_default_store(void)
     return path;
 }
 
-/* the folder `name` of the program's data, made so that there is somewhere to put the files */
+/* the folder `name` beside the program, if there is one; else that of the program's data, made so that there is somewhere to
+   put the files */
 static void default_folder(char *out, const char *name)
 {
+    struct stat st;
+    if (!os_beside(out, STORAGE_PATH, name) && !stat(out, &st) && S_ISDIR(st.st_mode))
+        return;
     snprintf(out, STORAGE_PATH, "%s", base(0, name));
     mkdir(out, 0755);
 }
@@ -75,6 +79,8 @@ void storage_load(struct desktop_storage *s)
         *v++ = 0;
         char *to = !strcmp(line, "store") && v[0] ? s->store : !strcmp(line, "vfx") ? s->vfx
                  : !strcmp(line, "irs") ? s->irs : !strcmp(line, "nam") ? s->nam : 0;
+        if (to && to != s->store && !strcmp(v, base(0, line)))
+            continue;                           /* the data's own was not chosen: one beside the program goes first */
         if (to)
             snprintf(to, STORAGE_PATH, "%.*s", STORAGE_PATH - 1, v);
         else if (!strcmp(line, "rate") && (atoi(v) == 44100 || atoi(v) == 48000))
