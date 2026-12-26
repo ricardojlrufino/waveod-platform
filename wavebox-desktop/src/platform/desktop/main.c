@@ -13,6 +13,7 @@
 #include <unistd.h>
 #include "desktop.h"
 #include "os.h"
+#include "setup.h"
 #include "storage.h"
 #include "t3k.h"
 #include "market.h"
@@ -210,6 +211,8 @@ int main(int argc, char **argv)
             absolute(over[i].given, over[i].to);    /* the web editor may keep it, for a start from elsewhere */
     signal(SIGINT, stop);
     signal(SIGTERM, stop);
+    if (!store && !factory)
+        setup_start(!getenv(STORAGE_RESTARTED) && access(files.store, F_OK) != 0);
     /* a store chosen in the web editor opens as it is; one yet to be made takes the rate chosen with it */
     if (desktop_flash_open(files.store, rate ? rate : access(files.store, F_OK) ? files.rate : 0)) {
         if (store || !strcmp(files.store, storage_default_store()))
@@ -314,6 +317,7 @@ int main(int argc, char **argv)
         desktop_watch(now);
         t3k_poll();
         market_poll();
+        setup_poll();
         storage_poll(now);
         if (!ending && (storage_restart_wanted() || desktop_host_quit()))
             ending = now ? now : 1;
@@ -349,8 +353,11 @@ int main(int argc, char **argv)
     desktop_audio_end();
     ext_t3k_cancel();
     market_stop();
+    setup_stop();
     printf("audio: %u blocks, %u late\n", (unsigned)audio_blocks(), (unsigned)audio_late_blocks());
-    if (storage_restart_wanted())
+    if (storage_restart_wanted()) {
+        setup_reset_apply();
         storage_exec(argc, argv);
+    }
     return 0;
 }

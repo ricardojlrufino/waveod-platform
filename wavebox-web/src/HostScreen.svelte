@@ -23,6 +23,9 @@
   const PERIODS = Array.from({ length: 15 }, (_, i) => i + 2);
   const FOLDERS = ['vfx', 'irs', 'nam'] as const;
 
+  /** the first run's last step: the sound alone, and the way on */
+  let { wizard }: { wizard?: () => void } = $props();
+
   let s = $state<State | null>(null);
   let cards = $state<{ inputs: Card[]; outputs: Card[] }>({ inputs: [], outputs: [] });
   let heard = $state<string>('-');
@@ -103,8 +106,6 @@
     return [...pairs, ...Array.from({ length: n }, (_, i) => ({ v: `${i + 1}:1`, name: say('host_mono', { a: i + 1 }) }))];
   });
 
-  const dir = (path: string) => path.slice(0, path.lastIndexOf('/')) || '/';
-
   /** what starts the program again: asked first, as unsaved edits go */
   async function again(command: string) {
     if (await studio.ask({ title: say('host_restart_title'), text: say('host_quit_text'),
@@ -113,8 +114,6 @@
   }
   const openStore = () => (pick = { title: say('host_open'), ext: '.bin', start: s!.store, mode: 'file',
     chosen: ([p]) => { if (p !== s!.store) void again(`store ${p}`); } });
-  const newStore = (rate: number) => (pick = { title: say('host_new', { rate: rate / 1000 }), ext: '.bin', start: dir(s!.store), mode: 'new',
-    name: 'waveod.bin', chosen: ([p]) => void again(`new ${rate} ${p}`) });
   const factory = () => (pick = { title: say('host_factory'), ext: '.bin', start: '', mode: 'file', chosen: ([p]) => void again(`factory ${p}`) });
   const importPresets = () => (pick = { title: say('host_import'), ext: '.prst', start: '', mode: 'files', chosen: async (paths) => {
     const failed: string[] = [];
@@ -133,6 +132,15 @@
     await run(`folder ${which} ${path}`);
     await new Promise((r) => setTimeout(r, 600));                 // the program reads it, then the menus are read again
     await studio.reloadCatalogs();
+  }
+  /** asks for another pedal: the first run's screen comes over (Setup.svelte) */
+  async function run_setup(step: string) {
+    try { await host(`setup ${step}`); } catch (e) { studio.say(why(e), 'error'); }
+  }
+  async function factoryReset() {
+    if (await studio.ask({ title: say('host_reset'), text: say('host_reset_text', { pedal: s!.rate === 48000 ? 'GP-150 / 180' : 'Matribox II Pro' }),
+      actions: [{ id: 'go', label: say('host_reset'), kind: 'danger' }, { id: 'cancel', label: t('common.cancel') }] }) !== 'go') return;
+    try { await host('reset'); studio.say(say('host_restarting')); } catch (e) { studio.say(why(e), 'error'); }
   }
   async function quit() {
     if (await studio.ask({ title: say('host_quit'), text: say('host_quit_text'),
@@ -158,8 +166,15 @@
 
 <div class="screen">
   <header class="tools">
-    <h1>{say('host_tab')}</h1>
-    <button disabled={!studio.online} onclick={quit}>{say('host_quit')}</button>
+    <h1>{wizard ? say('setup_audio') : say('host_tab')}</h1>
+    {#if wizard}
+      <button class="primary" onclick={wizard}>{s?.playing && chosen ? say('setup_play') : say('setup_skip')}</button>
+    {:else}
+      <div class="row">
+        <button disabled={!studio.online} onclick={() => run_setup('switch')}>{say('setup_change')}</button>
+        <button disabled={!studio.online} onclick={quit}>{say('host_quit')}</button>
+      </div>
+    {/if}
   </header>
   {#if s}
     <div class="cards">
@@ -204,6 +219,7 @@
         {#if fault}<p class="error" role="alert">{fault}</p>{/if}
       </section>
 
+      {#if !wizard}
       <div class="files">
         <section>
           <h2>{say('host_store')}</h2>
@@ -211,8 +227,7 @@
           <div class="path" title={s.store}>{s.store}</div>
           <div class="row">
             <button onclick={openStore}>{say('host_open')}</button>
-            <button onclick={() => newStore(48000)}>{say('host_new', { rate: 48 })}</button>
-            <button onclick={() => newStore(44100)}>{say('host_new', { rate: 44.1 })}</button>
+            <button onclick={factoryReset}>{say('host_reset')}</button>
             {#if s.rate === 48000}
               <button disabled={busy} onclick={importPresets}>{say('host_import')}</button>
             {:else}
@@ -237,6 +252,7 @@
             {#if s.skipped}{say('host_skipped', { n: s.skipped })}{/if}</p>
         </section>
       </div>
+      {/if}
     </div>
   {:else if silent}
     <p class="error none" role="alert">{silent}</p>

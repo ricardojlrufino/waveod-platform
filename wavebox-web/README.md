@@ -6,7 +6,7 @@ waveOD's own folder, over a client of the pedals' protocol written in TypeScript
     npm ci                          # Node.js 22+; also installs the packages of waveOD's interface, in its folder
     npm run dev                     # the page on http://localhost:5173 (another port: npm run dev -- --port 1234)
     npm run build                   # the page, in build/web
-    npm run build:desktop           # the page waveod-desktop serves, in WEB_OUT_DIR (build/desktop if not given)
+    npm run build:desktop           # the page waveod-desktop serves, in WEB_OUT_DIR (build/desktop if not given); WEB_ASSETS_DIR adds files
     npm test && npm run check       # the tests and the types
     python3 package.py              # the ZIP to publish: see Publishing
     npm run golden                  # the tests' reference files again, from waveOD's Python: at every waveOD release

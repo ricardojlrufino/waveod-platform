@@ -65,13 +65,6 @@
         {/if}
       </button>
     {/each}
-    {#if ext.HostScreen && studio.link?.transport === 'desktop'}
-      <button class:current={studio.screen === 'host'} disabled={!studio.everConnected} aria-current={studio.screen === 'host' ? 'page' : undefined}
-              onclick={() => studio.show('host')}>
-        <Icon name="sliders" size={24} stroke={1.8} />
-        <span>{ext.hostLabel?.()}</span>
-      </button>
-    {/if}
     <!-- TONE3000, where the captures and IRs are found: on the desktop its catalog, else its site -->
     {#if studio.limited && !pedal}
       <button class="site" disabled={!studio.online} title="TONE3000" onclick={tone3000}>
@@ -81,6 +74,14 @@
       <a class="site" href="https://www.tone3000.com/" target="_blank" rel="noopener noreferrer" title="TONE3000">
         <img src={t3kMark} alt="TONE3000" />
       </a>
+    {/if}
+    <!-- the program's own settings, last -->
+    {#if ext.HostScreen && studio.link?.transport === 'desktop'}
+      <button class:current={studio.screen === 'host'} disabled={!studio.everConnected} aria-current={studio.screen === 'host' ? 'page' : undefined}
+              onclick={() => studio.show('host')}>
+        <Icon name="sliders" size={24} stroke={1.8} />
+        <span>{ext.hostLabel?.()}</span>
+      </button>
     {/if}
   </nav>
   {#if updates.any && updates.release}

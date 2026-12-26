@@ -14,6 +14,11 @@
  *   factory PATH                   the Matribox's factory presets into the store (44.1 kHz): starts again
  *   panel                          the settings window of the ASIO driver that is open
  *   quit                           the program ends
+ *   setup                          the first run (setup.h): the step, the rate and the effects' helper
+ *   setup pedal|switch|audio|done  another step
+ *   pedal gp150|matribox           that pedal's store: may start the program again
+ *   effects PATH                   the GP-150's effects: downloaded, or from a .zip
+ *   reset                          the factory store of this pedal over the one in use: starts again
  */
 #define _GNU_SOURCE
 #include <dirent.h>
@@ -29,6 +34,7 @@
 #include "media.h"
 #include "os.h"
 #include "platform/audio.h"
+#include "setup.h"
 #include "storage.h"
 
 #define ANSWER_MAX  (256u << 10)
@@ -104,6 +110,12 @@ static void state(void)
     put_path("nam", s->nam);
     put(",\"found\":[%d,%d,%d,%d],\"skipped\":%d}", ext_vfx_count(), ext_media_count(MENU_CAB), ext_media_count(MENU_IR),
         ext_media_count(MENU_CLONE), media_skipped(MEDIA_CAB) + media_skipped(MEDIA_IR) + media_skipped(MEDIA_NAM));
+}
+
+static void setup(void)
+{
+    const char *helper = setup_effects_state();
+    put("{\"step\":\"%s\",\"rate\":%d,\"effects\":%s}", setup_step(), AUDIO_RATE, helper[0] ? helper : "null");
 }
 
 static void cards(void)
@@ -271,6 +283,17 @@ const char *ext_host_command(char *command, const char **out, uint32_t *size)
         why = "path";
     } else if (!strcmp(word, "state")) {
         state();
+    } else if (!strcmp(word, "setup")) {
+        if (rest[0])
+            setup_set(strcmp(rest, "done") ? rest : "");
+        setup();
+    } else if (!strcmp(word, "pedal")) {
+        why = setup_pedal(rest);
+    } else if (!strcmp(word, "reset")) {
+        why = setup_reset();
+    } else if (!strcmp(word, "effects")) {
+        os_from_page(rest);
+        why = setup_effects(rest);
     } else if (!strcmp(word, "cards")) {
         cards();
     } else if (!strcmp(word, "audio")) {

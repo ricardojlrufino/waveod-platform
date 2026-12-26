@@ -109,7 +109,7 @@ Needs CMake 3.25+, Ninja, a C compiler, `libasound2-dev` and Node.js 20+.
 git submodule update --init
 cd wavebox-desktop
 cmake --preset desktop && cmake --build --preset desktop
-(cd ../wavebox-web && npm ci && WEB_OUT_DIR=../wavebox-desktop/build/desktop/web npm run build:desktop)
+(cd ../wavebox-web && npm ci && WEB_OUT_DIR=../wavebox-desktop/build/desktop/web WEB_ASSETS_DIR=../wavebox-desktop/assets npm run build:desktop)
 build/desktop/waveod-desktop
 ```
 

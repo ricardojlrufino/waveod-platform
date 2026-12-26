@@ -20,6 +20,7 @@ VARS = {'WAVEOD_DIR': 'waveod', 'GP150_DIR': 'waveod-gp150', 'WAVEBOX_DIR': 'wav
 EXCEPTIONS = [
     ('waveod/tools/i18n.py', 'GP150_DIR', "optional: the GP-150's screen texts are in waveod's i18n/ catalogues"),
     ('waveod/tools/i18n.py', 'waveod-gp150', 'the same, its default folder'),
+    ('wavebox-desktop/tools/factory_stores.py', 'import core', "fx-studio's core (outside this repository), not the GP-150's"),
     ('waveod/tools/check_editor.py', 'import uiemu', "matribox-studio's uiemu (outside this repository), not the GP-150's"),
 ]
 

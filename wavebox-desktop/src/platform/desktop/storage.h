@@ -23,7 +23,8 @@ struct rig;
 void storage_load(struct desktop_storage *s);
 void storage_save(const struct desktop_storage *s);
 const char *storage_default_store(void);
-/* the file `name` in the program's configuration folder (made if missing) */
+/* the file `name` in the program's data or configuration folder (made if missing) */
+const char *storage_data_file(const char *name);
 const char *storage_config_file(const char *name);
 
 /* the folders read for the first time, before the rig */

@@ -70,7 +70,8 @@ void os_home(char *out, size_t size)
 
 void os_base(int options, char *out, size_t size)
 {
-    const char *base = getenv(options ? "APPDATA" : "LOCALAPPDATA");
+    (void)options;                              /* settings and data in one folder */
+    const char *base = getenv("LOCALAPPDATA");
     snprintf(out, size, "%s/waveod-desktop", base && base[0] ? base : ".");
     slashes(out);
 }

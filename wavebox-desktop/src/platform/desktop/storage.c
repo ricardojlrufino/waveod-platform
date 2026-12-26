@@ -41,6 +41,7 @@ static const char *base(int options, const char *name)
 }
 
 const char *storage_config_file(const char *name) { return base(1, name); }
+const char *storage_data_file(const char *name) { return base(0, name); }
 
 const char *storage_default_store(void)
 {

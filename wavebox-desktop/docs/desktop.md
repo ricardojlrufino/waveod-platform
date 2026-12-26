@@ -21,18 +21,18 @@ A store keeps its rate: another rate takes another store. A store made before th
 48 kHz the converters' input / output filters of the pedal are left out, and a 48 kHz NAM capture runs without resampling.
 
     cmake --preset desktop && cmake --build --preset desktop          # needs libasound2-dev
-    (cd ../wavebox-web && npm ci && WEB_OUT_DIR=../wavebox-desktop/build/desktop/web npm run build:desktop)
+    (cd ../wavebox-web && npm ci && WEB_OUT_DIR=../wavebox-desktop/build/desktop/web WEB_ASSETS_DIR=../wavebox-desktop/assets npm run build:desktop)
     build/desktop/waveod-desktop                                        # everything else is chosen in its window
 
 The commands run from `wavebox-desktop/`. The sources named below are in `waveod/` (`WAVEOD_DIR` if it is elsewhere),
 except `src/platform/desktop/`.
 
-No option is needed: the sound devices and the files are chosen in the editor's **Audio and files** screen. The options
+No option is needed: the sound devices and the files are chosen in the editor's **Settings** screen. The options
 below set the same things from a terminal and win over what was kept.
 
 ## Files
 
-What the **Audio and files** screen chooses is kept in `~/.config/waveod-desktop/storage` (the sound devices in `audio`, beside it):
+What the **Settings** screen chooses is kept in `~/.config/waveod-desktop/storage` (the sound devices in `audio`, beside it):
 
 - **Store** (`--store`; `~/.local/share/waveod-desktop/waveod.bin` if none was chosen): presets, settings and the user IR
   and NAM slots the editor writes. Open one, or make a new one at 48 or 44.1 kHz. The program then starts again by itself.
@@ -65,6 +65,35 @@ engine's rate if needed, and cut at 2048 samples (1024 at 44.1 kHz). A cabinet f
 name, category, file`, tab-separated) that gives its files their names and ids: with the GP-150's, imported presets find
 their cabinets. Mic B of a Cab or IR block is kept by its position in the list, so it may point elsewhere after files are
 added or removed.
+
+## First run
+
+When the store to be opened is not there (and none was given by `--store`), the window asks:
+
+1. **Which pedal**: Matribox II Pro (44.1 kHz) or GP-150 / 180 (48 kHz). Each has a store of its own in the program's data
+   (`matribox.bin`, `gp150.bin`), made from `factory/` beside the program; one that is already there is kept.
+2. **The GP-150's effects**, if the effects' folder has no `.vfx`: `t3k/effects_helper.py` (Python 3) downloads the package
+   named in `t3k/repo.json`, or takes a `.zip` from this computer, and takes only the one with that SHA-256.
+3. **Sound setup**: the Settings screen without the files.
+
+**Change pedal**, on that screen, asks the first question again, and **Factory Reset** puts the factory store of the
+pedal over the one in use (the old one stays beside it, `.before-reset`). The step still to be done is kept in the configuration
+(`setup`). The build copies `factory/*.bin` beside the program. The pictures of the pedals are in
+`assets/pedals/`: the web build for the program takes them into its `web/` folder when `WEB_ASSETS_DIR` names `assets/`.
+
+## Factory stores
+
+`tools/factory_stores.py` makes the stores in `factory/`, one per pedal:
+
+- `gp150.bin` (48 kHz): the 100 factory presets of the GP-150's update file (its section `f`), written as `.prst` and
+  brought in with `--import`. The one preset that uses a user IR has that block off. Footswitch controls are not carried
+  over. It names the effects and cabinets by id, so it takes them in the effects' folder to sound.
+- `matribox.bin` (44.1 kHz): the Matribox II Pro's factory presets and cabinets, as `--factory`.
+
+They hold the makers' content. Both are in git, so a build has them; run the script again to make them anew.
+
+    python3 -I tools/factory_stores.py gp150 "GP-150 Firmware V1.1.1.bin" --htfw <fx-studio>/devices/fx-valeton-gp150 --vfx <effects>
+    python3 -I tools/factory_stores.py matribox ../waveod/blobs/QME-200_FW_USB_V1.2.2.bin
 
 ## Options
 
@@ -121,10 +150,10 @@ cmake --preset windows -DASIO_SDK=/path/to/asio && cmake --build --preset window
 ```
 
 - **ASIO** is the way to play: an input and an output of one driver, on one clock. `--card "asio:NAME"`, or **NAME (ASIO)** in
-  Audio and files, where choosing it on one side takes the other along. The buffer asked for is the size the driver takes that is
+  Settings, where choosing it on one side takes the other along. The buffer asked for is the size the driver takes that is
   nearest to (`periods` - 1) x 64 samples, and the driver holds two. **Driver settings** opens the driver's own window.
 - Without it there are Windows' own devices (WASAPI, shared, through miniaudio), with more delay.
-- The settings are in `%APPDATA%\waveod-desktop`, the store and the folders in `%LOCALAPPDATA%\waveod-desktop`. The store is the
+- Everything is in `%LOCALAPPDATA%\waveod-desktop`: the settings, the store and the folders. The store is the
   same file as on Linux. An effect installed from the marketplace is sealed to the computer: it is installed again on another.
 - **The ASIO SDK is not in this repository.** `ASIO_SDK` is the folder of https://github.com/audiosdk/asio; without it the program
   is built with WASAPI only. The SDK has two licences: under the GPL 3 the program that is given to others has to be under
@@ -148,7 +177,7 @@ tab with the editor open keeps it running; **Quit WaveBOX** ends it at once. Sta
 editor of the one that runs. Without a display, or with `--no-window`, nothing is opened and it runs until it is stopped.
 `--editor-url` opens another page in the place of the program's own.
 
-The editor's **Audio and files** screen has:
+The editor's **Settings** screen has:
 
 - **Audio**: the input device and channel, the output device and channels (a stereo pair, or one channel with both sides
   mixed), the buffer, input and output gain, the two levels, the load and the late blocks. Cards plugged in or out show in
@@ -197,7 +226,7 @@ stack, over a platform layer of its own in `src/platform/desktop/`:
 | `os_linux.c`, `os_windows.c` | what each system does its own way (`os.h`); `child_windows.c` and `windows/` are the rest of Windows' |
 | `audio_mini.c` | miniaudio: Windows' own devices (WASAPI), and `--audio miniaudio` on Linux |
 | `latency_test.c` | `--latency-test`: the round trip of the chosen devices |
-| `host.c` | the Audio and files screen's commands |
+| `host.c` | the Settings screen's commands |
 | `audio_settings.c` | the cards there are and the settings file |
 | `watch.c` | cards plugged in and out |
 | `web.c` | the web editor's files over HTTP |

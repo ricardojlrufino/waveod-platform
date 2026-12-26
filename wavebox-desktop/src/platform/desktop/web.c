@@ -22,7 +22,7 @@ static const char *type_of(const char *path)
 {
     static const char *const types[][2] = {
         { ".html", "text/html; charset=utf-8" }, { ".js", "text/javascript" }, { ".css", "text/css" },
-        { ".json", "application/json" }, { ".svg", "image/svg+xml" }, { ".png", "image/png" }, { ".woff2", "font/woff2" },
+        { ".json", "application/json" }, { ".svg", "image/svg+xml" }, { ".png", "image/png" }, { ".webp", "image/webp" }, { ".woff2", "font/woff2" },
     };
     const char *dot = strrchr(path, '.');
     for (unsigned i = 0; dot && i < sizeof types / sizeof types[0]; i++)

@@ -21,6 +21,8 @@ const programTitle: Plugin = {
 export default defineConfig(({ mode, command }) => ({
   plugins: [svelte(), mode === 'desktop' && programTitle, command === 'build' && mode !== 'desktop' && plainScript],
   base: './',
+  // files the program's page takes as they are (the pictures of the pedals): the program's build names their folder
+  publicDir: mode === 'desktop' && !!process.env.WEB_ASSETS_DIR && resolve(process.env.WEB_ASSETS_DIR),
   resolve: {
     alias: { $studio: resolve(ui, 'src') },
     dedupe: ['svelte'],                       // this folder's, for the interface's files too: the page must have only one
