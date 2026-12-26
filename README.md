@@ -103,7 +103,7 @@ studio/ui  ->  wavebox-web  ->  WebSocket (network)  ->  wavebox: src/net/ws.c -
 waveOD running on a PC: the same rig as the pedal (presets, series, parallel and dual chains, lanes, scenes,
 modulators), playing through the PC's sound devices. x86-64 Linux only for now.
 
-Needs CMake 3.25+, Ninja, a C compiler, `libasound2-dev`, `libgtk-3-dev` and Node.js 20+.
+Needs CMake 3.25+, Ninja, a C compiler, `libasound2-dev` and Node.js 20+.
 
 ```sh
 git submodule update --init

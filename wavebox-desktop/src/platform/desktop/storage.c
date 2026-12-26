@@ -175,15 +175,6 @@ void storage_poll(uint32_t now_ms)
 
 void storage_changed(void) { chosen = 1; }
 
-void storage_status(char *out, unsigned size)
-{
-    int n = snprintf(out, size, "Found: %d effects, %d cabinets, %d user IRs, %d NAM captures.", ext_vfx_count(),
-                     ext_media_count(MENU_CAB), ext_media_count(MENU_IR), ext_media_count(MENU_CLONE));
-    int bad = media_skipped(MEDIA_CAB) + media_skipped(MEDIA_IR) + media_skipped(MEDIA_NAM);
-    if (bad && n > 0 && (unsigned)n < size)
-        snprintf(out + n, size - (unsigned)n, " %d files could not be used (see the program's output).", bad);
-}
-
 int storage_import(const char *path)
 {
     const char *name = strrchr(path, '/');
@@ -209,7 +200,7 @@ const char *ext_vfx_part(uint32_t total, uint32_t offset, const uint8_t *data, u
         if (ext_rate != 48000)
             return "VFX effects need a 48 kHz store";
         if (!now.vfx[0])
-            return "no effects folder is chosen (the window's Storage page)";
+            return "no effects folder is chosen (the Audio and files screen)";
         if (!total || total > 32u << 20 || !(text = malloc((size_t)total + 1)))
             return "the file is too large";
         want = total;
@@ -276,6 +267,7 @@ void storage_exec(int argc, char **argv)
         args[n++] = "--factory";
         args[n++] = factory_file;
     }
+    setenv(STORAGE_RESTARTED, "1", 1);         /* the page that is open comes back: not another window */
     fflush(0);
     for (int fd = 3; fd < 1024; fd++)           /* the ports and the card are the new one's */
         close(fd);

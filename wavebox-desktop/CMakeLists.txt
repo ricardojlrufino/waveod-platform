@@ -1,6 +1,6 @@
 # waveod-desktop (platform/desktop/): waveod on a PC, x86-64 Linux: the application's sources as the pedal and the
 # simulator build them, without the screens, over a platform layer of its own. No firmware of the pedal's maker in it.
-# Needs the headers of ALSA and GTK 3 (libasound2-dev libgtk-3-dev).
+# Needs the headers of ALSA (libasound2-dev).
 #   cmake --preset desktop && cmake --build --preset desktop      build/desktop/waveod-desktop
 # It uses only waveOD's tree: ../waveod, or -DWAVEOD_DIR=PATH, or WAVEOD_DIR in the environment.
 cmake_minimum_required(VERSION 3.25)
@@ -39,7 +39,7 @@ list(APPEND DESKTOP_SOURCES ui/i18n.c ui/i18n_msgs.c net/ws.c)
 list(TRANSFORM DESKTOP_SOURCES PREPEND "${WAVEOD_DIR}/src/")
 # the program's own platform layer, then the loader of 64-bit effect code (waveOD's)
 set(PLATFORM_SOURCES main.c audio.c flash.c hw.c vfx.c gp150_prst.c media.c storage.c t3k.c child.c market.c
-    audio_settings.c window.c web.c watch.c)
+    audio_settings.c host.c web.c watch.c browser.c)
 list(TRANSFORM PLATFORM_SOURCES PREPEND src/platform/desktop/)
 list(APPEND DESKTOP_SOURCES ${PLATFORM_SOURCES} "${WAVEOD_DIR}/src/platform/linux/a64load.c")
 
@@ -51,9 +51,12 @@ list(TRANSFORM WAVEOD_VERSION_SOURCES PREPEND "${WAVEOD_DIR}/src/")
 set_source_files_properties(${WAVEOD_VERSION_SOURCES} PROPERTIES
     COMPILE_OPTIONS "-include;${VERSION_H}" OBJECT_DEPENDS "${VERSION_H}")
 
-# the window of the audio settings
-find_package(PkgConfig REQUIRED)
-pkg_check_modules(GTK3 REQUIRED IMPORTED_TARGET gtk+-3.0)
+# the web editor's window (browser.c); its own sources' warnings are not ours
+add_library(webui STATIC third_party/webui/src/webui.c third_party/webui/src/civetweb/civetweb.c)
+target_include_directories(webui PUBLIC third_party/webui/include)
+target_compile_definitions(webui PRIVATE NDEBUG NO_CACHING NO_CGI NO_SSL USE_WEBSOCKET)
+target_compile_options(webui PRIVATE -w)
+target_link_libraries(webui PRIVATE Threads::Threads m ${CMAKE_DL_LIBS})
 
 add_executable(waveod-desktop ${DESKTOP_SOURCES})
 add_dependencies(waveod-desktop waveod_version)
@@ -66,7 +69,7 @@ set_target_properties(waveod-desktop PROPERTIES C_STANDARD 11 C_EXTENSIONS ON)
 target_compile_options(waveod-desktop PRIVATE -march=${WAVEOD_DESKTOP_ARCH} -O2 -g -Wall -Wextra -Wno-unused-parameter
     -fno-strict-aliasing -ffp-contract=off
     -Wno-unknown-pragmas -Wno-enum-compare)     # clang pragmas and menu enums of the sources, which gcc remarks
-target_link_libraries(waveod-desktop PRIVATE PkgConfig::GTK3 ALSA::ALSA Threads::Threads m)
+target_link_libraries(waveod-desktop PRIVATE webui ALSA::ALSA Threads::Threads m)
 
 # TONE3000's flow, run by the program as a child (platform/desktop/t3k.c): the Studio's own code and its helper
 configure_file(${WAVEOD_DIR}/studio/waveod_studio/tone3000.py t3k/tone3000.py COPYONLY)

@@ -125,7 +125,7 @@ function lanesOf(r: Reader) {
 }
 
 const VFX_INFO = 0x1F000030, VFX_ABOUT = 0x1F000031, VFX_WRITE = 0x1F000032, VFX_RELOAD = 0x1F000033;
-const VFX_IMPORT = 0x1F00002B, TONE3000 = 0x1F00002C, MARKET = 0x1F00002D;
+const VFX_IMPORT = 0x1F00002B, TONE3000 = 0x1F00002C, MARKET = 0x1F00002D, HOST = 0x1F000060;
 export const T3K_OP = { STATE: 0, BEGIN: 1, FETCH: 2, CANCEL: 3 };
 
 export class Pedal {
@@ -208,6 +208,31 @@ export class Pedal {
       parts.push(part.slice());
       at += part.length;
       if (!part.length || at >= new DataView(r.buffer, r.byteOffset, r.byteLength).getUint32(8, true)) break;
+    }
+    const all = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+    parts.reduce((at, p) => (all.set(p, at), at + p.length), 0);
+    return new TextDecoder().decode(all);
+  }
+
+  /** waveod-desktop itself (platform/desktop/host.c): a command and its answer, a line of JSON or ''. One at a time */
+  host(command: string): Promise<string> {
+    const turn = this.hostTurn.then(() => this.hostRun(command));
+    this.hostTurn = turn.catch(() => undefined);
+    return turn;
+  }
+  private hostTurn: Promise<unknown> = Promise.resolve();
+  private async hostRun(command: string): Promise<string> {
+    const text = new TextEncoder().encode(command);
+    const parts: Uint8Array[] = [];
+    for (let at = 0;;) {
+      const ask = at ? new Builder().u32(0).u32(at).u32(0) : new Builder().u32(1).u32(0).u32(text.length).bytes(text);
+      const r = await this.request(HOST, ask.done(), { timeoutMs: 15000 });
+      const v = new DataView(r.buffer, r.byteOffset, r.byteLength);
+      const part = r.subarray(16);
+      if (v.getInt32(4, true) !== 0) throw new PedalError(new TextDecoder().decode(part));
+      parts.push(part.slice());
+      at += part.length;
+      if (!part.length || at >= v.getUint32(8, true)) break;
     }
     const all = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
     parts.reduce((at, p) => (all.set(p, at), at + p.length), 0);

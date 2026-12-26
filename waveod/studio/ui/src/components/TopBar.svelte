@@ -7,6 +7,7 @@
   import { i18n, LANGUAGES, systemLang, t, type Choice, type MsgKey } from '../lib/i18n.svelte';
   import { studio, type Screen } from '../lib/store.svelte';
   import { t3k } from '../lib/t3k.svelte';
+  import { ext } from '../lib/ext';
   import { updates } from '../lib/updates.svelte';
   import { look, THEMES, type Theme } from '../lib/theme.svelte';
 
@@ -64,6 +65,13 @@
         {/if}
       </button>
     {/each}
+    {#if ext.HostScreen && studio.link?.transport === 'desktop'}
+      <button class:current={studio.screen === 'host'} disabled={!studio.everConnected} aria-current={studio.screen === 'host' ? 'page' : undefined}
+              onclick={() => studio.show('host')}>
+        <Icon name="sliders" size={24} stroke={1.8} />
+        <span>{ext.hostLabel?.()}</span>
+      </button>
+    {/if}
     <!-- TONE3000, where the captures and IRs are found: on the desktop its catalog, else its site -->
     {#if studio.limited && !pedal}
       <button class="site" disabled={!studio.online} title="TONE3000" onclick={tone3000}>

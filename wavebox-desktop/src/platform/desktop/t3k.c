@@ -20,7 +20,7 @@ const char *ext_t3k_begin(int ir)
     const char *folder = ir ? storage_now()->irs : storage_now()->nam;
     ext_t3k_cancel();
     if (!folder[0])
-        return ir ? "no IRs folder is chosen (the window's Storage page)" : "no NAM folder is chosen (the window's Storage page)";
+        return ir ? "no IRs folder is chosen (the Audio and files screen)" : "no NAM folder is chosen (the Audio and files screen)";
     return child_start(&helper, "t3k_helper.py", ir ? "ir" : "nam", folder);
 }
 

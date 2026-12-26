@@ -17,6 +17,7 @@ waveOD's tree is `../waveod`, or `WAVEOD_DIR` (`npm run check` takes only the fo
 |---|---|
 | `src/transport`, `src/proto` | the client: Web MIDI, Web Bluetooth and WebSocket; the protocol and the file formats |
 | `src/backend.ts` | the client as the interface's `Backend` |
+| `src/HostScreen.svelte`, `FilePicker.svelte` | waveod-desktop's Audio and files screen |
 | `src/VfxScreen.svelte`, `hub.svelte.ts`, `market.svelte.ts` | the VFX screen, and what it reads of ToneFX Hub |
 | `src/Connect.svelte`, `src/texts.ts` | the choice of a connection, while there is no pedal, and its texts in the interface's languages |
 | `src/setup.ts` | gives the three above to the interface, through waveOD's `studio/ui/src/lib/ext.ts` |

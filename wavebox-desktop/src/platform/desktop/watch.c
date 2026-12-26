@@ -15,7 +15,7 @@
 #define NO_INPUT    "The input device is unplugged: waiting for it"
 #define NO_OUTPUT   "The output device is unplugged: waiting for it"
 
-static unsigned changes;            /* for the window: its lists are to be made again */
+static unsigned changes;            /* for the web editor: its lists are to be made again */
 
 unsigned desktop_cards_changes(void) { return changes; }
 

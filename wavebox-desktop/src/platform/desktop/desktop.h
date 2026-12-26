@@ -46,7 +46,7 @@ const char *desktop_audio_error(void);          /* "" = none */
 int desktop_audio_running(void);                /* 0 = the card stopped (unplugged) */
 /* the channels of the devices as last opened or chosen (2 when that is not known: a sound server's, or none open) */
 void desktop_audio_channels(int *in, int *out);
-/* each input channel's peak since the last call of the same `who` (0 the window, 1 the log); how many channels */
+/* each input channel's peak since the last call of the same `who` (0 the web editor, 1 the log); how many channels */
 int desktop_audio_channel_peaks(int who, float peaks[DESKTOP_CHANNELS_MAX]);
 /* since the last call: the input's and output's peaks (1.0 = full scale), the worst block in microseconds */
 void desktop_audio_levels(float *in, float *out, float *worst_us);
@@ -55,22 +55,28 @@ void desktop_audio_levels(float *in, float *out, float *worst_us);
 #define DESKTOP_CARDS_MAX 16
 struct desktop_card { char id[200], name[120]; };
 int desktop_cards(int output, struct desktop_card *list, int max);
-/* the options kept in `file` over `o` and the web editor's address over `editor`, each left as it is when the file
-   does not have it (audio_settings.c) */
-#define DESKTOP_URL 256
-void desktop_settings_load(const char *file, struct desktop_audio *o, char editor[DESKTOP_URL]);
+/* the options kept in `file` over `o`, each left as it is when the file does not have it; one of them by its name there
+   (audio_settings.c) */
+void desktop_settings_load(const char *file, struct desktop_audio *o);
+void desktop_settings_set(struct desktop_audio *o, const char *key, const char *value);
 /* out_card from a card that names both ("pulse:OUTPUT,INPUT", or one card's name) */
 void desktop_settings_split(struct desktop_audio *o);
-void desktop_settings_save(const char *file, const struct desktop_audio *o, const char *editor);
+void desktop_settings_save(const char *file, const struct desktop_audio *o);
 
 /* the web editor's files over HTTP on 127.0.0.1:port (web.c); 0 = ok */
 int desktop_web_start(const char *dir, int port);
 
-/* the window (window.c): the audio settings, kept in `file`, and a button for the web editor at `editor`; 0 = open,
-   -1 = there is no display. poll: from the main loop, 0 = the window was closed */
-int desktop_window_open(const char *file, const char *editor, const char *page);
-int desktop_window_poll(void);
-void desktop_window_fail(const char *text);     /* said in a dialog, closed by the user */
+/* the web editor in a window of the browser that is installed (browser.c), from the main loop; it returns at once.
+   accepts: an http(s) address without the characters a shell reads, as WebUI hands it to one; failed: the last one did
+   not open, after waiting for it */
+#define DESKTOP_URL 256
+int desktop_browser_accepts(const char *url);
+void desktop_browser_open(const char *url);
+int desktop_browser_failed(int wait);
+
+/* the web editor's Audio and files screen (host.c): `file` keeps the audio options; quit: it asked the program to end */
+void desktop_host_start(const char *file);
+int desktop_host_quit(void);
 
 /* the VFX (vfx.c): the builds for vfx-x86_64 of the .vfx files in `dir`, as blocks after the built-in ones */
 void desktop_vfx_scan(const char *dir);        /* and its imported/ */

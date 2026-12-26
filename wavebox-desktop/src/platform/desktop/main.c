@@ -37,6 +37,8 @@
 #define POLL_US     2000
 #define STATS_MS    50          /* the engine's peaks taken, as the pedal's screen does: the editor's meters follow */
 #define REPORT_MS   10000
+#define ANSWER_MS   300         /* the last answer goes out before the program ends or starts again */
+#define CLOSED_MS   8000        /* without a page for this long, the web editor was closed (loading it again is shorter) */
 #define PORT        8765
 #define WEB_PORT    8766
 
@@ -79,7 +81,7 @@ static const char *web_beside(void)
 static void usage(void)
 {
     fprintf(stderr,
-            "waveod-desktop [options]     the files are chosen in the window (Storage) and kept; the options override them\n"
+            "waveod-desktop [options]     the files are chosen in the web editor and kept; the options override them\n"
             "  --store FILE           the presets and settings\n"
             "  --irs DIR, --nam DIR   folders of IRs (.wav) and NAM captures (.nam, A2-Lite)\n"
             "  --rate 48000|44100     a new store's: 48000 (the default) runs the GP-150's .vfx effects and cabinets, 44100\n"
@@ -95,10 +97,32 @@ static void usage(void)
             "  --ws-origin ORIGIN     the only page let in; if not given, the pages of this computer (localhost)\n"
             "  --web DIR              the web editor's files (npm run build:desktop); if not given, web/ beside the program\n"
             "  --web-port PORT        where they are served, on 127.0.0.1 (%d if not given)\n"
-            "  --editor-url URL       another address for the window's button\n"
-            "  --no-window            without the window of the audio settings\n",
+            "  --editor-url URL       another page in the place of the program's own\n"
+            "  --no-window            the web editor is not opened, and closing it does not end the program\n",
             PORT, WEB_PORT);
     exit(2);
+}
+
+/* the program's window is the web editor's: 0 = it was closed, and not only loaded again, so the program ends. After a
+   restart the page that was open comes back by itself; if it does not, it is opened */
+static int page_poll(uint32_t now, const char *page)
+{
+    static uint32_t seen;
+    static int had, opened, told;
+    if (!seen || ws_ready()) {
+        seen = now ? now : 1;
+        had |= ws_ready();
+        return 1;
+    }
+    if (desktop_browser_failed(0) && !told) {
+        told = 1;
+        fprintf(stderr, "no browser could be opened: open %s in one\n", page);
+    }
+    if (!had && !opened && page[0] && getenv(STORAGE_RESTARTED) && now - seen >= CLOSED_MS) {
+        opened = 1;
+        desktop_browser_open(page);
+    }
+    return !had || now - seen < CLOSED_MS;
 }
 
 int main(int argc, char **argv)
@@ -109,8 +133,8 @@ int main(int argc, char **argv)
         { "no-window", 0, 0, 'N' }, { "out-card", 1, 0, 'C' }, { "out", 1, 0, 'o' }, { "web", 1, 0, 'd' }, { "web-port", 1, 0, 'P' }, { "editor-url", 1, 0, 'e' },
         { "factory", 1, 0, 'f' }, { "rate", 1, 0, 'r' }, { "import", 1, 0, 'm' }, { "irs", 1, 0, 'R' }, { "nam", 1, 0, 'M' }, { 0, 0, 0, 0 } };
     struct desktop_audio audio = { "", "", 0, 0, 0, 3, 1.0f, 1.0f };
-    static char editor[DESKTOP_URL];
-    static char kept[1024];                     /* what the window set */
+    static char editor[DESKTOP_URL];            /* --editor-url */
+    static char kept[1024];                     /* what the web editor set */
     static struct desktop_storage files;
     storage_load(&files);
     snprintf(kept, sizeof kept, "%s", storage_config_file("audio"));
@@ -120,9 +144,9 @@ int main(int argc, char **argv)
         for (int i = 1; i + 1 < argc; i++)
             if (!strcmp(argv[i], "--store"))
                 snprintf(beside, sizeof beside, "%s.audio", argv[i + 1]);
-        desktop_settings_load(beside, &audio, editor);
+        desktop_settings_load(beside, &audio);
     } else {
-        desktop_settings_load(kept, &audio, editor);        /* read first: an option of the command line wins */
+        desktop_settings_load(kept, &audio);        /* read first: an option of the command line wins */
     }
     int window = 1;
     const char *store = 0, *vfx = 0, *irs = 0, *nam = 0, *wsaddr = 0, *wsorigin = WS_LOCAL_PAGES;
@@ -180,11 +204,11 @@ int main(int argc, char **argv)
         { store, files.store }, { vfx, files.vfx }, { irs, files.irs }, { nam, files.nam } };
     for (unsigned i = 0; i < sizeof over / sizeof over[0]; i++)
         if (over[i].given)
-            absolute(over[i].given, over[i].to);    /* the window may keep it, for a start from elsewhere */
+            absolute(over[i].given, over[i].to);    /* the web editor may keep it, for a start from elsewhere */
     setvbuf(stdout, 0, _IOLBF, 0);
     signal(SIGINT, stop);
     signal(SIGTERM, stop);
-    /* a store of the window's choosing opens as it is; one yet to be made takes the rate chosen with it */
+    /* a store chosen in the web editor opens as it is; one yet to be made takes the rate chosen with it */
     if (desktop_flash_open(files.store, rate ? rate : access(files.store, F_OK) ? files.rate : 0)) {
         if (store || !strcmp(files.store, storage_default_store()))
             return 1;
@@ -231,7 +255,7 @@ int main(int argc, char **argv)
     rig_set_global_tempo(&rig, globals.tempo_mode ? globals.bpm : 0);
     engine_set_master(1.0f);
     if (audio_start(engine_audio)) {
-        struct desktop_audio none = audio;      /* without the card: the window says why, and can choose another */
+        struct desktop_audio none = audio;      /* without the card: the web editor says why, and can choose another */
         none.card[0] = none.out_card[0] = 0;
         desktop_audio_options(&none);
         if (audio_start(engine_audio))
@@ -242,25 +266,34 @@ int main(int argc, char **argv)
     drum_user_init(&settings, &globals);
     editor_init(&rig, &globals, &settings);
     editor_set_master(1.0f);
-    if (ws_open(wsaddr, wsport, wsorigin)) {
-        if (window)                             /* started from a menu: there is nobody reading the output */
-            desktop_window_fail("The editor's port is in use: is waveOD already running?");
-        desktop_audio_end();
-        return 1;                               /* without the editor there is nothing to do with it */
-    }
+    window = window && (getenv("DISPLAY") || getenv("WAYLAND_DISPLAY"));
     static char page[DESKTOP_URL];              /* the editor this program serves, pointed at its WebSocket */
     if (!web)
         web = web_beside();
-    if (web && !desktop_web_start(web, webport)) {
-        const char *host = !wsaddr || !strcmp(wsaddr, "0.0.0.0") ? "127.0.0.1" : wsaddr;
-        snprintf(page, sizeof page, "http://127.0.0.1:%d/?ws=ws://%s:%d/", webport, host, wsport);
-        printf("web editor: %s\n", page);
+    if (editor[0])
+        snprintf(page, sizeof page, "%s", editor);
+    else if (web)
+        snprintf(page, sizeof page, "http://127.0.0.1:%d/?ws=ws://%s:%d/", webport,
+                 !wsaddr || !strcmp(wsaddr, "0.0.0.0") ? "127.0.0.1" : wsaddr, wsport);
+    if (ws_open(wsaddr, wsport, wsorigin)) {
+        fprintf(stderr, "the editor's port is in use: is WaveBOX already running?\n");
+        if (window)                             /* started again from a menu: the editor of the one that runs */
+            desktop_browser_open(page);
+        desktop_audio_end();
+        return !window || desktop_browser_failed(1);
     }
-    if (window)
-        window = !desktop_window_open(kept, editor, page);
+    desktop_host_start(kept);
+    if (web && desktop_web_start(web, webport) && !editor[0])
+        page[0] = 0;
+    if (page[0])
+        printf("web editor: %s\n", page);
+    else
+        fprintf(stderr, "there is no web editor to open (--web)\n");
+    if (window && page[0] && !getenv(STORAGE_RESTARTED))
+        desktop_browser_open(page);
     printf("ready: preset %d\n", rig.index + 1);
 
-    uint32_t report_at = time_ms(), stats_at = report_at;
+    uint32_t report_at = time_ms(), stats_at = report_at, ending = 0;
     while (!quit) {
         uint32_t now = time_ms();
         ws_poll(now);
@@ -277,15 +310,17 @@ int main(int argc, char **argv)
         t3k_poll();
         market_poll();
         storage_poll(now);
-        if (storage_restart_wanted())
+        if (!ending && (storage_restart_wanted() || desktop_host_quit()))
+            ending = now ? now : 1;
+        if (ending && now - ending >= ANSWER_MS)        /* the page has its answer by then */
             quit = 1;
         if (now - stats_at >= STATS_MS) {
             struct engine_stats stats;
             stats_at = now;
             engine_stats(&stats);
         }
-        if (window && !desktop_window_poll())
-            quit = 1;                           /* closed: the program ends */
+        if (window && !page_poll(now, page))
+            quit = 1;
         ws_poll(now);
         if (now - report_at >= REPORT_MS) {
             report_at = now;
@@ -296,7 +331,7 @@ int main(int argc, char **argv)
                 printf("audio: input peaks (dBFS):");
                 for (int i = 0; i < channels; i++)
                     printf(" %d=%.0f", i + 1, peaks[i] > 0.00001f ? 20.0 * log10(peaks[i]) : -100.0);
-                if (!window) {                  /* the window reads (and clears) these itself */
+                if (!ws_ready()) {              /* the web editor reads (and clears) these itself */
                     desktop_audio_levels(&in, &out, &worst);
                     printf(", out=%.0f", out > 0.00001f ? 20.0 * log10(out) : -100.0);
                 }

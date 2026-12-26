@@ -22,7 +22,7 @@ export type Selection =
   | { kind: 'end'; row: number; out: boolean }      // a row's source or destination (lanes)
   | null;
 
-export type Screen = 'grid' | 'presets' | 'drums' | 'pedal' | 'effects' | 'nam' | 'global' | 'irs' | 'vfx' | 'perf';
+export type Screen = 'grid' | 'presets' | 'drums' | 'pedal' | 'effects' | 'nam' | 'global' | 'irs' | 'vfx' | 'host' | 'perf';
 
 /** a question in the middle of the window; the answer is the id of the action chosen, null for none */
 export interface DialogSpec {
@@ -940,7 +940,8 @@ class Studio {
     }
   }
 
-  private async reloadList() {
+  /** the presets' names and places read again */
+  async reloadList() {
     if (!this.backend) return;
     this.presets = await this.run(() => this.backend!.presets());
     if (this.screen === 'presets') void this.prefetch();

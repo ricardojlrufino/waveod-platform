@@ -37,3 +37,6 @@ const char *ext_t3k_state(uint32_t *len);
 /* the VFX marketplace: a command answered with `seq` (0 = sent, else why not) and the last answer, a line of JSON */
 const char *ext_market_command(const char *command, uint32_t seq);
 const char *ext_market_state(uint32_t *len);
+/* what the host itself offers (its sound card, its files): a command run at once, which it may write over. 0 and the
+   answer, a line of JSON that stays until the next command, or why not */
+const char *ext_host_command(char *command, const char **answer, uint32_t *len);

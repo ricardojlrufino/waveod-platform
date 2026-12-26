@@ -8,7 +8,7 @@
 static int clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 static float gain(const char *v) { float g = strtof(v, 0); return g >= 0.0f && g <= 16.0f ? g : 1.0f; }
 
-static void set(struct desktop_audio *o, const char *key, const char *value)
+void desktop_settings_set(struct desktop_audio *o, const char *key, const char *value)
 {
     if (!strcmp(key, "card"))
         snprintf(o->card, sizeof o->card, "%s", value);
@@ -39,20 +39,17 @@ void desktop_settings_split(struct desktop_audio *o)
     }
 }
 
-void desktop_settings_load(const char *file, struct desktop_audio *o, char editor[DESKTOP_URL])
+void desktop_settings_load(const char *file, struct desktop_audio *o)
 {
     FILE *f = fopen(file, "r");
-    char line[DESKTOP_URL + 32];
+    char line[256];
     int has_out = 0;
     while (f && fgets(line, sizeof line, f)) {
         line[strcspn(line, "\r\n")] = 0;
         char *eq = strchr(line, '=');
         if (eq) {
             *eq = 0;
-            if (!strcmp(line, "editor"))
-                snprintf(editor, DESKTOP_URL, "%.*s", DESKTOP_URL - 1, eq + 1);
-            else
-                set(o, line, eq + 1);
+            desktop_settings_set(o, line, eq + 1);
             has_out |= !strcmp(line, "out_card");
         }
     }
@@ -63,16 +60,15 @@ void desktop_settings_load(const char *file, struct desktop_audio *o, char edito
     }
 }
 
-void desktop_settings_save(const char *file, const struct desktop_audio *o, const char *editor)
+void desktop_settings_save(const char *file, const struct desktop_audio *o)
 {
     FILE *f = fopen(file, "w");
     if (!f) {
         perror(file);
         return;
     }
-    fprintf(f, "card=%s\nin=%d\nout_card=%s\nout=%d\nout_mono=%d\nperiods=%d\nin_gain=%g\nout_gain=%g\neditor=%s\n",
-            o->card, o->in + 1, o->out_card, o->out + 1, o->out_mono, o->periods, (double)o->in_gain, (double)o->out_gain,
-            editor);
+    fprintf(f, "card=%s\nin=%d\nout_card=%s\nout=%d\nout_mono=%d\nperiods=%d\nin_gain=%g\nout_gain=%g\n",
+            o->card, o->in + 1, o->out_card, o->out + 1, o->out_mono, o->periods, (double)o->in_gain, (double)o->out_gain);
     fclose(f);
 }
 

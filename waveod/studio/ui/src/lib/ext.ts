@@ -9,4 +9,7 @@ export const ext: {
   Connect?: Component<{ overlay: boolean }>;
   /** the 'vfx' screen */
   VfxScreen?: Component;
+  /** waveod-desktop's own screen (its sound card and files) and its name in the bar */
+  HostScreen?: Component;
+  hostLabel?: () => string;
 } = {};

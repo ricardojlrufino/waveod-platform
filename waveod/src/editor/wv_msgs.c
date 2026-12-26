@@ -793,6 +793,39 @@ static void marketplace(const struct msg *m)
         memcpy(out + 16, from + offset, n);
     reply(m->cmd, out, 16 + n);
 }
+/* 0x1F000060 host {u32 op, u32 offset, u32 n, command} -> as 0x1F00002C. op 1: a command and the start of its answer, 0:
+   more of that answer, from `offset` (platform/ext_host.h) */
+static void host_command(const struct msg *m)
+{
+    static uint8_t out[16 + 4096];
+    static char command[2200];
+    static const char *from;
+    static uint32_t total;
+    uint32_t op = msg_word(m, 2), offset = msg_word(m, 3), len = msg_word(m, 4), n = 0;
+    const char *why = 0;
+    if (op == 1) {
+        from = 0, total = offset = 0;
+        if (m->len < 20 || len >= sizeof command || len > m->len - 20) {
+            why = "a short message";
+        } else {
+            memcpy(command, m->data + 20, len);
+            command[len] = 0;
+            why = ext_host_command(command, &from, &total);
+        }
+    }
+    const char *text = why ? why : from;
+    uint32_t size = why ? (uint32_t)strlen(why) : total;
+    if (text && offset < size)
+        n = size - offset < 4096 ? size - offset : 4096;
+    int32_t err = why ? -1 : 0;
+    memcpy(out, &op, 4);
+    memcpy(out + 4, &err, 4);
+    memcpy(out + 8, &size, 4);
+    memcpy(out + 12, &offset, 4);
+    if (n)
+        memcpy(out + 16, text + offset, n);
+    reply(m->cmd, out, 16 + n);
+}
 #endif
 
 static void erase(const struct msg *m)
@@ -868,6 +901,7 @@ void msg_waveod(const struct msg *m){
     case 0x1F00002Bu: vfx_import(m); break;
     case 0x1F00002Cu: tone3000(m); break;
     case 0x1F00002Du: marketplace(m); break;
+    case 0x1F000060u: host_command(m); break;
 #endif
 #ifdef WAVEOD_LOCK_TEST
     case CMD_WV_LOCK_TEST: lock_test(m); break;

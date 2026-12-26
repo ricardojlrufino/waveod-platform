@@ -30,7 +30,7 @@ const char *ext_market_command(const char *command, uint32_t seq)
     if (ext_rate != 48000)
         return "VFX effects need a 48 kHz store";
     if (!storage_now()->vfx[0])
-        return "no effects folder is chosen (the window's Storage page)";
+        return "no effects folder is chosen (the Audio and files screen)";
     snprintf(line, sizeof line, "open %u %s", (unsigned)seq, storage_now()->vfx);
     if (!child_running(&helper)) {
         const char *why = child_start(&helper, "market_helper.py", storage_config_file("market_site"), "");

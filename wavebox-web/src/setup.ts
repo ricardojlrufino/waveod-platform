@@ -1,6 +1,8 @@
 import { ext } from '$studio/lib/ext';
 import { desktopBackend, emulatorBackend, midiBackend } from './backend.ts';
 import Connect from './Connect.svelte';
+import HostScreen from './HostScreen.svelte';
+import { say } from './texts.ts';
 import VfxScreen from './VfxScreen.svelte';
 
 /** the GP-150 pedal over Web MIDI (?midi=NAME: another port); ?ws=URL, or the build waveod-desktop serves: the editor's
@@ -15,5 +17,7 @@ ext.connect = async () => {
   return ws && midi === null ? desktopBackend(ws) : midiBackend(midi ?? '');
 };
 ext.VfxScreen = VfxScreen;
+ext.HostScreen = HostScreen;
+ext.hostLabel = () => say('host_tab');
 // the choice of a connection, except where the address or the program already made it
 if (import.meta.env.MODE !== 'desktop' && !new URLSearchParams(location.search).has('demo')) ext.Connect = Connect;

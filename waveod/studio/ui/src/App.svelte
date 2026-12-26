@@ -118,6 +118,8 @@
       <IrsScreen />
     {:else if studio.screen === 'vfx' && ext.VfxScreen}
       <ext.VfxScreen />
+    {:else if studio.screen === 'host' && ext.HostScreen}
+      <ext.HostScreen />
     {:else if studio.screen === 'perf'}
       <PerfScreen />
     {:else}

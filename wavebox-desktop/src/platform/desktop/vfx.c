@@ -8,12 +8,12 @@
  */
 #define _GNU_SOURCE
 #include <dirent.h>
-#include <glib.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 #include "desktop.h"
+#include "hmac.h"
 #include "fw/bytes.h"
 #include "fw/crc32.h"
 #include "json.h"
@@ -138,39 +138,41 @@ static uint8_t *container(const char *json, uint32_t *len)
 static uint8_t *unseal(const uint8_t *file, size_t size, uint32_t *len)
 {
     enum { HEAD = 4 + 16, TAG = 32 };
-    gchar *id = 0;
-    gsize id_len = 0, got = 32;
+    char id[128] = "";
     uint8_t key[32], sum[32], block[32];
-    if (size <= HEAD + TAG || (!g_file_get_contents("/etc/machine-id", &id, &id_len, 0) &&
-                               !g_file_get_contents("/var/lib/dbus/machine-id", &id, &id_len, 0)))
+    struct hmac start, h;
+    FILE *f = fopen("/etc/machine-id", "r");
+    if (!f)
+        f = fopen("/var/lib/dbus/machine-id", "r");
+    if (f) {
+        if (!fgets(id, sizeof id, f))
+            id[0] = 0;
+        fclose(f);
+    }
+    id[strcspn(id, " \r\n")] = 0;
+    if (size <= HEAD + TAG || !id[0])
         return 0;
-    g_strchomp(id);
-    GHmac *h = g_hmac_new(G_CHECKSUM_SHA256, (const guchar *)id, strlen(id));
-    g_hmac_update(h, (const guchar *)"waveod-vfx-1", -1);
-    g_hmac_get_digest(h, key, &got);
-    g_hmac_unref(h);
-    g_free(id);
+    hmac_key(&h, id, strlen(id));
+    hmac_add(&h, "waveod-vfx-1", 12);
+    hmac_end(&h, key);
     const uint8_t *nonce = file + 4, *body = file + HEAD;
     const size_t n = size - HEAD - TAG;
-    h = g_hmac_new(G_CHECKSUM_SHA256, key, sizeof key);
-    g_hmac_update(h, (const guchar *)"tag", 3);
-    g_hmac_update(h, nonce, 16);
-    g_hmac_update(h, body, (gssize)n);
-    got = 32;
-    g_hmac_get_digest(h, sum, &got);
-    g_hmac_unref(h);
+    hmac_key(&start, key, sizeof key);
+    h = start;
+    hmac_add(&h, "tag", 3);
+    hmac_add(&h, nonce, 16);
+    hmac_add(&h, body, n);
+    hmac_end(&h, sum);
     if (memcmp(sum, body + n, TAG))
         return 0;
     uint8_t *out = malloc(n);
     for (size_t i = 0; out && i < n; i++) {
         if (!(i & 31)) {
             const uint32_t at = (uint32_t)(i / 32);
-            h = g_hmac_new(G_CHECKSUM_SHA256, key, sizeof key);
-            g_hmac_update(h, nonce, 16);
-            g_hmac_update(h, (const guchar *)&at, 4);
-            got = 32;
-            g_hmac_get_digest(h, block, &got);
-            g_hmac_unref(h);
+            h = start;
+            hmac_add(&h, nonce, 16);
+            hmac_add(&h, &at, 4);
+            hmac_end(&h, block);
         }
         out[i] = body[i] ^ block[i & 31];
     }

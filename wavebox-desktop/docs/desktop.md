@@ -20,19 +20,19 @@ effect of the other rate is not in the menus, and a preset that names it shows i
 A store keeps its rate: another rate takes another store. A store made before this choice is a 44100 Hz one. At
 48 kHz the converters' input / output filters of the pedal are left out, and a 48 kHz NAM capture runs without resampling.
 
-    cmake --preset desktop && cmake --build --preset desktop          # needs libasound2-dev libgtk-3-dev
+    cmake --preset desktop && cmake --build --preset desktop          # needs libasound2-dev
     (cd ../wavebox-web && npm ci && WEB_OUT_DIR=../wavebox-desktop/build/desktop/web npm run build:desktop)
-    build/desktop/waveod-desktop                                        # everything else is chosen in the window
+    build/desktop/waveod-desktop                                        # everything else is chosen in its window
 
 The commands run from `wavebox-desktop/`. The sources named below are in `waveod/` (`WAVEOD_DIR` if it is elsewhere),
 except `src/platform/desktop/`.
 
-No option is needed: the files are chosen in the window's **Storage** page, the sound devices in its **Audio** page. The
-options below set the same things from a terminal and win over what was kept.
+No option is needed: the sound devices and the files are chosen in the editor's **Audio and files** screen. The options
+below set the same things from a terminal and win over what was kept.
 
 ## Files
 
-What the Storage page chooses is kept in `~/.config/waveod-desktop/storage` (the sound devices in `audio`, beside it):
+What the **Audio and files** screen chooses is kept in `~/.config/waveod-desktop/storage` (the sound devices in `audio`, beside it):
 
 - **Store** (`--store`; `~/.local/share/waveod-desktop/waveod.bin` if none was chosen): presets, settings and the user IR
   and NAM slots the editor writes. Open one, or make a new one at 48 or 44.1 kHz. The program then starts again by itself.
@@ -99,16 +99,26 @@ added or removed.
 
 ## The window
 
-The program opens a small window of the system's (GTK 3): the input device and channel, the output device and channels (a stereo pair, or one channel
-with both sides mixed), the buffer, input and output
-gain, the two levels, the load and the late blocks. Cards plugged in or out show in the lists by themselves. When a device in use is pulled out the window says so, and
-it plays again when the device is back. **Stop** closes the sound devices, leaving them free for other programs, while the editor keeps working; **Start** opens
-them again (also the way to retry a device that was busy). A change applies at once, without restarting, and is kept in
-`~/.config/waveod-desktop/audio` (at first taken from `<store>.audio`, where it used to be); options given on the command line win over it. Closing the window ends the program. Without a display,
-or with `--no-window`, it runs without one.
+The program's window is the web editor, opened when the program starts, without tabs or address bar.
+[WebUI](https://github.com/webui-dev/webui) (`third_party/webui`) does it with the browser that is installed, one already
+running first: Chrome, Edge, Brave and the like; Firefox opens a plain window. The browser's usual profile is used, so its
+sign-ins are there. If none opens, the terminal says so, with the address to open.
 
-**Open editor** opens the web editor in the browser: the one the program serves, or the address typed in the window (or
-`--editor-url`).
+Closing the window ends the program: it waits 8 seconds without a page, so that loading the page again does not. Another
+tab with the editor open keeps it running; **Quit WaveBOX** ends it at once. Started a second time, the program opens the
+editor of the one that runs. Without a display, or with `--no-window`, nothing is opened and it runs until it is stopped.
+`--editor-url` opens another page in the place of the program's own.
+
+The editor's **Audio and files** screen has:
+
+- **Audio**: the input device and channel, the output device and channels (a stereo pair, or one channel with both sides
+  mixed), the buffer, input and output gain, the two levels, the load and the late blocks. Cards plugged in or out show in
+  the lists by themselves. When a device in use is pulled out the screen says so, and it plays again when the device is
+  back. **Stop** closes the sound devices, leaving them free for other programs, while the editor keeps working; **Start**
+  opens them again (also the way to retry a device that was busy). A change applies at once, without restarting, and is kept
+  in `~/.config/waveod-desktop/audio`; options given on the command line win over it.
+- **Files**: the store, the imports and the folders of the section above. The program lists this computer's folders for the
+  page to choose from, as a browser does not tell paths.
 
 ## The web editor
 
@@ -143,9 +153,11 @@ stack, over a platform layer of its own in `src/platform/desktop/`:
 | `storage.c` | the files chosen: kept, watched, read again |
 | `media.c` | the folders' cabinets, IRs and NAM captures, in memory |
 | `audio.c` | ALSA; a thread in the place of the DMA interrupt |
-| `window.c`, `audio_settings.c` | the window; the cards there are and the settings file |
+| `host.c` | the Audio and files screen's commands |
+| `audio_settings.c` | the cards there are and the settings file |
 | `watch.c` | cards plugged in and out |
 | `web.c` | the web editor's files over HTTP |
+| `browser.c` | the program's window: the web editor, by WebUI |
 | `gp150_prst.c` | a GP-150 `.prst` into the store |
 | `vfx.c` | each `.vfx` as a block (`sdk/wvfx.h`), loaded by `platform/linux/a64load.c` |
 | `hw.c` | clock, MIDI/USB (the WebSocket) and what a PC does not have |
@@ -160,4 +172,5 @@ CPU, the audio's at real-time priority; without that priority they run freely, a
 
 On `127.0.0.1:8765` (`--ws [ADDR:]PORT`). A `.vfx` is native code that the program runs, so without `--ws-origin` only
 pages served by the computer itself (`localhost`, `127.0.0.1`, `[::1]`) and programs that send no `Origin` are let in. A
-page published elsewhere needs `--ws-origin https://...`. There is no password: do not open it to the network without need.
+page published elsewhere needs `--ws-origin https://...`. There is no password, and who connects can list this
+computer's folders and choose the program's files: do not open it to the network without need.

@@ -12,8 +12,14 @@ const plainScript: Plugin = {
     .replace(/<link rel="stylesheet" crossorigin/g, '<link rel="stylesheet"') },
 };
 
+/** the page is the window of the program */
+const programTitle: Plugin = {
+  name: 'program-title',
+  transformIndexHtml: (html) => html.replace(/<title>.*?<\/title>/, '<title>WaveBOX</title>'),
+};
+
 export default defineConfig(({ mode, command }) => ({
-  plugins: [svelte(), command === 'build' && mode !== 'desktop' && plainScript],
+  plugins: [svelte(), mode === 'desktop' && programTitle, command === 'build' && mode !== 'desktop' && plainScript],
   base: './',
   resolve: {
     alias: { $studio: resolve(ui, 'src') },

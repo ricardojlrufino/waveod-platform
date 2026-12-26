@@ -29,6 +29,8 @@ declare module '$studio/lib/api' {
     /** waveod-desktop only: a marketplace command sent to the program, and its last answer (null: none yet) */
     marketCommand?(command: string, seq: number): Promise<void>;
     marketState?(): Promise<MarketAnswer | null>;
+    /** waveod-desktop only: a command to the program itself (platform/desktop/host.c), and its answer */
+    host?(command: string): Promise<string>;
   }
 }
 
@@ -309,6 +311,7 @@ class DesktopBackend {
     const line = await this.p.market_state();
     return line ? (JSON.parse(line) as MarketAnswer) : null;
   }
+  async host(command: string) { return this.p.host(command); }
   async importVfx() {
     const f = await this.pick('.vfx');
     if (!f) return null;
