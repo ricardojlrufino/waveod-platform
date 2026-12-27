@@ -1,6 +1,6 @@
 /*
  * The web editor's files over HTTP, to this computer only: what `npm run build:desktop` (wavebox-web) left in a folder.
- * GET of a file in it, nothing else; the editor itself talks over the WebSocket (net/ws.h). A thread of its own, so
+ * GET of a file in it, and of /t3k-file, the last one downloaded from TONE3000; the editor itself talks over the WebSocket (net/ws.h). A thread of its own, so
  * sending a file never holds the program's loop.
  */
 #define _GNU_SOURCE
@@ -14,6 +14,7 @@
 #include <sys/time.h>
 #include <unistd.h>
 #include "desktop.h"
+#include "t3k.h"
 
 static int listener = -1;
 static char root[768];
@@ -61,7 +62,11 @@ static void answer(int fd)
     struct stat st;
     if (url) {
         *end = 0;
-        if (!strstr(url, "..")) {           /* the built files have plain names: nothing is decoded */
+        if (!strcmp(url, "/t3k-file")) {    /* the program's choice of file, never the page's */
+            snprintf(path, sizeof path, "%s", t3k_fetched());
+            if (!stat(path, &st) && S_ISREG(st.st_mode))
+                f = fopen(path, "rb");
+        } else if (!strstr(url, "..")) {    /* the built files have plain names: nothing is decoded */
             snprintf(path, sizeof path, "%s%s%s", root, url, end[-1] == '/' ? "index.html" : "");
             if (!stat(path, &st) && S_ISREG(st.st_mode))
                 f = fopen(path, "rb");

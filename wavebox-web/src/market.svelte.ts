@@ -5,6 +5,7 @@ import { errorText } from '$studio/lib/api';
 import { t } from '$studio/lib/i18n.svelte';
 import { studio } from '$studio/lib/store.svelte';
 import type { MarketAnswer } from './backend.ts';
+import { say } from './texts.ts';
 
 const FOR_PEDAL = 'https://tonefx-hub.com/#/?pedal=GP-150';       // the store with that pedal chosen
 
@@ -22,11 +23,19 @@ class Market {
   browsePedal() { window.open(FOR_PEDAL, '_blank', 'noopener'); }
 
   async browse() {
-    const tab = window.open('', '_blank');                                 // at once: still the user's click
-    if (!tab) { studio.say(t('vfx.popup'), 'error'); return; }
     const seq = ++this.seq;
+    // the program first: one that cannot take effects (waveod-desktop's vfx-x86_64 builds are for 48 kHz only) says why, and
+    // no window is opened. Which programs can is theirs to say: nothing of the rate is assumed here
     try {
       await studio.direct((b) => b.marketCommand!('open', seq));
+    } catch (e) {
+      const why = errorText(e);
+      studio.say(why.includes('48 kHz') ? say('market_rate') : why, 'error');
+      return;
+    }
+    const tab = window.open('', '_blank');                                 // the click still counts: the answer is quick
+    if (!tab) { studio.say(t('vfx.popup'), 'error'); return; }
+    try {
       let opened = false, done = 0, left = 6;
       // while the tab is open, and a few turns more for an effect still on its way
       for (let k = 0; seq === this.seq && (tab.closed ? left-- > 0 : true); k++) {

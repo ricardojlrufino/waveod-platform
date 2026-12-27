@@ -5,3 +5,4 @@
 #include "platform/ext_host.h"    /* begin, fetch, cancel, state: ext_t3k_* */
 
 void t3k_poll(void);                                        /* from the main loop */
+const char *t3k_fetched(void);                              /* the last file downloaded, or "" */

@@ -3,9 +3,22 @@
 #include <string.h>
 #include "child.h"
 #include "storage.h"
+#include "json.h"
 #include "t3k.h"
 
 static struct child helper;
+static char fetched[STORAGE_PATH];          /* the last file downloaded: what the web server hands the page */
+
+const char *t3k_fetched(void) { return fetched; }
+
+/* the string at p (the helper's JSON: nothing but \\ and \" is escaped in a path) */
+static void unquote(const char *p, char *out, size_t size)
+{
+    size_t n = 0;
+    for (p = p && *p == '"' ? p + 1 : ""; *p && *p != '"' && n + 1 < size; p++)
+        out[n++] = *p == '\\' && p[1] ? *++p : *p;
+    out[n] = 0;
+}
 
 const char *ext_t3k_state(uint32_t *n)
 {
@@ -33,6 +46,8 @@ const char *ext_t3k_fetch(uint32_t model)
 
 void t3k_poll(void)
 {
-    if (child_poll(&helper) && !strncmp(helper.state, "{\"state\":\"fetched\"", 18))
+    if (child_poll(&helper) && !strncmp(helper.state, "{\"state\":\"fetched\"", 18)) {
+        unquote(json_member(helper.state, "path"), fetched, sizeof fetched);
         storage_changed();                      /* the folder has a file more */
+    }
 }

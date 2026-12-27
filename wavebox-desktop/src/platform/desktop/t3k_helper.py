@@ -10,6 +10,11 @@ import threading
 import tone3000 as T3K
 
 
+# the page TONE3000 sends the popup back to: it closes itself (the editor opened it, so the browser lets it); the text is
+# for one that does not
+DONE = 'You can close this window.<script>window.close()</script>'
+
+
 def say(**d):
     sys.stdout.write(json.dumps(d, ensure_ascii=False, separators=(',', ':')) + '\n')
     sys.stdout.flush()
@@ -38,7 +43,7 @@ def read_into(given):
 def main():
     kind, folder = sys.argv[1], sys.argv[2]
     flow = T3K.Flow(kind, folder, api=os.environ.get('WAVEOD_T3K_API') or T3K.API,
-                    page_texts=('waveOD', 'You can close this window.'))
+                    page_texts=('waveOD', DONE))
     say(state='waiting', url=flow.url)
     seen, line, given = 'waiting', b'', queue.Queue()
     threading.Thread(target=read_into, args=(given,), daemon=True).start()

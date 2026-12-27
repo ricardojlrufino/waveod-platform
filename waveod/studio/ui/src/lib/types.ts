@@ -395,6 +395,7 @@ export interface LinkStatus {
   version: string;
   protocol: number;
   wire?: string;        // the cable or radio, when it is not what the transport says
+  numbered?: boolean;   // the GP-150's preset numbering, though the transport is not the pedal's
 }
 
 export interface Hello {

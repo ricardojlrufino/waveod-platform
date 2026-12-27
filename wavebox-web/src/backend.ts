@@ -131,10 +131,13 @@ class DesktopBackend {
       });
       const pedal = new Pedal(link);
       const info = await pedal.info();
+      // waveod-desktop with the GP-150's store (48 kHz) numbers as that pedal does; one that does not answer keeps the banks
+      const numbered = peer.transport === 'desktop' && await pedal.host('state')
+        .then((l) => (JSON.parse(l) as { rate: number }).rate === 48000).catch(() => false);
       if (turn !== this.turn) return;
       this.pedal = pedal;
       this.link = { ...this.link, phase: 'connected', message: '', code: '', connections: this.link.connections + 1,
-                    version: info.version, protocol: info.protocol };
+                    version: info.version, protocol: info.protocol, numbered };
     } catch (e) {
       void transport?.close();
       if (turn !== this.turn) return;
@@ -258,8 +261,9 @@ class DesktopBackend {
   private popup: Window | null = null;
   private async t3kRead() {
     const line = await this.p.t3k(T3K_OP.STATE);
-    return (line ? JSON.parse(line) : { state: 'loading' }) as { state: string; url?: string; error?: string; name?: string };
+    return (line ? JSON.parse(line) : { state: 'loading' }) as { state: string; url?: string; error?: string; name?: string; path?: string };
   }
+  private t3kPicked: T3kState | null = null;
   private t3kDrop() { this.popup?.close(); this.popup = null; }
   async t3kBegin(kind: T3kKind) {
     this.t3kDrop();
@@ -285,6 +289,7 @@ class DesktopBackend {
   async t3kState() {
     const s = await this.t3kRead();
     if (s.state === 'waiting' && this.popup?.closed) return { state: 'canceled' } as T3kState;
+    if (s.state === 'tone') this.t3kPicked = s as T3kState;
     if (s.state === 'tone' || s.state === 'error' || s.state === 'canceled') this.t3kDrop();
     return (s.state === 'error' ? { state: 'error', error: t3kError(s.error) } : s) as T3kState;
   }
@@ -300,11 +305,25 @@ class DesktopBackend {
       if (s.state === 'fetch_error' || s.state === 'error') throw new Error(t3kError(s.error));
       if (s.state === 'fetched') {
         await new Promise((r) => setTimeout(r, 400));                  // the program reads its folders again
-        return null;
+        return this.t3kFile(modelId, s.path ?? '', s.name ?? '');
       }
       await new Promise((r) => setTimeout(r, 300));
     }
     throw new Error(t3kError('no_answer'));
+  }
+  /** the file downloaded, as one picked on disk: the screen offers it to a slot. Null (a page not served by the program):
+   *  it is only in the effects' menus */
+  private async t3kFile(modelId: number, saved: string, name: string) {
+    const r = await fetch('/t3k-file').catch(() => null);
+    if (!r?.ok) return null;
+    const file = saved.split(/[\\/]/).pop() ?? '';
+    const path = `${this.files.size}/${file}`;
+    this.files.set(path, new Uint8Array(await r.arrayBuffer()));
+    const tone = this.t3kPicked?.tone, model = this.t3kPicked?.models?.find((m) => m.id === modelId);
+    const source = tone && { title: tone.title, creator: tone.creator, license: tone.license, url: tone.url,
+                             model: model?.name ?? '' };
+    const draft = /\.wav$/i.test(file) ? await this.irPreview(path, false) : this.namDraft(path, file);
+    return { ...draft, name: name || draft.name, source };
   }
   async marketCommand(command: string, seq: number) { await this.p.market_command(command, seq); }
   async marketState() {
@@ -353,11 +372,12 @@ class DesktopBackend {
   }
   async pickNam(): Promise<NamFile | null> {
     const f = await this.pick('.nam');
-    if (!f) return null;
-    const m = this.nam(f.data);
-    const base = { path: f.path, file: f.file, name: slotName(f.file), arch: String(m.architecture), convert: false,
-                   di: 'builtin' as const };
-    if (!findLite(m)) throw new Error(`${f.file}: only A2-Lite captures play on the desktop`);
+    return f ? this.namDraft(f.path, f.file) : null;
+  }
+  private namDraft(path: string, file: string): NamFile {
+    const m = this.nam(this.kept(path));
+    const base = { path, file, name: slotName(file), arch: String(m.architecture), convert: false, di: 'builtin' as const };
+    if (!findLite(m)) throw new Error(`${file}: only A2-Lite captures play on the desktop`);
     const { data: _, ...info } = namCapture(m);
     return { ...base, ...info, lite: true };
   }

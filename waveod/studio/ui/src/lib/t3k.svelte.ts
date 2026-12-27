@@ -85,10 +85,9 @@ class T3k {
       const take = this.onfile;
       this.close();
       if (f) take?.(f);
-      else {                                    // saved into the desktop's folder: it is in the effects' menus
-        await studio.reloadCatalogs([this.kind === 'nam' ? 11 : 6]);
-        studio.say(t('t3k.saved'));
-      }
+      // the desktop keeps the download in a folder: it is in the effects' menus too, whether or not a slot takes it
+      await studio.reloadCatalogs([this.kind === 'nam' ? 11 : 6]);
+      if (!f) studio.say(t('t3k.saved'));
     } catch (e) {
       studio.say(errorText(e), 'error');
     } finally {
