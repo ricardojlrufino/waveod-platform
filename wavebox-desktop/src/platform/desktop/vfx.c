@@ -21,10 +21,11 @@
 #include "platform/linux/a64load.h"
 #include "sdk/wvfx.h"
 
-#define EFFECTS     256
+#define EFFECTS     600
 #define INSTANCES   4
 #define SLOTS       12
 #define FILE_MAX_BYTES  (32u << 20)
+#define ABOUT_MAX   2000u               /* the longest description kept, as it is in the file */
 #define HEADER      64u                 /* of a container: docs in the SDK, and engine/gp150/vfx.c */
 
 static struct effect {
@@ -35,8 +36,9 @@ static struct effect {
     const uint8_t *record;
     uint32_t len;
     char unit[WVFX_MAX_PARAMS][24];
+    char *about;                        /* the "description" of a JSON file, still JSON; 0 = none */
     uint8_t imported;                   /* from the folder's imported/ */
-} effects[EFFECTS];
+} effects[EFFECTS + 1];                  /* and one that desktop_vfx_try reads into when all are in use */
 static int neffects;
 static uint32_t tried;                  /* the id of the last one add() read */
 
@@ -67,7 +69,10 @@ static void process(void *state, const struct wvfx_io *io)
 #define F(n) static int init_##n(void *s, void *b, const struct wvfx_env *e, const float *k) { return load(0x##n, s, e, k); }
 #define ROW(h) F(h##0) F(h##1) F(h##2) F(h##3) F(h##4) F(h##5) F(h##6) F(h##7) \
                F(h##8) F(h##9) F(h##a) F(h##b) F(h##c) F(h##d) F(h##e) F(h##f)
-#define ALL ROW(0) ROW(1) ROW(2) ROW(3) ROW(4) ROW(5) ROW(6) ROW(7) ROW(8) ROW(9) ROW(a) ROW(b) ROW(c) ROW(d) ROW(e) ROW(f)
+#define ALL ROW(0) ROW(1) ROW(2) ROW(3) ROW(4) ROW(5) ROW(6) ROW(7) ROW(8) ROW(9) ROW(a) ROW(b) ROW(c) ROW(d) ROW(e) ROW(f) \
+            ROW(10) ROW(11) ROW(12) ROW(13) ROW(14) ROW(15) ROW(16) ROW(17) ROW(18) ROW(19) ROW(1a) ROW(1b) ROW(1c) ROW(1d) \
+            ROW(1e) ROW(1f) ROW(20) ROW(21) ROW(22) ROW(23) ROW(24) \
+            F(250) F(251) F(252) F(253) F(254) F(255) F(256) F(257) F(258)
 ALL
 #undef F
 #define F(n) init_##n,
@@ -75,7 +80,7 @@ static int (*const inits[])(void *, void *, const struct wvfx_env *, const float
 #undef F
 #undef ROW
 #undef ALL
-_Static_assert(sizeof inits / sizeof inits[0] == EFFECTS, "a function for each place");
+_Static_assert(sizeof inits / sizeof inits[0] == EFFECTS + 1, "a function for each place");
 
 uint32_t desktop_vfx_id(int menu, uint32_t id)
 {
@@ -91,6 +96,8 @@ int ext_vfx_imported(uint32_t id)
             return effects[i].imported;
     return 0;
 }
+
+const char *desktop_vfx_about(int i) { return i >= 0 && i < neffects ? effects[i].about : 0; }
 
 const struct wvfx_desc *ext_vfx_block(int i) { return i >= 0 && i < neffects ? &effects[i].desc : 0; }
 
@@ -133,6 +140,20 @@ static uint8_t *container(const char *json, uint32_t *len)
         p++;
     }
     return 0;
+}
+
+/* the description in the .vfx text, a text or one for each language, copied as it is; 0 = none */
+static char *about(const char *json)
+{
+    const char *p = json_member(json, "description"), *end = p ? json_skip(p) : 0;
+    if (!end || end <= p || (size_t)(end - p) > ABOUT_MAX)
+        return 0;
+    char *out = malloc((size_t)(end - p) + 1);
+    if (out) {
+        memcpy(out, p, (size_t)(end - p));
+        out[end - p] = 0;
+    }
+    return out;
 }
 
 /* a file sealed to this computer (market_helper.py): opened into a new buffer, or 0 (another computer's, or damaged) */
@@ -189,14 +210,27 @@ static uint8_t *container_of(const char *file, size_t size, uint32_t *len)
     return out;
 }
 
+/* how a knob's value is written: the decimals its step needs (two at most) and its unit, in `out`; 0 = a whole number alone */
+static const char *format(const struct a64_knob *k, char *out, size_t room)
+{
+    static const char *const units[] = { "", "%%", " dB", " ms", " Hz", "\xC2\xB0", "", " kHz", " s" };    /* enum vfx_unit */
+    const char *unit = k->unit < sizeof units / sizeof units[0] ? units[k->unit] : "";
+    const int digits = k->step >= 0.999f ? 0 : k->step >= 0.0999f ? 1 : 2;      /* as the page does while a knob turns */
+    if (k->suffix[0] && !strchr(k->suffix, '%'))
+        snprintf(out, room, "%%.%df %.7s", digits, k->suffix);
+    else if (digits || unit[0])
+        snprintf(out, room, "%%.%df%s", digits, unit);
+    else
+        return 0;
+    return out;
+}
+
 /* 0 = added, else why not */
 static const char *add(uint8_t *c, uint32_t n)
 {
     static const uint8_t target[16] = "vfx-x86_64", zero[4];
     static const uint8_t menus[] = { WVFX_DYN, WVFX_FX, WVFX_WAH, WVFX_DRV, WVFX_AMP,   /* gate pre wah drive amp */
                                      WVFX_EQ, WVFX_MOD, WVFX_DLY, WVFX_RVB };           /* eq mod delay reverb */
-    if (neffects >= EFFECTS)
-        return "no room for more effects";
     if (n < HEADER || memcmp(c, "VFX", 4) || rd32(c + 8) != n || rd16(c + 6) < HEADER || rd16(c + 6) >= n ||
         memcmp(c + 16, target, sizeof target) || rd16(c + 32) != 1 ||
         crc32(crc32(crc32(0, c, 12), zero, 4), c + 16, n - 16) != rd32(c + 12))
@@ -223,10 +257,8 @@ static const char *add(uint8_t *c, uint32_t n)
                                   k->idx < WVFX_KNOBS ? k->idx : (uint8_t)i, WVFX_FMT_NUMBER, 0, 0, 0, 0 };
         if (k->options)
             q->options = (const char *)e->record + k->options;
-        if (k->suffix[0] && !strchr(k->suffix, '%')) {
-            snprintf(e->unit[i], sizeof e->unit[i], "%%.%df %.7s", k->step < 0.1f ? 2 : k->step < 1.0f, k->suffix);
-            q->unit = e->unit[i];
-        }
+        else
+            q->unit = format(k, e->unit[i], sizeof e->unit[i]);
         if ((k->flags & 1) && k->sync < np)                             /* VFX_TEMPO_SYNCED: its switch */
             q->sync = (uint8_t)(0x10 | k->sync);
     }
@@ -246,19 +278,18 @@ const char *desktop_vfx_try(const char *text, size_t size, uint32_t *id)
     uint8_t *c = container_of(text, size, &len);
     if (!c)
         return "no build for vfx-x86_64";
-    if (neffects >= EFFECTS) {
-        free(c);
-        return "no room for more effects";
-    }
     tried = 0;
     const char *why = add(c, len);          /* read into the next place, and taken out again */
-    if (!why)
+    const int more = !why;                  /* not one that takes the place of the same */
+    if (more)
         neffects--;
     memset(&effects[neffects], 0, sizeof effects[0]);
     free(c);
     *id = tried;
     if (tried)                              /* read to the end: only another may have its id */
         why = 0;
+    if (more && neffects >= EFFECTS)
+        why = "no room for more effects";
     for (int i = 0; !why && i < neffects; i++)
         if (effects[i].desc.id == tried && !effects[i].imported)
             why = "one of the effects already there, not imported, has its id";
@@ -278,8 +309,10 @@ void desktop_vfx_clear(void)
             a64_free(held[i].m[k]);
             held[i].m[k] = 0;
         }
-    for (int i = 0; i < neffects; i++)
+    for (int i = 0; i < neffects; i++) {
         free(effects[i].file);
+        free(effects[i].about);
+    }
     memset(effects, 0, sizeof effects);
     neffects = 0;
 }
@@ -305,9 +338,11 @@ static void scan(const char *dir, int imported)
             text[got] = 0;
             c = container_of(text, got, &len);
         }
-        const char *why = c ? add(c, len) : "no build for vfx-x86_64";
-        if (!why)
+        const char *why = !c ? "no build for vfx-x86_64" : neffects >= EFFECTS ? "no room for more effects" : add(c, len);
+        if (!why) {
             effects[neffects - 1].imported = (uint8_t)imported;
+            effects[neffects - 1].about = about(text);
+        }
         if (why) {
             fprintf(stderr, "vfx: %s: %s\n", path, why);
             free(c);

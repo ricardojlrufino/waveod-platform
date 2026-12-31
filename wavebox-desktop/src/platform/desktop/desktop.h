@@ -99,6 +99,7 @@ void desktop_vfx_scan(const char *dir);        /* and its imported/ */
 /* a .vfx file (0 after it) as it would load, without loading it: 0 and its block id, or why not. One with the id of an imported
    effect is that effect again */
 const char *desktop_vfx_try(const char *file, size_t size, uint32_t *id);
+const char *desktop_vfx_about(int i);          /* what its file says of effect i, JSON not checked, or 0 */
 void desktop_vfx_clear(void);                   /* unloaded: the engine must not be running */
 /* the block's id of the effect with the GP-150's id `id` in rig menu `menu` */
 uint32_t desktop_vfx_id(int menu, uint32_t id);

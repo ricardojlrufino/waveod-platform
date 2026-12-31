@@ -47,7 +47,9 @@ What the **Settings** screen chooses is kept in `~/.config/waveod-desktop/storag
   (`http://localhost:5174/marketplace.html`, with `npm run dev:marketplace` running in fx-studio's `frontend/`) and remove
   the file afterwards.
 - **Cards**: the VFX page shows each imported effect with its cover, author, description and knobs, read by the page from the
-  marketplace's public listings (kept for offline use).
+  marketplace's public listings (kept for offline use). Of an effect that is not there, the description and the knobs are the
+  file's own (the `vfx` command of `host.c`). The buttons at the top show one block type. **Use** puts the effect over the
+  chain's block of the same type (the selected one, or else the first), or into a new block when there is none.
 - **Imported effects**: the web editor's **VFX** page sends a `.vfx` to the program, which checks it and writes it into
   `imported/`, named by its block id (the same effect again takes its place). A `.vfx` in `imported/` inside the effects' folder is loaded after the others and marked
   "imported" in the editor. One with the id of an effect already there is left out.
@@ -104,7 +106,7 @@ They hold the makers' content. Both are in git, so a build has them; run the scr
   says which block is which effect (`src/platform/desktop/stock_blocks.h`); run it after adding a port.
 - `--store` is an 8 MB file laid out like the pedal's flash, created at the first start. Without `--factory` there are no
   factory presets: all 240 start empty.
-- `--vfx DIR` (48000 Hz) loads the `.vfx` files of the folder (their `vfx-x86_64` builds, up to 256). Each shows up in its
+- `--vfx DIR` (48000 Hz) loads the `.vfx` files of the folder (their `vfx-x86_64` builds, up to 600). Each shows up in its
   block's menu, in the order of the file names. A preset that uses a VFX which is not in the folder shows it as missing,
   and the block passes the signal.
 - `--irs DIR`, `--nam DIR`: the folders above. The cabinets

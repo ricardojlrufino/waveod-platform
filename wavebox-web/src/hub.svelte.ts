@@ -1,6 +1,7 @@
 // What ToneFX Hub says of the effects imported here (cover, author, description, knobs): its listings are public, read
 // with Firestore's REST API. An imported effect is matched by its block and the effect id folded into its block id
 // (platform/desktop/vfx.c, desktop_vfx_id). The last answer is kept, so the cards also show offline.
+// Of an effect that is not there, the card shows what its own file says (ownAbout).
 import type { CatalogItem } from '$studio/lib/types';
 
 const DOCS = 'https://firestore.googleapis.com/v1/projects/tonefx-marketplace/databases/(default)/documents/effects?pageSize=300';
@@ -11,6 +12,30 @@ const MENUS: Record<string, number> = { NR: 0, PRE: 1, WAH: 2, DST: 3, AMP: 4, E
 export interface HubEffect {
   menu: number; fxid: number; slot: string; author: string; description: string; knobs: string[]; price: number;
   cover: string | null; community: boolean; license: string | null; dsp: number | null;
+}
+
+/** what an imported .vfx file says of itself */
+export interface OwnAbout { knobs: string[]; description: string | Record<string, string> }
+
+/** waveod-desktop's answer to `vfx` (platform/desktop/host.c), by block id. The descriptions are JSON the program did not check */
+export function ownAbout(line: string): Map<number, OwnAbout> {
+  const out = new Map<number, OwnAbout>();
+  for (const x of JSON.parse(line || '[]') as { id: number; knobs: string[]; about?: string }[]) {
+    let description: OwnAbout['description'] = '';
+    try {
+      const d = JSON.parse(x.about ?? '""');
+      if (typeof d === 'string') description = d;
+      else if (d && typeof d === 'object') description = Object.fromEntries(Object.entries(d).filter(([, v]) => typeof v === 'string')) as Record<string, string>;
+    } catch { /* not JSON: none */ }
+    out.set(x.id >>> 0, { knobs: x.knobs, description });
+  }
+  return out;
+}
+
+/** a description in the language, or in English, or in the first there is */
+export function inLang(d: OwnAbout['description'], lang: string): string {
+  if (typeof d === 'string') return d;
+  return d[lang] ?? d[lang.split('-')[0]] ?? d.en ?? Object.values(d)[0] ?? '';
 }
 
 type Value = Record<string, any>;

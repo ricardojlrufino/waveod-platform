@@ -5,11 +5,13 @@
 <script lang="ts">
   import { studio } from '$studio/lib/store.svelte';
   import { errorText } from '$studio/lib/api';
-  import { menuInfo } from '$studio/lib/menus';
+  import type { CatalogItem } from '$studio/lib/types';
+  import { say } from './texts.ts';
+  import { BROWSABLE, menuInfo } from '$studio/lib/menus';
   import { market } from './market.svelte.ts';
-  import { hub } from './hub.svelte.ts';
+  import { hub, inLang, ownAbout, type OwnAbout } from './hub.svelte.ts';
   import { onMount } from 'svelte';
-  import { t } from '$studio/lib/i18n.svelte';
+  import { i18n, t } from '$studio/lib/i18n.svelte';
   import { VFX_BLOCKS, type PedalVfx } from './proto/vfx.ts';
 
   let busy = $state(false);
@@ -26,6 +28,43 @@
   });
 
   onMount(() => void hub.load());
+
+  // what the files say of themselves, asked again when the list changes
+  let own = $state.raw(new Map<number, OwnAbout>());
+  $effect(() => {
+    if (!pedal && studio.online && imported.length)
+      void studio.direct((b) => b.host!('vfx')).then((line) => (own = ownAbout(line ?? ''))).catch(() => { /* a program from before `vfx` */ });
+  });
+
+  // the quick filter: the block types that have an imported effect, in the browser's order
+  let kind = $state<number | null>(null);
+  const kinds = $derived(BROWSABLE.map((m) => ({ ...m, n: imported.filter((x) => x.menu === m.menu).length })).filter((m) => m.n));
+  const only = $derived(kinds.some((m) => m.menu === kind) ? kind : null);        // its last effect gone: all again
+  const shown = $derived(only === null ? imported : imported.filter((x) => x.menu === only));
+
+  const inChain = (menu: number, item: CatalogItem) => !!studio.rig?.blocks.some((b) => b.menu === menu && b.id === item.id);
+  let using = $state(false);
+
+  /** into the chain: over its block of the same type (the selected one, or else the first), or a new block */
+  async function use(menu: number, item: CatalogItem) {
+    const rig = studio.rig;
+    if (!rig || using) return;
+    using = true;
+    try {
+      const same = rig.blocks.filter((b) => b.menu === menu).sort((a, b) => rig.order.indexOf(a.slot) - rig.order.indexOf(b.slot));
+      const old = same.find((b) => b.slot === studio.selectedBlock?.slot) ?? same[0];
+      const was = old?.name ?? '';
+      await studio.select(old ? { kind: 'block', slot: old.slot } : null);
+      const got = await studio.placeModel(menu, item.index);
+      if (got === 'full') studio.say(say('vfx_full'), 'error');
+      else if (got === 'refused') studio.say(say('vfx_refused', { name: item.name }), 'error');
+      else studio.say(old ? say('vfx_swapped', { name: item.name, old: was }) : say('vfx_added', { name: item.name }));
+    } catch (e) {
+      studio.say(errorText(e), 'error');
+    } finally {
+      using = false;
+    }
+  }
 
   async function choose() {
     if (pedal && studio.rig?.dirty && await studio.ask({
@@ -80,9 +119,19 @@
   {:else if !imported.length}
     <p class="note">{t('vfx.none')}</p>
   {:else}
+    <div class="kinds" role="group" aria-label={say('vfx_type')}>
+      <button class:on={only === null} aria-pressed={only === null} onclick={() => (kind = null)}>{say('vfx_all')} <small>{imported.length}</small></button>
+      {#each kinds as m (m.menu)}
+        <button style:--c={m.color} class:on={only === m.menu} aria-pressed={only === m.menu} onclick={() => (kind = m.menu)}>{m.name} <small>{m.n}</small></button>
+      {/each}
+    </div>
     <ul>
-      {#each imported as x (x.menu + ':' + x.item.id)}
+      {#each shown as x (x.menu + ':' + x.item.id)}
         {@const e = hub.of(x.menu, x.item)}
+        {@const mine = own.get(x.item.id >>> 0)}
+        {@const text = e?.description || (mine ? inLang(mine.description, i18n.lang) : '')}
+        {@const here = inChain(x.menu, x.item)}
+        {@const knobs = e?.knobs.length ? e.knobs : mine?.knobs ?? []}
         <li style:--c={menuInfo(x.menu).color}>
           <div class="pic">
             {#if e?.cover}
@@ -102,12 +151,14 @@
             <span class="badge">{t('browser.imported')}</span>
             {#if e}
               <span class="by">{t('vfx.by', { author: e.author })}{e.license ? ` · open source (${e.license})` : ''}</span>
-              <p>{e.description}</p>
-              <div class="chips">
-                {#each e.knobs as k}<span>{k}</span>{/each}
-                {#if e.dsp !== null}<span class="dsp">DSP: {e.dsp}/100</span>{/if}
-              </div>
             {/if}
+            {#if text}<p>{text}</p>{/if}
+            <div class="chips">
+              {#each knobs as k}<span>{k}</span>{/each}
+              {#if e && e.dsp !== null}<span class="dsp">DSP: {e.dsp}/100</span>{/if}
+            </div>
+            <button class="use" class:here disabled={here || using || !studio.online || !studio.rig}
+                    onclick={() => use(x.menu, x.item)}>{say(here ? 'vfx_used' : 'vfx_use')}</button>
           </div>
         </li>
       {/each}
@@ -126,6 +177,16 @@
   .other { height: 36px; padding: 0 18px; border: 0; border-radius: 18px; background: var(--surface); color: var(--primary);
            font: 600 15px/1 var(--f-display); cursor: pointer; }
   .primary:disabled, .other:disabled { opacity: 0.5; cursor: default; }
+  .kinds { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 20px 14px; }
+  .kinds button { --c: var(--accent); height: 32px; padding: 0 14px; border: 1px solid #8884; border-radius: 16px; background: var(--surface);
+                  color: var(--second); font: 600 14px/1 var(--f-display); cursor: pointer; }
+  .kinds button:hover { border-color: var(--c); }
+  .kinds button.on { border-color: var(--c); background: var(--c); color: #111; }
+  .kinds small { margin-left: 4px; font-size: 12px; opacity: 0.7; }
+  .use { height: 32px; margin-top: auto; padding: 0 20px; border: 0; border-radius: 16px; background: var(--c); color: #111;
+         font: 600 14px/1 var(--f-display); text-transform: uppercase; cursor: pointer; }
+  .use:disabled { opacity: 0.5; cursor: default; }
+  .use.here { border: 1px solid var(--c); background: none; color: var(--c); opacity: 1; }
   .note { margin: 24px; color: var(--second); }
   ul { margin: 0; padding: 0 20px 20px; list-style: none; overflow: auto; display: grid; gap: 14px; align-content: start;
        grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr)); }

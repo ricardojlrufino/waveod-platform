@@ -12,6 +12,7 @@
  *   store PATH, new RATE PATH      another store, or one to be made: the program starts again
  *   import PATH                    a GP-150 preset into the store (48 kHz)
  *   factory PATH                   the Matribox's factory presets into the store (44.1 kHz): starts again
+ *   vfx                            the imported effects: block id, knobs and what the file says (its JSON, in a text)
  *   panel                          the settings window of the ASIO driver that is open
  *   quit                           the program ends
  *   setup                          the first run (setup.h): the step, the rate and the effects' helper
@@ -34,10 +35,12 @@
 #include "media.h"
 #include "os.h"
 #include "platform/audio.h"
+#include "sdk/wvfx.h"
 #include "setup.h"
 #include "storage.h"
 
-#define ANSWER_MAX  (256u << 10)
+#define ANSWER_MAX  (1u << 20)
+#define VFX_MAX     8192u               /* room for one effect of `vfx` */
 #define NAMES_MAX   4096
 
 static char answer[ANSWER_MAX];
@@ -110,6 +113,28 @@ static void state(void)
     put_path("nam", s->nam);
     put(",\"found\":[%d,%d,%d,%d],\"skipped\":%d}", ext_vfx_count(), ext_media_count(MENU_CAB), ext_media_count(MENU_IR),
         ext_media_count(MENU_CLONE), media_skipped(MEDIA_CAB) + media_skipped(MEDIA_IR) + media_skipped(MEDIA_NAM));
+}
+
+static void effects(void)
+{
+    int n = 0;
+    put("[");
+    for (int i = 0; i < ext_vfx_count() && len < sizeof answer - VFX_MAX; i++) {
+        const struct wvfx_desc *d = ext_vfx_block(i);
+        const char *about = desktop_vfx_about(i);
+        if (!ext_vfx_imported(d->id))
+            continue;
+        put("%s{\"id\":%u,\"knobs\":[", n++ ? "," : "", (unsigned)d->id);
+        for (int k = 0; k < d->nparams; k++) {
+            put(k ? "," : "");
+            put_text(d->params[k].name);
+        }
+        put("]");
+        if (about)
+            put_member("about", about);
+        put("}");
+    }
+    put("]");
 }
 
 static void setup(void)
@@ -301,6 +326,8 @@ const char *ext_host_command(char *command, const char **out, uint32_t *size)
     } else if (!strcmp(word, "run")) {
         desktop_audio_stop(rest[0] == '0');
         state();
+    } else if (!strcmp(word, "vfx")) {
+        effects();
     } else if (!strcmp(word, "panel")) {
         desktop_audio_panel();
     } else if (!strcmp(word, "quit")) {
