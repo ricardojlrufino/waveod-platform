@@ -30,6 +30,7 @@
 #include "model/rig.h"
 #include "model/settings.h"
 #include "model/sysmon.h"
+#include "model/tempo.h"
 #include "net/ws.h"
 #include "platform/audio.h"
 #include "platform/platform.h"
@@ -50,7 +51,7 @@ static struct globals globals;
 static volatile sig_atomic_t quit;
 
 static void program_change(int preset) { rig_load(&rig, preset); }
-static void control_change(int cc, int value) {}
+static void control_change(int cc, int value) { desktop_midi_control(&rig, &globals, cc, value); }
 static void midi_tempo(int bpm) {}
 
 static void stop(int sig) { quit = 1; }
@@ -95,6 +96,7 @@ static void usage(void)
             "  --web DIR              the web editor's files (npm run build:desktop); if not given, web/ beside the program\n"
             "  --web-port PORT        where they are served, on 127.0.0.1 (%d if not given)\n"
             "  --editor-url URL       another page in the place of the program's own\n"
+            "  --no-midi              no virtual MIDI port of the GP-150\n"
             "  --no-window            the web editor is not opened, and closing it does not end the program\n",
             PORT, WEB_PORT);
     exit(2);
@@ -128,7 +130,7 @@ int main(int argc, char **argv)
         { "store", 1, 0, 's' }, { "vfx", 1, 0, 'v' }, { "card", 1, 0, 'c' }, { "in", 1, 0, 'i' }, { "periods", 1, 0, 'p' },
         { "in-gain", 1, 0, 'I' }, { "out-gain", 1, 0, 'O' }, { "ws", 1, 0, 'w' }, { "ws-origin", 1, 0, 'W' },
         { "no-window", 0, 0, 'N' }, { "out-card", 1, 0, 'C' }, { "out", 1, 0, 'o' }, { "web", 1, 0, 'd' }, { "web-port", 1, 0, 'P' }, { "editor-url", 1, 0, 'e' },
-        { "factory", 1, 0, 'f' }, { "rate", 1, 0, 'r' }, { "import", 1, 0, 'm' }, { "audio", 1, 0, 'A' }, { "latency-test", 0, 0, 'L' }, { "irs", 1, 0, 'R' }, { "nam", 1, 0, 'M' }, { 0, 0, 0, 0 } };
+        { "factory", 1, 0, 'f' }, { "rate", 1, 0, 'r' }, { "import", 1, 0, 'm' }, { "audio", 1, 0, 'A' }, { "latency-test", 0, 0, 'L' }, { "irs", 1, 0, 'R' }, { "no-midi", 0, 0, 'n' }, { "nam", 1, 0, 'M' }, { 0, 0, 0, 0 } };
     struct desktop_audio audio = { "", "", 0, 0, 0, 3, 1.0f, 1.0f };
     static char editor[DESKTOP_URL];            /* --editor-url */
     static char kept[1024];                     /* what the web editor set */
@@ -146,7 +148,7 @@ int main(int argc, char **argv)
     } else {
         desktop_settings_load(kept, &audio);        /* read first: an option of the command line wins */
     }
-    int window = 1;
+    int window = 1, midi = 1;
     const char *store = 0, *vfx = 0, *irs = 0, *nam = 0, *wsaddr = 0, *wsorigin = WS_LOCAL_PAGES;
     int wsport = PORT, webport = WEB_PORT, c;
     const char *web = 0, *factory = 0;
@@ -175,6 +177,7 @@ int main(int argc, char **argv)
         case 'C': snprintf(audio.out_card, sizeof audio.out_card, "%s", strcmp(optarg, "none") ? optarg : ""); break;
         case 'o': audio.out = atoi(optarg) > 0 ? atoi(optarg) - 1 : 0; break;
         case 'N': window = 0; break;
+        case 'n': midi = 0; break;
         case 'L': latency = 1; break;
         case 'A':
             if (strcmp(optarg, "alsa") && strcmp(optarg, "miniaudio"))
@@ -290,6 +293,8 @@ int main(int argc, char **argv)
         return !window || desktop_browser_failed(1);
     }
     desktop_host_start(kept);
+    if (midi && !desktop_midi_port_open())
+        printf("MIDI port: GP-150\n");
     if (web && desktop_web_start(web, webport) && !editor[0])
         page[0] = 0;
     if (page[0])

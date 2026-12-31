@@ -42,7 +42,7 @@ list(APPEND DESKTOP_SOURCES ui/i18n.c ui/i18n_msgs.c net/ws.c)
 list(TRANSFORM DESKTOP_SOURCES PREPEND "${WAVEOD_DIR}/src/")
 # the program's own platform layer, then the loader of 64-bit effect code (waveOD's)
 set(PLATFORM_SOURCES main.c audio.c audio_mini.c latency_test.c flash.c hw.c vfx.c gp150_prst.c media.c storage.c t3k.c market.c
-    audio_settings.c host.c web.c watch.c browser.c setup.c)
+    audio_settings.c midi_port.c midi_control.c host.c web.c watch.c browser.c setup.c)
 if(WIN32)
     list(APPEND PLATFORM_SOURCES os_windows.c child_windows.c windows/posix.c)
     # Steinberg's SDK (https://github.com/audiosdk/asio), kept out of the repository: docs/desktop.md, its licence

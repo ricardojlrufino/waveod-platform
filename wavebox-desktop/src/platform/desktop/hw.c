@@ -1,9 +1,11 @@
 /*
  * What a PC does not have (the screen, the panel, the pedal's MIDI and USB, the watchdogs, the core clock), the clock,
- * and the editor's MIDI port, which is the WebSocket (net/ws.h).
+ * and the pedal's USB MIDI port, which is both the web editor's WebSocket (net/ws.h) and a virtual MIDI port
+ * (midi_port.c): each hears what the pedal sends, as two programs on one cable.
  */
 #define _GNU_SOURCE
 #include <time.h>
+#include "desktop.h"
 #include "input/input.h"
 #include "input/remote.h"
 #include "net/ws.h"
@@ -51,10 +53,26 @@ void midi_uart_clock(void) {}
 void midi_hw_init(void) {}
 void midi_timer_start(uint32_t first_us, uint32_t (*fn)(void)) {}
 
-int usb_midi_ready(void) { return ws_ready(); }
-int usb_midi_read(uint8_t *buf, int max) { return ws_read(buf, max); }
-int usb_midi_write(const uint8_t *msg, int len) { return ws_write(msg, len); }
-int usb_midi_tx_free(void) { return ws_tx_free(); }
+int usb_midi_ready(void) { return ws_ready() || desktop_midi_port_ready(); }
+
+int usb_midi_read(uint8_t *buf, int max)
+{
+    const int n = ws_read(buf, max);
+    return n > 0 ? n : desktop_midi_port_read(buf, max);
+}
+
+/* only SysEx goes out, to both: the GP-150 sends no thru of the channel messages it receives */
+int usb_midi_write(const uint8_t *msg, int len)
+{
+    if (msg[0] != 0xF0)
+        return 0;
+    if (ws_ready() && ws_write(msg, len))
+        return -1;                      /* asked again: the port has not had it */
+    desktop_midi_port_write(msg, len);
+    return 0;
+}
+
+int usb_midi_tx_free(void) { return ws_ready() ? ws_tx_free() : 4096; }
 uint32_t usb_midi_tx_stalled_ms(void) { return 0; }
 void usb_midi_clock(void) {}
 int usb_audio_return_live(void) { return 0; }     /* no USB Loop: there is no computer on the other side */

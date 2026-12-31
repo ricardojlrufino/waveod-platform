@@ -69,6 +69,16 @@ void desktop_settings_split(struct desktop_audio *o);
 void desktop_settings_pair(struct desktop_audio *o, const struct desktop_audio *was);
 void desktop_settings_save(const char *file, const struct desktop_audio *o);
 
+/* the pedal's MIDI port as a virtual one of this computer (midi_port.c): open 0 = ok; read and write as usb_midi_* */
+int desktop_midi_port_open(void);
+int desktop_midi_port_ready(void);
+int desktop_midi_port_read(uint8_t *buf, int max);
+void desktop_midi_port_write(const uint8_t *msg, int len);
+
+/* a control change received, as the pedal takes it (midi_control.c) */
+struct globals;
+void desktop_midi_control(struct rig *r, struct globals *g, int cc, int value);
+
 /* the web editor's files over HTTP on 127.0.0.1:port (web.c); 0 = ok */
 int desktop_web_start(const char *dir, int port);
 

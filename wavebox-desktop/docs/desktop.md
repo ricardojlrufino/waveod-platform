@@ -231,6 +231,8 @@ stack, over a platform layer of its own in `src/platform/desktop/`:
 | `watch.c` | cards plugged in and out |
 | `web.c` | the web editor's files over HTTP |
 | `browser.c` | the program's window: the web editor, by WebUI |
+| `midi_port.c` | the virtual MIDI port (Linux) |
+| `midi_control.c` | the control changes, as the pedal takes them |
 | `gp150_prst.c` | a GP-150 `.prst` into the store |
 | `vfx.c` | each `.vfx` as a block (`sdk/wvfx.h`), loaded by `platform/linux/a64load.c` |
 | `hw.c` | clock, MIDI/USB (the WebSocket) and what a PC does not have |
@@ -240,6 +242,23 @@ The blocks the pedal takes as modules (drives, modulations, delay, reverbs, synt
 
 The application assumes that the audio interrupt never runs beside the main loop. On the PC both threads are kept on one
 CPU, the audio's at real-time priority; without that priority they run freely, and a preset change may fail.
+
+## The GP-150's MIDI port
+
+On Linux the program makes a virtual MIDI port, `GP-150` / `GP-150 MIDI 1` (ALSA sequencer; `--no-midi` leaves it out),
+for the programs that control that pedal through ALSA's sequencer: controllers, DAWs, scripts, a browser's Web MIDI:
+
+- **program change** loads a preset;
+- **control changes**, as the GP-150 takes them: the preset's own MIDI links, else blocks on / off (43-54, by chain
+  position), preset down / up (24 / 25), scene (30, values 0-3), tempo (68 and 69: 40 + CC 69 + 128 x CC 68) and tap (70).
+  Left out: the footswitch mode (31), the tuner (58) and the pedal's global links;
+- **SysEx**: waveOD's editor protocol (group `0xF`). The maker's own protocol, which its software speaks, is not there.
+
+Nothing else goes out: as the pedal, it sends no thru. The web editor and the port work at once, and each receives what
+the program sends to the other. With a real GP-150 plugged in there are two ports of that name, and a program that looks
+for it by name may take either. It is a sequencer port and not a USB device: a program does not see it if it opens the raw
+MIDI device (as waveOD Studio does on Linux), looks for the pedal by its USB ids, or runs in a virtual machine. Windows
+has no port: a program cannot create one there.
 
 ## WebSocket
 
