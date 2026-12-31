@@ -1,6 +1,6 @@
 # Installed effects (VFX) on the GP-150
 
-waveOD takes the effects of the [VFX specification](https://github.com/ricardojlrufino/vfx-guitar-plugin-spec) (container 5,
+waveOD takes the effects of the [VFX specification](https://github.com/tonefx-hub/vfx-guitar-plugin-spec) (container 5,
 target `gp150`, ABI 1) with the same four MIDI commands as the original's VFX firmware, so the same tools install them:
 fx-studio in the browser, or the specification's `tools/upload.py`.
 

@@ -60,8 +60,8 @@ block's list, after the factory's of the same type.
 | You want to | Go to |
 |---|---|
 | **Install effects** | [ToneFX Hub](https://tonefx-hub.com/), the project's site |
-| **Read the specification** | [vfx-guitar-plugin-spec](https://github.com/ricardojlrufino/vfx-guitar-plugin-spec) |
-| **Create new effects** | [tonefx-vfx-effects-sdk](https://github.com/ricardojlrufino/tonefx-vfx-effects-sdk) |
+| **Read the specification** | [vfx-guitar-plugin-spec](https://github.com/tonefx-hub/vfx-guitar-plugin-spec) |
+| **Create new effects** | [tonefx-vfx-effects-sdk](https://github.com/tonefx-hub/tonefx-vfx-effects-sdk) |
 
 - There are 150 slots; restart the pedal after installing. Unsaved changes to the preset are lost.
 - **If an effect hangs the pedal**, turn it on holding **BACK**: the installed effects are left out, and you can write
